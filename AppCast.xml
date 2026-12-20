@@ -7,6 +7,15 @@
         <language>en</language>
         <!-- The workflow will automatically append new releases here -->
         <item>
+            <title>2.0.0</title>
+            <pubDate>Sun, 20 Dec 2026 14:48:08 +0000</pubDate>
+            <link>https://github.com/thanhcuong1990/Snag/releases/tag/v2.0.0</link>
+            <sparkle:version>2.0.0</sparkle:version>
+            <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v2.0.0/Snag.zip" length="5869608" type="application/octet-stream" sparkle:edSignature="ClK4iO20CLz3YYS/3HoYUNpX07kPD6avGjCLS759Q7ucwVLuzVsgZCqIYDnYR33iXYgtR3YNeND+f3zhu2iWBw=="/>
+        </item>
+        <item>
             <title>1.4.0</title>
             <pubDate>Sun, 20 Dec 2026 09:26:50 +0000</pubDate>
             <link>https://github.com/thanhcuong1990/Snag/releases/tag/v1.4.0</link>
