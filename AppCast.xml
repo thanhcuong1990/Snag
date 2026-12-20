@@ -7,6 +7,15 @@
         <language>en</language>
         <!-- The workflow will automatically append new releases here -->
         <item>
+            <title>1.4.0</title>
+            <pubDate>Sun, 20 Dec 2026 09:26:50 +0000</pubDate>
+            <link>https://github.com/thanhcuong1990/Snag/releases/tag/v1.4.0</link>
+            <sparkle:version>1.4.0</sparkle:version>
+            <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.4</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v1.4.0/Snag.zip" length="5819772" type="application/octet-stream" sparkle:edSignature="Ga3IllgCf0rGjtklLCdDeqgfwyrgQgfKTCD0SRBoTMlxzSuM9EEyYI3H/HvA4HH13hM2TtpWCbFOWoDxvpKQCA=="/>
+        </item>
+        <item>
             <title>1.3.0</title>
             <pubDate>Fri, 16 Oct 2026 13:15:40 +0000</pubDate>
             <link>https://github.com/thanhcuong1990/Snag/releases/tag/v1.3.0</link>
@@ -23,15 +32,6 @@
             <sparkle:shortVersionString>1.2.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>12.4</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v1.2.9/Snag.zip" length="5530929" type="application/octet-stream" sparkle:edSignature="ahcjOw7WXKRSaBsO1jbhl7NXE/EVQr0tHOj+v+iUK4JrOqDrWH3yTFhWsQp88NNuQ3z8/IfyP5JKbd7cTWpJCg=="/>
-        </item>
-        <item>
-            <title>1.2.8</title>
-            <pubDate>Sun, 27 Sep 2026 00:54:55 +0000</pubDate>
-            <link>https://github.com/thanhcuong1990/Snag/releases/tag/v1.2.8</link>
-            <sparkle:version>1.2.8</sparkle:version>
-            <sparkle:shortVersionString>1.2.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>12.4</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v1.2.8/Snag.zip" length="5530932" type="application/octet-stream" sparkle:edSignature="70fpwzIK5iOH3LDVb3/Ya9PQC0zQ6mswV88Wn7JzbVjQ+doe8MSuqYq0YmRzMkc8Id8Il2RMEjabEjY0bk29CQ=="/>
         </item>
     </channel>
 </rss>
