@@ -18,7 +18,11 @@ class SavedPacketStore: ObservableObject {
         let dir = base.appendingPathComponent(categoryDirName, isDirectory: true)
         
         if !fileManager.fileExists(atPath: dir.path) {
-            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            do {
+                try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                Log.persistence.error("Cannot create \(dir.path, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
         }
         return dir
     }
@@ -43,7 +47,7 @@ class SavedPacketStore: ObservableObject {
                     try fileManager.moveItem(at: file, to: dest)
                 }
             }
-            try? fileManager.removeItem(at: oldDir)
+            try fileManager.removeItem(at: oldDir)
         } catch {
             Log.persistence.error("Migration failed: \(String(describing: error), privacy: .public)")
         }
@@ -72,9 +76,10 @@ class SavedPacketStore: ObservableObject {
                 let decoder = JSONDecoder()
 
                 for file in sortedFiles {
-                    if let data = try? Data(contentsOf: file),
-                       let packet = try? decoder.decode(SnagPacket.self, from: data) {
-                        packets.append(packet)
+                    do {
+                        packets.append(try decoder.decode(SnagPacket.self, from: Data(contentsOf: file)))
+                    } catch {
+                        Log.persistence.error("Skipping unreadable saved request \(file.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
                     }
                 }
                 let loadedPackets = packets
@@ -117,7 +122,11 @@ class SavedPacketStore: ObservableObject {
 
         let fileURL = baseDirectory.appendingPathComponent((packet.packetId ?? UUID().uuidString) + ".json")
         Task.detached(priority: .utility) {
-            try? FileManager.default.removeItem(at: fileURL)
+            do {
+                try FileManager.default.removeItem(at: fileURL)
+            } catch {
+                Log.persistence.error("Failed to delete saved request \(fileURL.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
@@ -127,8 +136,12 @@ class SavedPacketStore: ObservableObject {
 
         let dir = baseDirectory
         Task.detached(priority: .utility) {
-            try? FileManager.default.removeItem(at: dir)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            do {
+                try FileManager.default.removeItem(at: dir)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                Log.persistence.error("Failed to clear saved requests: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 }
