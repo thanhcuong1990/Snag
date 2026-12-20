@@ -54,8 +54,6 @@ android {
             minCompileSdk = libs.versions.minSdk.get().toInt()
         }
 
-        multiDexEnabled = true
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
