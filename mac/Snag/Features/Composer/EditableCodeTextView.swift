@@ -137,7 +137,7 @@ enum JSONSyntaxHighlighter {
         let full = NSRange(location: 0, length: (text as NSString).length)
 
         func apply(_ regex: NSRegularExpression?, color: NSColor, lengthOffset: Int = 0) {
-            guard let regex = regex else { return }
+            guard let regex else { return }
             regex.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
                 guard var range = match?.range else { return }
                 if lengthOffset != 0 {

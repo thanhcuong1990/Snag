@@ -101,7 +101,7 @@ final class RequestSender: NSObject, ObservableObject {
 
         var bodyB64: String?
         var truncated = false
-        if let data = data, !data.isEmpty {
+        if let data, !data.isEmpty {
             if data.count > responseBodyCap {
                 bodyB64 = data.prefix(responseBodyCap).base64EncodedString()
                 truncated = true

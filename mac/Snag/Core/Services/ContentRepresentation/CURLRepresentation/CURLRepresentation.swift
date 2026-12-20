@@ -13,7 +13,7 @@ class CURLRepresentation: ContentRepresentation  {
 
         super.init()
 
-        if let requestInfo = requestInfo {
+        if let requestInfo {
             self.rawString = requestInfo.toCurlCommand(pretty: true) ?? ""
         }
     }

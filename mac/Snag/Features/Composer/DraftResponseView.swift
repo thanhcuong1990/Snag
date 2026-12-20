@@ -122,7 +122,7 @@ struct DraftResponseView: View {
         if let data = responseBodyData() {
             let representation = DataRepresentationParser.parse(data: data, contentType: responseContentType())
             VStack(spacing: 0) {
-                if let representation = representation {
+                if let representation {
                     representationView(representation)
                 } else {
                     Spacer()

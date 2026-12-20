@@ -244,7 +244,7 @@ class DataViewModel: BaseViewModel {
         // Cancel any existing task
         parseTask?.cancel()
         
-        guard let data = data else {
+        guard let data else {
             self.dataRepresentation = nil
             self.isLoading = false
             return
@@ -274,7 +274,7 @@ class DataViewModel: BaseViewModel {
         // Cancel any existing task
         parseTask?.cancel()
         
-        guard let base64String = base64String, !base64String.isEmpty else {
+        guard let base64String, !base64String.isEmpty else {
             self.dataRepresentation = nil
             self.isLoading = false
             return

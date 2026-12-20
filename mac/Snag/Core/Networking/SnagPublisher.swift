@@ -56,7 +56,7 @@ class SnagPublisher: NSObject {
 
     func startPublishing() {
         queue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             self.publishRequested = true
             self.ensurePathMonitorStartedLocked()
             self.relistenIfNetworkAvailableLocked()
@@ -71,12 +71,12 @@ class SnagPublisher: NSObject {
     /// after wake, so we also kick a defensive relist after a short delay.
     func handleSystemWake() {
         queue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             self.stopPublishingLocked()
             self.lastPathSatisfied = false
 
             self.queue.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self = self else { return }
+                guard let self else { return }
                 guard self.publishRequested else { return }
                 if self.pathMonitor.currentPath.status == .satisfied {
                     self.lastPathSatisfied = true
@@ -239,7 +239,7 @@ class SnagPublisher: NSObject {
 
     private func setupConnection(_ connection: NWConnection, purpose: ListenerPurpose) {
         connection.stateUpdateHandler = { [weak self] state in
-            guard let self = self else { return }
+            guard let self else { return }
             self.queue.async {
                 switch state {
                 case .ready:
@@ -270,7 +270,7 @@ class SnagPublisher: NSObject {
 
     private func scheduleFirstFrameTimeoutLocked(for connection: NWConnection) {
         queue.asyncAfter(deadline: .now() + Self.firstFrameTimeout) { [weak self, weak connection] in
-            guard let self = self, let connection = connection else { return }
+            guard let self, let connection else { return }
             let isTracked = self.connections.contains { $0 === connection }
             if isTracked && !self.validatedConnections.contains(ObjectIdentifier(connection)) {
                 self.evictConnection(connection, reason: "first_frame_timeout")
@@ -280,27 +280,27 @@ class SnagPublisher: NSObject {
 
     private func receiveData(on connection: NWConnection) {
         connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, isComplete, error in
-            guard let self = self else { return }
+            guard let self else { return }
 
             if error != nil {
                 self.queue.async { self.evictConnection(connection, reason: "receive_error") }
                 return
             }
 
-            guard let data = data, data.count == 8, let length = self.lengthOf(data: data) else {
+            guard let data, data.count == 8, let length = self.lengthOf(data: data) else {
                 self.queue.async { self.evictConnection(connection, reason: "invalid_header") }
                 return
             }
 
             connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
-                guard let self = self else { return }
+                guard let self else { return }
                 self.queue.async {
                     if bodyError != nil {
                         self.evictConnection(connection, reason: "body_receive_error")
                         return
                     }
 
-                    if let bodyData = bodyData {
+                    if let bodyData {
                         self.processReceivedDataLocked(bodyData, from: connection)
                     }
 
@@ -335,14 +335,14 @@ class SnagPublisher: NSObject {
     }
 
     private func forwardPacketToUI(_ packet: SnagPacket, from connection: NWConnection, deviceId: String?) {
-        if packet.device?.deviceId == nil, let deviceId = deviceId {
+        if packet.device?.deviceId == nil, let deviceId {
             if packet.device == nil {
                 packet.device = SnagDeviceModel()
             }
             packet.device?.deviceId = deviceId
         }
 
-        if let deviceId = deviceId {
+        if let deviceId {
             self.deviceConnections[deviceId] = connection
         }
 
@@ -366,7 +366,7 @@ class SnagPublisher: NSObject {
         let batch = self.pendingMainPackets
         self.pendingMainPackets.removeAll(keepingCapacity: true)
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             for packet in batch {
                 self.delegate?.didGetPacket(publisher: self, packet: packet)
             }
@@ -457,8 +457,8 @@ class SnagPublisher: NSObject {
             var buffer = Data(bytes: &length, count: 8)
             buffer.append(data)
             connection.send(content: buffer, completion: .contentProcessed { [weak self] error in
-                guard let self = self else { return }
-                if let error = error {
+                guard let self else { return }
+                if let error {
                     self.queue.async {
                         print("SnagPublisher: Send failed (\(connection.endpoint)): \(error)")
                         self.evictConnection(connection, reason: "send_failed")
@@ -517,7 +517,7 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
         // We need to take over management of this connection.
         
         self.queue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             print("SnagPublisher: Taking over legacy connection from \(connection.endpoint)")
             
             // Add to our lists
@@ -525,7 +525,7 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
             self.authenticatedConnections.insert(ObjectIdentifier(connection))
             self.validatedConnections.insert(ObjectIdentifier(connection))
             
-            if let deviceId = deviceId {
+            if let deviceId {
                 self.deviceConnections[deviceId] = connection
                 
                  // Send Auth Success
@@ -545,7 +545,7 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
             // So we need to start reading here.
             
             connection.stateUpdateHandler = { [weak self] state in
-                 guard let self = self else { return }
+                 guard let self else { return }
                  self.queue.async {
                      switch state {
                      case .failed(let error):

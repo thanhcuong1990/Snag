@@ -39,7 +39,7 @@ struct DetailsTopBar: View {
 
             Spacer()
 
-            if let packet = packet {
+            if let packet {
                 Button(action: {
                     let draft = ComposerController.shared.newDraft(from: packet)
                     SnagController.shared.selectCompose()

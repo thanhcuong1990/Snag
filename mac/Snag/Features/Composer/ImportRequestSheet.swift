@@ -227,7 +227,7 @@ struct ImportRequestSheet: View {
 
     @ViewBuilder
     private var flatList: some View {
-        if let batch = batch {
+        if let batch {
             ForEach(filteredRequests(in: batch.requests)) { req in
                 requestRow(req, depth: 0)
             }
@@ -422,12 +422,12 @@ struct ImportRequestSheet: View {
     }
 
     private func selectAll() {
-        guard let batch = batch else { return }
+        guard let batch else { return }
         selected = Set(batch.requests.map { $0.id })
     }
 
     private func invertSelection() {
-        guard let batch = batch else { return }
+        guard let batch else { return }
         let all = Set(batch.requests.map { $0.id })
         selected = all.subtracting(selected)
     }
@@ -488,7 +488,7 @@ struct ImportRequestSheet: View {
 
     private func performBatchImport() {
         errorMessage = nil
-        guard let batch = batch else { return }
+        guard let batch else { return }
 
         // Hard cap: confirm before opening >50 tabs.
         let willOpen: Int = {
@@ -545,7 +545,7 @@ struct ImportRequestSheet: View {
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            guard let url = url else { return }
+            guard let url else { return }
             DispatchQueue.main.async { loadFileForInput(url) }
         }
         return true

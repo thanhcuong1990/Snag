@@ -82,7 +82,7 @@ class SnagProjectController: NSObject, ObservableObject {
             object: deviceController,
             queue: .main
         ) { [weak self] notification in
-            guard let self = self else { return }
+            guard let self else { return }
             let bundleId = notification.userInfo?["bundleId"] as? String
             Task { @MainActor in
                 if self.bundleId != bundleId {

@@ -11,7 +11,7 @@ struct SidebarProjectHeader: View {
                     .fill(Color.secondaryLabelColor.opacity(0.1))
                     .frame(width: 28, height: 28)
                 
-                if let iconImage = iconImage {
+                if let iconImage {
                     Image(nsImage: iconImage)
                         .resizable()
                         .scaledToFit()

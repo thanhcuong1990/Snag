@@ -126,7 +126,7 @@ class SnagLegacyPublisher: NSObject {
         self.receiveData(on: connection)
 
         queue.asyncAfter(deadline: .now() + Self.promotionTimeout) { [weak self, weak connection] in
-            guard let self = self, let connection = connection else { return }
+            guard let self, let connection else { return }
             if self.pendingConnections.contains(where: { $0 === connection }) {
                 print("SnagLegacyPublisher: Promotion timeout, closing \(connection.endpoint)")
                 self.closePendingConnection(connection)
@@ -148,27 +148,27 @@ class SnagLegacyPublisher: NSObject {
 
     private func receiveData(on connection: NWConnection) {
          connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, isComplete, error in
-            guard let self = self else { return }
+            guard let self else { return }
             
             if error != nil {
                 self.closePendingConnection(connection)
                 return
             }
 
-            guard let data = data, data.count == 8, let length = self.lengthOf(data: data) else {
+            guard let data, data.count == 8, let length = self.lengthOf(data: data) else {
                 self.closePendingConnection(connection)
                 return
             }
 
             connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
-                guard let self = self else { return }
+                guard let self else { return }
 
                 if bodyError != nil {
                     self.closePendingConnection(connection)
                     return
                 }
 
-                if let bodyData = bodyData {
+                if let bodyData {
                     self.processReceivedData(bodyData, from: connection)
                 }
 

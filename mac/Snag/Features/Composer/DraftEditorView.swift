@@ -129,7 +129,7 @@ struct ComposerEditorTab: View {
             HStack(spacing: 4) {
                 Text(title)
                     .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                if let badge = badge {
+                if let badge {
                     Text(badge)
                         .font(.system(size: 9, weight: .semibold).monospacedDigit())
                         .padding(.horizontal, 5)

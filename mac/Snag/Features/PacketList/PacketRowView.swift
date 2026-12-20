@@ -79,10 +79,10 @@ struct PacketRowView: View {
     // MARK: - Helpers
     
     private func formatDuration(from start: Date?, end: Date?, now: Date) -> String {
-        if let start = start, let end = end {
+        if let start, let end {
             let ms = end.timeIntervalSince(start) * 1000
             return formatMS(ms)
-        } else if let start = start {
+        } else if let start {
             // Live counting
             let ms = now.timeIntervalSince(start) * 1000
             let str = formatMS(ms)
@@ -100,7 +100,7 @@ struct PacketRowView: View {
     }
     
     private func formatByteCount(_ byteCount: Int?) -> String {
-        guard let byteCount = byteCount, byteCount > 0 else { return "-" }
+        guard let byteCount, byteCount > 0 else { return "-" }
         let count = Double(byteCount)
         if count < 1024 { return "\(byteCount) bytes" }
         if count < 1024 * 1024 { return String(format: "%.1f KB", count / 1024) }

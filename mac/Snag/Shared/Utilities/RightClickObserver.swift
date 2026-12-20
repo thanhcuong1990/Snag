@@ -22,7 +22,7 @@ class RightClickView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         
-        if let monitor = monitor {
+        if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
@@ -51,7 +51,7 @@ class RightClickView: NSView {
     }
     
     deinit {
-        if let monitor = monitor {
+        if let monitor {
             NSEvent.removeMonitor(monitor)
         }
     }

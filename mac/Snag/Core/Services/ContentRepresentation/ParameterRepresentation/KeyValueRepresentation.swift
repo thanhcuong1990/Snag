@@ -12,7 +12,7 @@ class KeyValueRepresentation: ContentRepresentation  {
         
         self.rawString = ""
         
-        if let keyValues = keyValues {
+        if let keyValues {
             
             self.keyValues = keyValues
             

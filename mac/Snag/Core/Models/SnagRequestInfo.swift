@@ -34,7 +34,7 @@ class SnagRequestInfo: Codable {
     private var _lowercasedResponseHeaders: [String: String]?
 
     private static func lowercasedHeaders(_ headers: [String: String]?) -> [String: String]? {
-        guard let headers = headers else { return nil }
+        guard let headers else { return nil }
         var result: [String: String] = [:]
         result.reserveCapacity(headers.count)
         for (k, v) in headers { result[k.lowercased()] = v }

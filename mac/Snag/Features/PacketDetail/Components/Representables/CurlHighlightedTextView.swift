@@ -62,7 +62,7 @@ struct CurlHighlightedTextView: NSViewRepresentable {
         let range = NSRange(content.startIndex..., in: content)
 
         func apply(_ regex: NSRegularExpression?, color: NSColor, bold: Bool = false) {
-            guard let regex = regex else { return }
+            guard let regex else { return }
             regex.enumerateMatches(in: content, options: [], range: range) { match, _, _ in
                 if let matchRange = match?.range {
                     attributedString.addAttribute(.foregroundColor, value: color, range: matchRange)
