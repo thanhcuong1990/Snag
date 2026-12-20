@@ -23,10 +23,7 @@ hilt = "2.60.1"
 ksp = "2.3.15"
 loggingInterceptor = "4.12.0"
 retrofit2KotlinxSerializationConverter = "1.0.0"
-appcompat = "1.7.0"
-material = "1.12.0"
 hiltNavigationCompose = "1.2.0"
-socketIoClient = "2.1.0"
 vanniktechMavenPublish = "0.30.0"
 
 [libraries]
@@ -54,10 +51,7 @@ hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref
 hilt-android-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
 logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "loggingInterceptor" }
 retrofit2-kotlinx-serialization-converter = { group = "com.jakewharton.retrofit", name = "retrofit2-kotlinx-serialization-converter", version.ref = "retrofit2KotlinxSerializationConverter" }
-androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavigationCompose" }
-socket-io-client = { group = "io.socket", name = "socket.io-client", version.ref = "socketIoClient" }
 react-android = { group = "com.facebook.react", name = "react-android", version.ref = "reactAndroid" }
 
 [plugins]
