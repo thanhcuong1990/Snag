@@ -20,7 +20,7 @@ struct DraftResponseView: View {
         HStack(spacing: 8) {
             Text("Response".localized)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
 
             if let status = draft.lastRun?.statusCode {
                 statusBadge(status)
@@ -29,13 +29,13 @@ struct DraftResponseView: View {
             if let duration = draft.lastRun?.durationMS {
                 Text(OverviewRepresentation.formatDuration(duration))
                     .font(.system(size: 10).monospaced())
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
 
             if draft.lastRun?.responseBodyTruncated == true {
                 Text("(truncated)".localized)
                     .font(.system(size: 10))
-                    .foregroundColor(.orange)
+                    .foregroundStyle(Color.orange)
             }
 
             if let origin = draft.data.origin, let code = origin.statusCode {
@@ -43,14 +43,14 @@ struct DraftResponseView: View {
                     Text("Captured:".localized)
                     Text("\(code)")
                         .font(.system(size: 10, weight: .semibold).monospaced())
-                        .foregroundColor(color(for: code))
+                        .foregroundStyle(color(for: code))
                     if let ms = origin.durationMS {
                         Text(OverviewRepresentation.formatDuration(ms))
                             .font(.system(size: 10).monospaced())
                     }
                 }
                 .font(.system(size: 10))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .padding(.leading, 6)
                 .help("Status and time of the request the app made".localized)
             }
@@ -75,7 +75,7 @@ struct DraftResponseView: View {
                 ProgressView().controlSize(.small)
                 Text("Sending…".localized)
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                 Spacer()
             }
             .frame(maxHeight: .infinity)
@@ -95,10 +95,10 @@ struct DraftResponseView: View {
         VStack(spacing: 6) {
             Image(systemName: "paperplane")
                 .font(.system(size: 24, weight: .light))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text("Press Send to dispatch this request.".localized)
                 .font(.system(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -107,11 +107,11 @@ struct DraftResponseView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Request failed.".localized)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(.red)
+                .foregroundStyle(Color.red)
             Text(message)
                 .font(.system(size: 11).monospaced())
                 .textSelection(.enabled)
-                .foregroundColor(.primary)
+                .foregroundStyle(Color.primary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(10)
@@ -122,12 +122,12 @@ struct DraftResponseView: View {
         if let data = responseBodyData() {
             let representation = DataRepresentationParser.parse(data: data, contentType: responseContentType())
             VStack(spacing: 0) {
-                if let representation = representation {
+                if let representation {
                     representationView(representation)
                 } else {
                     Spacer()
                     Text("No Data".localized)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .font(.system(size: 11))
                     Spacer()
                 }
@@ -137,7 +137,7 @@ struct DraftResponseView: View {
             VStack {
                 Spacer()
                 Text("No Data".localized)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .font(.system(size: 11))
                 Spacer()
             }
@@ -164,14 +164,14 @@ struct DraftResponseView: View {
                 Spacer()
                 Image(systemName: "doc.zipper")
                     .font(.system(size: 30))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .padding(.bottom, 6)
                 Text("Binary Data".localized)
                     .font(.system(size: 13, weight: .semibold))
                 Text(String(format: "Size: %@".localized,
                             OverviewRepresentation.formatBytes(representation.originalData?.count ?? 0)))
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                 Spacer()
             }
         case .text:
@@ -185,11 +185,11 @@ struct DraftResponseView: View {
                let image = imageRep.image {
                 Text("\(Int(image.size.width))×\(Int(image.size.height)) • \(OverviewRepresentation.formatBytes(data.count))")
                     .font(.system(size: 10))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             } else {
                 Text(OverviewRepresentation.formatBytes(data.count))
                     .font(.system(size: 10))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
 
             Spacer()
@@ -266,11 +266,11 @@ struct DraftResponseView: View {
     private func statusBadge(_ code: Int) -> some View {
         Text("\(code)")
             .font(.system(size: 10, weight: .semibold).monospaced())
-            .foregroundColor(.white)
+            .foregroundStyle(Color.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(color(for: code))
-            .cornerRadius(3)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
     }
 
     private func color(for code: Int) -> Color {

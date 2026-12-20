@@ -12,7 +12,7 @@ struct ProjectItemView: View {
             }
             Text(title)
                 .font(isSelected ? Font.system(size: 14).weight(.medium) : Font.system(size: 14))
-                .foregroundColor(Color(nsColor: isSelected ? ThemeColor.projectTextColor : ThemeColor.secondaryLabelColor))
+                .foregroundStyle(Color(nsColor: isSelected ? ThemeColor.projectTextColor : ThemeColor.secondaryLabelColor))
                 .padding(.horizontal, 10)
                 .lineLimit(1)
         }

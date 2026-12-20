@@ -27,12 +27,12 @@ struct CodeFormatSidebar: View {
             HStack {
                 Text(format.displayName)
                     .font(.system(size: 12))
-                    .foregroundColor(isSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             .padding(.horizontal, 10)

@@ -20,7 +20,7 @@ struct ComposerTabStrip: View {
                     Button(action: { _ = composer.newBlankDraft() }) {
                         Image(systemName: "plus")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                     }
@@ -40,7 +40,7 @@ struct ComposerTabStrip: View {
                 Button(action: { showImport = true }) {
                     Image(systemName: "square.and.arrow.down")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                 }
@@ -50,7 +50,7 @@ struct ComposerTabStrip: View {
                 Button(action: { showExport = true }) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                 }
@@ -82,15 +82,15 @@ struct ComposerTab: View {
         HStack(spacing: 6) {
             Text(draft.data.method.uppercased())
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text(draft.data.displayName + (draft.isDirty ? " *" : ""))
                 .font(.system(size: 11))
                 .lineLimit(1)
-                .foregroundColor(isActive ? .primary : .secondary)
+                .foregroundStyle(isActive ? Color.primary : Color.secondary)
             Button(action: { composer.close(draft.id) }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
             .buttonStyle(PlainButtonStyle())
         }

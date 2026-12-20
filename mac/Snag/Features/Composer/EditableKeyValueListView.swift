@@ -61,7 +61,7 @@ struct EditableKeyValueListView: View {
             Spacer()
         }
         .font(.system(size: 10, weight: .semibold))
-        .foregroundColor(.secondary)
+        .foregroundStyle(Color.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .fixedSize(horizontal: false, vertical: true)
@@ -74,7 +74,7 @@ struct EditableKeyValueListView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Removed from the captured request".localized)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .padding(.horizontal, 10)
                     .padding(.top, 10)
                     .padding(.bottom, 4)
@@ -82,7 +82,7 @@ struct EditableKeyValueListView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "minus")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.statusRed)
+                            .foregroundStyle(Color.statusRed)
                             .frame(width: 26)
                         Text(row.key)
                             .strikethrough()
@@ -97,7 +97,7 @@ struct EditableKeyValueListView: View {
                             .buttonStyle(.borderless)
                     }
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                 }
@@ -108,7 +108,7 @@ struct EditableKeyValueListView: View {
     private var bulkHint: some View {
         Text("One per line as Key: Value. Start a line with // to disable it.".localized)
             .font(.system(size: 10))
-            .foregroundColor(.secondary)
+            .foregroundStyle(Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -123,7 +123,7 @@ struct EditableKeyValueListView: View {
                 .buttonStyle(.borderless)
             }
             Text(countLabel)
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Spacer()
             Button(action: toggleBulk) {
                 Label(isBulk ? "Table Edit".localized : "Bulk Edit".localized,
@@ -318,7 +318,7 @@ private struct EditableKeyValueRow: View {
             if isTransportManaged {
                 Text("auto".localized)
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.secondary.opacity(0.5), lineWidth: 0.5))
@@ -330,7 +330,7 @@ private struct EditableKeyValueRow: View {
             } else {
                 Button(action: remove) {
                     Image(systemName: "minus.circle")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
                 .buttonStyle(.borderless)
                 .opacity(isHovering ? 1 : 0.35)

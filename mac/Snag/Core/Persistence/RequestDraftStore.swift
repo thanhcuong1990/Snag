@@ -19,7 +19,11 @@ final class RequestDraftStore: ObservableObject {
         let dir = base.appendingPathComponent(categoryDirName, isDirectory: true)
 
         if !fileManager.fileExists(atPath: dir.path) {
-            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            do {
+                try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                Log.persistence.error("Cannot create \(dir.path, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
         }
         return dir
     }
@@ -49,14 +53,16 @@ final class RequestDraftStore: ObservableObject {
             var loaded: [RequestDraft] = []
             loaded.reserveCapacity(sortedFiles.count)
             for file in sortedFiles {
-                if let bytes = try? Data(contentsOf: file),
-                   let data = try? decoder.decode(RequestDraftData.self, from: bytes) {
+                do {
+                    let data = try decoder.decode(RequestDraftData.self, from: Data(contentsOf: file))
                     loaded.append(RequestDraft(data: data))
+                } catch {
+                    Log.persistence.error("Skipping unreadable draft \(file.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
                 }
             }
             self.drafts = loaded
         } catch {
-            print("Failed to load drafts: \(error)")
+            Log.persistence.error("Failed to load drafts: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -100,7 +106,11 @@ final class RequestDraftStore: ObservableObject {
 
     func delete(_ draft: RequestDraft) {
         let url = baseDirectory.appendingPathComponent(draft.id + ".json")
-        try? fileManager.removeItem(at: url)
+        do {
+            try fileManager.removeItem(at: url)
+        } catch {
+            Log.persistence.error("Failed to delete draft \(draft.id, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
         drafts.removeAll { $0.id == draft.id }
         saveTask[draft.id]?.cancel()
         saveTask[draft.id] = nil
@@ -135,7 +145,7 @@ final class RequestDraftStore: ObservableObject {
             let url = baseDirectory.appendingPathComponent(data.id + ".json")
             try bytes.write(to: url, options: .atomic)
         } catch {
-            print("Failed to save draft \(data.id): \(error)")
+            Log.persistence.error("Failed to save draft \(data.id, privacy: .public): \(String(describing: error), privacy: .public)")
         }
     }
 

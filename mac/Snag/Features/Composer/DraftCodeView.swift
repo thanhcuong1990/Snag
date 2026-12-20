@@ -73,7 +73,7 @@ struct DraftCodeView: View {
             Spacer()
         }
         .font(.system(size: 10))
-        .foregroundColor(.secondary)
+        .foregroundStyle(Color.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(Color(nsColor: ThemeColor.contentBarColor))

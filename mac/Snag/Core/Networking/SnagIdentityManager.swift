@@ -2,9 +2,7 @@ import Foundation
 import Network
 import Security
 
-class SnagIdentityManager {
-    static let shared = SnagIdentityManager()
-
+final class SnagIdentityManager {
     private let identityFilename = "snag_identity.p12"
     private let keychainFilename = "snag_identity.keychain"
     private let password = "snag"
@@ -12,7 +10,7 @@ class SnagIdentityManager {
     private var snagKeychain: SecKeychain?
     private var snagKeychainPath: String?
 
-    private init() {}
+    init() {}
 
     func getIdentity() -> sec_identity_t? {
         if let identity = importFromP12() {
@@ -127,7 +125,7 @@ class SnagIdentityManager {
             try process.run()
             process.waitUntilExit()
         } catch {
-            print("SnagIdentityManager: set-key-partition-list failed: \(error)")
+            Log.identity.error("set-key-partition-list failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -188,7 +186,7 @@ class SnagIdentityManager {
             try process.run()
             process.waitUntilExit()
         } catch {
-            print("SnagIdentityManager: set-keychain-settings failed: \(error)")
+            Log.identity.error("set-keychain-settings failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -201,7 +199,7 @@ class SnagIdentityManager {
             var buf = [CChar](repeating: 0, count: 1024)
             var len = UInt32(buf.count)
             guard SecKeychainGetPath(kc, &len, &buf) == errSecSuccess else { return true }
-            return String(cString: buf) != path
+            return String(nulTerminated: buf) != path
         }
 
         if filtered.count != list.count {
@@ -248,7 +246,7 @@ class SnagIdentityManager {
             process.waitUntilExit()
             return process.terminationStatus == 0
         } catch {
-            print("SnagIdentityManager: Command failed: \(command) error: \(error)")
+            Log.identity.error("Command failed: \(command, privacy: .public) error: \(String(describing: error), privacy: .public)")
             return false
         }
     }

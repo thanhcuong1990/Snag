@@ -31,10 +31,10 @@ struct DataDetailView: View {
                         VStack(spacing: 0) {
                             HStack {
                                 Image(systemName: "info.circle")
-                                    .foregroundColor(.blue)
+                                    .foregroundStyle(Color.blue)
                                 Text(String(format: "JSON is large (%@). Pretty tree-view is disabled for performance.".localized, formatBytes(size)))
                                     .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(Color.secondary)
                                 Spacer()
                                 Button("Try Anyway".localized) {
                                     // Maybe add a force override later
@@ -56,13 +56,13 @@ struct DataDetailView: View {
                         Spacer()
                         Image(systemName: "doc.zipper")
                             .font(.system(size: 30))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .padding(.bottom, 6)
                         Text("Binary Data".localized)
                             .font(.system(size: 13, weight: .semibold))
                         Text(String(format: "Size: %@".localized, formatBytes(data.originalData?.count ?? 0)))
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .padding(.bottom, 16)
                         
                         Button("Copy to Clipboard") {
@@ -80,13 +80,13 @@ struct DataDetailView: View {
                             Spacer()
                             Image(systemName: "exclamationmark.triangle")
                                 .font(.system(size: 30))
-                                .foregroundColor(.orange)
+                                .foregroundStyle(Color.orange)
                                 .padding(.bottom, 8)
                             Text("Text is very large (\(formatBytes(size)))")
                                 .font(.system(size: 13, weight: .semibold))
                             Text("Rendering this may cause the app to slow down.")
                                 .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .padding(.bottom, 16)
                             
                             HStack(spacing: 12) {
@@ -108,7 +108,7 @@ struct DataDetailView: View {
                 }
             } else {
                 Spacer()
-                Text("No Data".localized).foregroundColor(.secondary).font(.system(size: 11, weight: .regular))
+                Text("No Data".localized).foregroundStyle(Color.secondary).font(.system(size: 11, weight: .regular))
                 Spacer()
             }
             
@@ -119,7 +119,7 @@ struct DataDetailView: View {
                    let imageData = imageRep.originalData {
                     Text("\(Int(image.size.width))×\(Int(image.size.height)) • \(formatBytes(imageData.count))")
                         .font(.system(size: 10, weight: .regular))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
                 
                 Spacer()
@@ -148,10 +148,10 @@ struct DataDetailView: View {
     private func largePayloadWarning(size: Int) -> some View {
         HStack {
             Image(systemName: "info.circle")
-                .foregroundColor(.blue)
+                .foregroundStyle(Color.blue)
             Text(String(format: "JSON is large (%@). Pretty tree-view is disabled for performance.".localized, formatBytes(size)))
                 .font(.system(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Spacer()
         }
         .padding(.horizontal, 10)

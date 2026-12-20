@@ -1,7 +1,8 @@
 import Foundation
 import Combine
 
-class LanguageManager: ObservableObject {
+@MainActor
+final class LanguageManager: ObservableObject {
     static let shared = LanguageManager()
     
     @Published var currentLanguage: Language {
@@ -11,8 +12,6 @@ class LanguageManager: ObservableObject {
             NotificationCenter.default.post(name: .languageDidChange, object: nil)
         }
     }
-    
-    private var bundle: Bundle?
     
     enum Language: String, CaseIterable, Identifiable {
         case auto = "auto"
@@ -45,20 +44,36 @@ class LanguageManager: ObservableObject {
     }
     
     private func loadBundle() {
-        if currentLanguage == .auto {
-            bundle = nil
+        guard currentLanguage != .auto,
+              let path = Bundle.main.path(forResource: currentLanguage.rawValue, ofType: "lproj")
+        else {
+            LocalizationBundle.shared.set(nil)
             return
         }
-        
-        if let path = Bundle.main.path(forResource: currentLanguage.rawValue, ofType: "lproj") {
-            bundle = Bundle(path: path)
-        } else {
-            bundle = nil
-        }
+        LocalizationBundle.shared.set(Bundle(path: path))
     }
-    
+}
+
+/// The language bundle `.localized` reads. The language is picked on the main
+/// actor, but strings are looked up from any thread, so access is locked.
+final class LocalizationBundle: @unchecked Sendable {
+    static let shared = LocalizationBundle()
+
+    private let lock = NSLock()
+    private var bundle: Bundle?
+
+    func set(_ newBundle: Bundle?) {
+        lock.lock()
+        defer { lock.unlock() }
+        bundle = newBundle
+    }
+
+    /// A nil bundle means "Auto": the system's preferred language.
     func localizedString(_ key: String) -> String {
-        return bundle?.localizedString(forKey: key, value: nil, table: nil) ?? NSLocalizedString(key, comment: "")
+        lock.lock()
+        let current = bundle
+        lock.unlock()
+        return current?.localizedString(forKey: key, value: nil, table: nil) ?? NSLocalizedString(key, comment: "")
     }
 }
 
@@ -68,7 +83,7 @@ extension Notification.Name {
 
 extension String {
     var localized: String {
-        return LanguageManager.shared.localizedString(self)
+        LocalizationBundle.shared.localizedString(self)
     }
     
     func localized(with arguments: CVarArg...) -> String {

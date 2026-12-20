@@ -1,6 +1,6 @@
 import Cocoa
 
-enum RequestMethod: String, Codable {
+enum RequestMethod: String, Codable, Sendable {
   case get = "GET"
   case post = "POST"
   case put = "PUT"
@@ -9,76 +9,58 @@ enum RequestMethod: String, Codable {
   case head = "HEAD"
 }
 
-class SnagRequestInfo: Codable {
+/// Immutable once built: packets are decoded on the publisher queue and read on
+/// the main actor and in detached rendering tasks, so derived values are computed
+/// up front instead of being cached lazily on first read.
+final class SnagRequestInfo: Codable, Sendable {
 
-    var url: String?
-    var requestHeaders: [String: String]? { didSet { _lowercasedRequestHeaders = nil } }
-    var requestBody: String? { didSet { _cachedRequestBodyByteCount = nil } }
-    var requestMethod: RequestMethod?
+    let url: String?
+    let requestHeaders: [String: String]?
+    let requestBody: String?
+    let requestMethod: RequestMethod?
 
-    var responseHeaders: [String: String]? { didSet { _lowercasedResponseHeaders = nil } }
-    var responseData: String? { didSet { _cachedResponseDataByteCount = nil } }
+    let responseHeaders: [String: String]?
+    let responseData: String?
 
-    var statusCode: String?
+    let statusCode: String?
 
-    var startDate: Date?
-    var endDate: Date?
+    let startDate: Date?
+    let endDate: Date?
 
-    private var _cachedRequestBodyByteCount: Int?
-    private var _cachedResponseDataByteCount: Int?
+    let requestBodyByteCount: Int
+    let responseDataByteCount: Int
 
-    // HTTP header names are case-insensitive (RFC 7230). We keep the original-cased
-    // dict for display, and build a lazy lowercased lookup table for O(1) access by
-    // canonical key.
-    private var _lowercasedRequestHeaders: [String: String]?
-    private var _lowercasedResponseHeaders: [String: String]?
+    // HTTP header names are case-insensitive (RFC 7230). The original-cased dict
+    // is kept for display; these give O(1) lookup by canonical key.
+    private let lowercasedRequestHeaders: [String: String]?
+    private let lowercasedResponseHeaders: [String: String]?
 
     private static func lowercasedHeaders(_ headers: [String: String]?) -> [String: String]? {
-        guard let headers = headers else { return nil }
+        guard let headers else { return nil }
         var result: [String: String] = [:]
         result.reserveCapacity(headers.count)
         for (k, v) in headers { result[k.lowercased()] = v }
         return result
     }
 
-    var requestBodyByteCount: Int {
-        if let cached = _cachedRequestBodyByteCount { return cached }
-        let count = requestBody.flatMap { Data(base64Encoded: $0)?.count } ?? 0
-        _cachedRequestBodyByteCount = count
-        return count
-    }
-
-    var responseDataByteCount: Int {
-        if let cached = _cachedResponseDataByteCount { return cached }
-        let count = responseData.flatMap { Data(base64Encoded: $0)?.count } ?? 0
-        _cachedResponseDataByteCount = count
-        return count
+    private static func decodedByteCount(_ base64: String?) -> Int {
+        base64.flatMap { Data(base64Encoded: $0)?.count } ?? 0
     }
 
     func responseHeader(_ name: String) -> String? {
-        if let cached = _lowercasedResponseHeaders {
-            return cached[name.lowercased()]
-        }
-        let built = Self.lowercasedHeaders(responseHeaders)
-        _lowercasedResponseHeaders = built
-        return built?[name.lowercased()]
+        lowercasedResponseHeaders?[name.lowercased()]
     }
 
     func requestHeader(_ name: String) -> String? {
-        if let cached = _lowercasedRequestHeaders {
-            return cached[name.lowercased()]
-        }
-        let built = Self.lowercasedHeaders(requestHeaders)
-        _lowercasedRequestHeaders = built
-        return built?[name.lowercased()]
+        lowercasedRequestHeaders?[name.lowercased()]
     }
 
     var responseContentType: String? {
-        return responseHeader("content-type")
+        responseHeader("content-type")
     }
 
     var requestContentType: String? {
-        return requestHeader("content-type")
+        requestHeader("content-type")
     }
 
     enum CodingKeys: String, CodingKey {
@@ -92,25 +74,63 @@ class SnagRequestInfo: Codable {
         case startDate
         case endDate
     }
-    
-    init() {}
-    
-    required init(from decoder: Decoder) throws {
+
+    init(url: String? = nil,
+         requestHeaders: [String: String]? = nil,
+         requestBody: String? = nil,
+         requestMethod: RequestMethod? = nil,
+         responseHeaders: [String: String]? = nil,
+         responseData: String? = nil,
+         statusCode: String? = nil,
+         startDate: Date? = nil,
+         endDate: Date? = nil) {
+        self.url = url
+        self.requestHeaders = requestHeaders
+        self.requestBody = requestBody
+        self.requestMethod = requestMethod
+        self.responseHeaders = responseHeaders
+        self.responseData = responseData
+        self.statusCode = statusCode
+        self.startDate = startDate
+        self.endDate = endDate
+        self.requestBodyByteCount = Self.decodedByteCount(requestBody)
+        self.responseDataByteCount = Self.decodedByteCount(responseData)
+        self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
+        self.lowercasedResponseHeaders = Self.lowercasedHeaders(responseHeaders)
+    }
+
+    convenience init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.url = try container.decodeIfPresent(String.self, forKey: .url)
-        self.requestHeaders = try container.decodeIfPresent([String: String].self, forKey: .requestHeaders)
-        self.requestBody = try container.decodeIfPresent(String.self, forKey: .requestBody)
-        self.requestMethod = try container.decodeIfPresent(RequestMethod.self, forKey: .requestMethod)
-        self.responseHeaders = try container.decodeIfPresent([String: String].self, forKey: .responseHeaders)
-        self.responseData = try container.decodeIfPresent(String.self, forKey: .responseData)
-        
+        // Clients send the status code as a number or as a string.
+        let statusCode: String?
         if let statusCodeInt = try? container.decodeIfPresent(Int.self, forKey: .statusCode) {
-            self.statusCode = String(statusCodeInt)
+            statusCode = String(statusCodeInt)
         } else {
-            self.statusCode = try container.decodeIfPresent(String.self, forKey: .statusCode)
+            statusCode = try container.decodeIfPresent(String.self, forKey: .statusCode)
         }
-        
-        self.startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
-        self.endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        self.init(
+            url: try container.decodeIfPresent(String.self, forKey: .url),
+            requestHeaders: try container.decodeIfPresent([String: String].self, forKey: .requestHeaders),
+            requestBody: try container.decodeIfPresent(String.self, forKey: .requestBody),
+            requestMethod: try container.decodeIfPresent(RequestMethod.self, forKey: .requestMethod),
+            responseHeaders: try container.decodeIfPresent([String: String].self, forKey: .responseHeaders),
+            responseData: try container.decodeIfPresent(String.self, forKey: .responseData),
+            statusCode: statusCode,
+            startDate: try container.decodeIfPresent(Date.self, forKey: .startDate),
+            endDate: try container.decodeIfPresent(Date.self, forKey: .endDate)
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(url, forKey: .url)
+        try container.encodeIfPresent(requestHeaders, forKey: .requestHeaders)
+        try container.encodeIfPresent(requestBody, forKey: .requestBody)
+        try container.encodeIfPresent(requestMethod, forKey: .requestMethod)
+        try container.encodeIfPresent(responseHeaders, forKey: .responseHeaders)
+        try container.encodeIfPresent(responseData, forKey: .responseData)
+        try container.encodeIfPresent(statusCode, forKey: .statusCode)
+        try container.encodeIfPresent(startDate, forKey: .startDate)
+        try container.encodeIfPresent(endDate, forKey: .endDate)
     }
 }

@@ -12,7 +12,7 @@ struct TabButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .regular))
-                .foregroundColor(isSelected ? Self.accentOrange : Color.gray)
+                .foregroundStyle(isSelected ? Self.accentOrange : Color.gray)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
         }

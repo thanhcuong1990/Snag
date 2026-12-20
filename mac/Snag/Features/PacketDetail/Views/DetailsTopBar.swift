@@ -10,11 +10,11 @@ struct DetailsTopBar: View {
             // Method Badge
             Text(packet?.requestInfo?.requestMethod?.rawValue ?? "-")
                 .font(.system(size: 11, weight: .regular))
-                .foregroundColor(Color.primary.opacity(0.8))
+                .foregroundStyle(Color.primary.opacity(0.8))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color.gray.opacity(0.2))
-                .cornerRadius(4)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
             
             // Status Badge
             if let status = packet?.requestInfo?.statusCode, !status.isEmpty, status != "---" {
@@ -24,22 +24,22 @@ struct DetailsTopBar: View {
                 
                 Text(fullStatus)
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(.white)
+                    .foregroundStyle(Color.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(statusColor(for: status))
-                    .cornerRadius(4)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
             }
 
             // URL
             Text(packet?.requestInfo?.url ?? "")
                 .font(.system(size: 13, weight: .regular))
                 .lineLimit(1)
-                .foregroundColor(Color(nsColor: ThemeColor.labelColor))
+                .foregroundStyle(Color(nsColor: ThemeColor.labelColor))
 
             Spacer()
 
-            if let packet = packet {
+            if let packet {
                 Button(action: {
                     let draft = ComposerController.shared.newDraft(from: packet)
                     SnagController.shared.selectCompose()

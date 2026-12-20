@@ -15,10 +15,10 @@ struct CurlView: View {
                 if viewModel.isTruncated {
                     HStack(spacing: 8) {
                         Image(systemName: "info.circle")
-                            .foregroundColor(.blue)
+                            .foregroundStyle(Color.blue)
                         Text("cURL body is large. Truncated for performance.".localized)
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                         Spacer()
                         Button("Show Full".localized) {
                             viewModel.toggleFullBody()

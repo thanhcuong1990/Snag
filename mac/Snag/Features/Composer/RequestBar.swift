@@ -59,7 +59,7 @@ struct RequestBar: View {
         } label: {
             Text(draft.data.method.uppercased())
                 .font(.system(size: 12, weight: .bold).monospaced())
-                .foregroundColor(Self.color(for: draft.data.method))
+                .foregroundStyle(Self.color(for: draft.data.method))
         }
         .menuStyle(.borderlessButton)
         .frame(width: 92)

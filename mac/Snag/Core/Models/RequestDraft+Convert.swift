@@ -66,7 +66,7 @@ extension RequestDraftData {
     }
 
     private static func isJSONBody(_ base64: String?) -> Bool {
-        guard let base64 = base64, let data = Data(base64Encoded: base64), !data.isEmpty,
+        guard let base64, let data = Data(base64Encoded: base64), !data.isEmpty,
               let object = try? JSONSerialization.jsonObject(with: data) else { return false }
         return object is [String: Any] || object is [Any]
     }
@@ -122,7 +122,7 @@ extension RequestDraftData {
 
     /// How a header row differs from the captured request. Nil when the draft has no origin.
     func headerChange(for row: DraftKeyValue) -> RowChange? {
-        guard let origin = origin, !row.key.isEmpty else { return nil }
+        guard let origin, !row.key.isEmpty else { return nil }
         guard let captured = origin.headers.first(where: { $0.key.caseInsensitiveCompare(row.key) == .orderedSame }) else {
             return .added
         }
@@ -134,14 +134,14 @@ extension RequestDraftData {
 
     /// Captured headers the user deleted from the draft.
     var removedOriginHeaders: [DraftKeyValue] {
-        guard let origin = origin else { return [] }
+        guard let origin else { return [] }
         return origin.headers.filter { captured in
             !headers.contains { $0.key.caseInsensitiveCompare(captured.key) == .orderedSame }
         }
     }
 
     var isModifiedFromOrigin: Bool {
-        guard let origin = origin else { return false }
+        guard let origin else { return false }
         if method.uppercased() != origin.method.uppercased() { return true }
         if rebuildURL() != Self.normalizedURL(origin.url) { return true }
         if (bodyBase64 ?? "") != (origin.bodyBase64 ?? "") { return true }
@@ -155,7 +155,7 @@ extension RequestDraftData {
     /// Restores method, URL, headers and body from the captured request; keeps id, name,
     /// options and the origin itself.
     mutating func revertToOrigin() {
-        guard let origin = origin else { return }
+        guard let origin else { return }
         method = origin.method
         url = origin.url
         queryParams = Self.parseQueryItems(from: origin.url)
@@ -271,7 +271,7 @@ extension RequestDraftData {
             }
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = data
-        } else if let bodyBase64 = bodyBase64,
+        } else if let bodyBase64,
                   !bodyBase64.isEmpty,
                   let data = Data(base64Encoded: bodyBase64) {
             guard data.count <= DraftLimits.bodyMaxBytes else {

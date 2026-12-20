@@ -52,7 +52,7 @@ struct ExportRequestSheet: View {
             .frame(maxHeight: .infinity)
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(.system(size: 11)).foregroundStyle(Color.red)
             }
 
             HStack {
@@ -74,7 +74,7 @@ struct ExportRequestSheet: View {
     private var draftList: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.secondary)
                 TextField("Filter…".localized, text: $filter)
                     .textFieldStyle(.plain)
             }
@@ -106,14 +106,14 @@ struct ExportRequestSheet: View {
         let checked = selected.contains(draft.id)
         return HStack(spacing: 6) {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundColor(checked ? .accentColor : .secondary)
+                .foregroundStyle(checked ? Color.accentColor : Color.secondary)
                 .onTapGesture {
                     if checked { selected.remove(draft.id) }
                     else { selected.insert(draft.id) }
                 }
             Text(draft.data.method.uppercased())
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text(draft.data.displayName)
                 .font(.system(size: 12))
                 .lineLimit(1)
@@ -140,7 +140,7 @@ struct ExportRequestSheet: View {
                 .padding(.top, 8)
             Text(notes)
                 .font(.system(size: 10))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Spacer()

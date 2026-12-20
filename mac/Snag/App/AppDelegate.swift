@@ -1,6 +1,7 @@
 import Cocoa
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var window: NSWindow!
 
@@ -41,7 +42,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.refreshWindowBacking()
+            Task { @MainActor in self?.refreshWindowBacking() }
         }
 
         didWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -49,19 +50,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.refreshWindowBacking()
+            Task { @MainActor in self?.refreshWindowBacking() }
         }
     }
 
     private func refreshWindowBacking() {
+        // Runs one main-actor hop after the notification, so WindowServer has
+        // finished its own display reconfiguration before views are marked dirty.
         guard let window else { return }
-        // Defer one runloop tick so WindowServer finishes its own display
-        // reconfiguration before we mark views dirty.
-        DispatchQueue.main.async {
-            window.contentView?.needsDisplay = true
-            window.viewsNeedDisplay = true
-            window.invalidateShadow()
-        }
+        window.contentView?.needsDisplay = true
+        window.viewsNeedDisplay = true
+        window.invalidateShadow()
     }
 
     private func applyPersistedAppearance() {

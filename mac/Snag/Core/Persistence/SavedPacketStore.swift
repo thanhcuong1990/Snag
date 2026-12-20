@@ -18,7 +18,11 @@ class SavedPacketStore: ObservableObject {
         let dir = base.appendingPathComponent(categoryDirName, isDirectory: true)
         
         if !fileManager.fileExists(atPath: dir.path) {
-            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            do {
+                try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                Log.persistence.error("Cannot create \(dir.path, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
         }
         return dir
     }
@@ -43,9 +47,9 @@ class SavedPacketStore: ObservableObject {
                     try fileManager.moveItem(at: file, to: dest)
                 }
             }
-            try? fileManager.removeItem(at: oldDir)
+            try fileManager.removeItem(at: oldDir)
         } catch {
-            print("Migration failed: \(error)")
+            Log.persistence.error("Migration failed: \(String(describing: error), privacy: .public)")
         }
     }
     
@@ -72,9 +76,10 @@ class SavedPacketStore: ObservableObject {
                 let decoder = JSONDecoder()
 
                 for file in sortedFiles {
-                    if let data = try? Data(contentsOf: file),
-                       let packet = try? decoder.decode(SnagPacket.self, from: data) {
-                        packets.append(packet)
+                    do {
+                        packets.append(try decoder.decode(SnagPacket.self, from: Data(contentsOf: file)))
+                    } catch {
+                        Log.persistence.error("Skipping unreadable saved request \(file.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
                     }
                 }
                 let loadedPackets = packets
@@ -84,7 +89,7 @@ class SavedPacketStore: ObservableObject {
                     NotificationCenter.default.post(name: SnagNotifications.didUpdateSavedPackets, object: nil)
                 }
             } catch {
-                print("Failed to load saved requests: \(error)")
+                Log.persistence.error("Failed to load saved requests: \(String(describing: error), privacy: .public)")
             }
         }
     }
@@ -99,14 +104,21 @@ class SavedPacketStore: ObservableObject {
         NotificationCenter.default.post(name: SnagNotifications.didUpdateSavedPackets, object: nil)
 
         let fileURL = baseDirectory.appendingPathComponent((packet.packetId ?? UUID().uuidString) + ".json")
+        // The packet is shared with the UI, so it is encoded here and only the bytes leave the main actor.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let data: Data
+        do {
+            data = try encoder.encode(packet)
+        } catch {
+            Log.persistence.error("Failed to encode packet: \(String(describing: error), privacy: .public)")
+            return
+        }
         Task.detached(priority: .utility) {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .prettyPrinted
             do {
-                let data = try encoder.encode(packet)
                 try data.write(to: fileURL)
             } catch {
-                print("Failed to save packet: \(error)")
+                Log.persistence.error("Failed to save packet: \(String(describing: error), privacy: .public)")
             }
         }
     }
@@ -117,7 +129,11 @@ class SavedPacketStore: ObservableObject {
 
         let fileURL = baseDirectory.appendingPathComponent((packet.packetId ?? UUID().uuidString) + ".json")
         Task.detached(priority: .utility) {
-            try? FileManager.default.removeItem(at: fileURL)
+            do {
+                try FileManager.default.removeItem(at: fileURL)
+            } catch {
+                Log.persistence.error("Failed to delete saved request \(fileURL.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
@@ -127,8 +143,12 @@ class SavedPacketStore: ObservableObject {
 
         let dir = baseDirectory
         Task.detached(priority: .utility) {
-            try? FileManager.default.removeItem(at: dir)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            do {
+                try FileManager.default.removeItem(at: dir)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                Log.persistence.error("Failed to clear saved requests: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 }

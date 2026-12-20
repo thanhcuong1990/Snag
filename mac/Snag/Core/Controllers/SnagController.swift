@@ -60,9 +60,6 @@ class SnagController: NSObject, @MainActor SnagPublisherDelegate, ObservableObje
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
     
     @objc private func handleDeviceSelection() {
         self.updateLogStreamingState()

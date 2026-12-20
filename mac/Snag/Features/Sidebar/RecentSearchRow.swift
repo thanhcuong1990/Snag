@@ -10,11 +10,11 @@ struct RecentSearchRow: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10))
-                .foregroundColor(.secondaryLabelColor)
+                .foregroundStyle(Color.secondaryLabelColor)
             
             Text(text)
                 .font(.system(size: 11))
-                .foregroundColor(.labelColor)
+                .foregroundStyle(Color.labelColor)
                 .lineLimit(1)
             
             Spacer()
@@ -23,7 +23,7 @@ struct RecentSearchRow: View {
                 Button(action: deleteAction) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.secondaryLabelColor)
+                        .foregroundStyle(Color.secondaryLabelColor)
                 }
                 .buttonStyle(PlainButtonStyle())
             }

@@ -79,10 +79,10 @@ struct PacketRowView: View {
     // MARK: - Helpers
     
     private func formatDuration(from start: Date?, end: Date?, now: Date) -> String {
-        if let start = start, let end = end {
+        if let start, let end {
             let ms = end.timeIntervalSince(start) * 1000
             return formatMS(ms)
-        } else if let start = start {
+        } else if let start {
             // Live counting
             let ms = now.timeIntervalSince(start) * 1000
             let str = formatMS(ms)
@@ -100,7 +100,7 @@ struct PacketRowView: View {
     }
     
     private func formatByteCount(_ byteCount: Int?) -> String {
-        guard let byteCount = byteCount, byteCount > 0 else { return "-" }
+        guard let byteCount, byteCount > 0 else { return "-" }
         let count = Double(byteCount)
         if count < 1024 { return "\(byteCount) bytes" }
         if count < 1024 * 1024 { return String(format: "%.1f KB", count / 1024) }
@@ -144,21 +144,21 @@ struct PacketRowView: View {
                     .font(.system(size: 11, weight: .regular))
             }
             .padding(.leading, 8)
-            .foregroundColor(statusColor)
+            .foregroundStyle(statusColor)
             .frame(width: 75, alignment: .leading)
             
             // Method
             Text(packet.requestInfo?.requestMethod?.rawValue ?? "")
                 .font(.system(size: 11, weight: .regular))
                 .padding(.leading, 8)
-                .foregroundColor(methodColor)
+                .foregroundStyle(methodColor)
                 .frame(width: 60, alignment: .leading)
             
             // URL
             Text(packet.requestInfo?.url ?? "")
                 .font(.system(size: 11, weight: .medium))
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white : .urlTextColor)
+                .foregroundStyle(isSelected ? Color.white : Color.urlTextColor)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             
@@ -166,7 +166,7 @@ struct PacketRowView: View {
             durationView
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
                 .transaction { $0.animation = nil }
             
@@ -174,21 +174,21 @@ struct PacketRowView: View {
             Text(requestSize)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
             
             // Size
             Text(responseSize)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
             
             // Time
             Text(timeString)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 100, alignment: .leading)
         }
         .padding(.horizontal, 16)

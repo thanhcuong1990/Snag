@@ -11,7 +11,7 @@ struct SidebarProjectHeader: View {
                     .fill(Color.secondaryLabelColor.opacity(0.1))
                     .frame(width: 28, height: 28)
                 
-                if let iconImage = iconImage {
+                if let iconImage {
                     Image(nsImage: iconImage)
                         .resizable()
                         .scaledToFit()
@@ -21,18 +21,18 @@ struct SidebarProjectHeader: View {
                 } else {
                     Text(project.projectName?.prefix(1).uppercased() ?? "")
                         .font(.system(size: 12, weight: .black))
-                        .foregroundColor(.labelColor)
+                        .foregroundStyle(Color.labelColor)
                 }
             }
             
             VStack(alignment: .leading, spacing: 0) {
                 Text(project.projectName ?? "Unknown Project".localized)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.labelColor)
+                    .foregroundStyle(Color.labelColor)
                 
                 Text(project.bundleId ?? "")
                     .font(.system(size: 10))
-                    .foregroundColor(.secondaryLabelColor)
+                    .foregroundStyle(Color.secondaryLabelColor)
                     .lineLimit(1)
             }
         }

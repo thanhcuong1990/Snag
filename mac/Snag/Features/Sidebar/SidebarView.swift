@@ -15,7 +15,7 @@ struct SidebarView: View {
             // Sidebar Title/Header
             Text("REMOTE".localized)
                 .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.secondaryLabelColor)
+                .foregroundStyle(Color.secondaryLabelColor)
                 .padding(.horizontal, 16)
                 .padding(.top, 20)
                 .padding(.bottom, 8)
@@ -44,7 +44,7 @@ struct SidebarView: View {
                 .padding(.horizontal, 16)
                 .contentShape(Rectangle())
                 .background(savedSelected ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
-                .foregroundColor(savedSelected ? .white : .secondary)
+                .foregroundStyle(savedSelected ? Color.white : Color.secondary)
                 .onTapGesture {
                     snagController.selectSaved()
                 }
@@ -62,14 +62,14 @@ struct SidebarView: View {
                     HStack {
                         Text("RECENT SEARCHES".localized)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.secondaryLabelColor)
+                            .foregroundStyle(Color.secondaryLabelColor)
                         Spacer()
                         Button(action: { searchViewModel.clearAllRecents() }) {
                             Text("Clear".localized)
                                 .font(.system(size: 10))
                         }
                         .buttonStyle(PlainButtonStyle())
-                        .foregroundColor(.secondaryLabelColor)
+                        .foregroundStyle(Color.secondaryLabelColor)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)

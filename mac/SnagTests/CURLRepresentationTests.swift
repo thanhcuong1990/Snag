@@ -11,12 +11,7 @@ class CURLRepresentationTests: XCTestCase {
         headers: [String: String]? = nil,
         body: String? = nil
     ) -> SnagRequestInfo {
-        let info = SnagRequestInfo()
-        info.url = url
-        info.requestMethod = method
-        info.requestHeaders = headers
-        info.requestBody = body
-        return info
+        SnagRequestInfo(url: url, requestHeaders: headers, requestBody: body, requestMethod: method)
     }
     
     private func curlString(for info: SnagRequestInfo) -> String {

@@ -118,11 +118,12 @@ final class RequestDraftTests: XCTestCase {
     }
 
     func testFromPacketCopiesURLMethodAndHeaders() {
-        let info = SnagRequestInfo()
-        info.url = "https://x.test/login?u=alice"
-        info.requestMethod = .post
-        info.requestHeaders = ["Content-Type": "application/json", "Authorization": "Bearer t"]
-        info.requestBody = Data("{\"u\":\"alice\"}".utf8).base64EncodedString()
+        let info = SnagRequestInfo(
+            url: "https://x.test/login?u=alice",
+            requestHeaders: ["Content-Type": "application/json", "Authorization": "Bearer t"],
+            requestBody: Data("{\"u\":\"alice\"}".utf8).base64EncodedString(),
+            requestMethod: .post
+        )
 
         let packet = SnagPacket()
         packet.requestInfo = info
@@ -223,12 +224,13 @@ final class RequestDraftTests: XCTestCase {
                                 method: RequestMethod = .post,
                                 headers: [String: String],
                                 body: String?) -> SnagPacket {
-        let info = SnagRequestInfo()
-        info.url = url
-        info.requestMethod = method
-        info.requestHeaders = headers
-        info.requestBody = body.map { Data($0.utf8).base64EncodedString() }
-        info.statusCode = "401"
+        let info = SnagRequestInfo(
+            url: url,
+            requestHeaders: headers,
+            requestBody: body.map { Data($0.utf8).base64EncodedString() },
+            requestMethod: method,
+            statusCode: "401"
+        )
         let packet = SnagPacket()
         packet.requestInfo = info
         return packet

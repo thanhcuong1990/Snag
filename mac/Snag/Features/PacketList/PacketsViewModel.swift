@@ -119,9 +119,6 @@ class PacketsViewModel: BaseListViewModel<SnagPacket>  {
         self.refreshItems()
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
 
     var selectedItem: SnagPacket? {
         if let project = SnagController.shared.selectedProjectController,
@@ -154,7 +151,7 @@ class PacketsViewModel: BaseListViewModel<SnagPacket>  {
             isUpdatePending = true
             let delay = updateRateLimit - timeSinceLast
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self = self else { return }
+                guard let self else { return }
                 self.isUpdatePending = false
                 self.performRefresh()
                 self.lastUpdate = Date()
@@ -178,7 +175,7 @@ class PacketsViewModel: BaseListViewModel<SnagPacket>  {
 
         // Single-pass filter combining address and category criteria.
         return items.filter { packet in
-            if let lowerTerm = lowerTerm,
+            if let lowerTerm,
                let url = packet.requestInfo?.url,
                !url.lowercased().contains(lowerTerm) {
                 return false

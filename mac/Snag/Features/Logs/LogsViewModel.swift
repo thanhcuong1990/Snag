@@ -66,9 +66,6 @@ class LogsViewModel: ObservableObject {
         self.reloadLogs()
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
 
     func onPacketReceived(_ packet: SnagPacket) {
         if isPaused { return }
@@ -115,7 +112,7 @@ class LogsViewModel: ObservableObject {
             isUpdatePending = true
             let delay = updateRateLimit - timeSinceLast
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self = self else { return }
+                guard let self else { return }
                 self.isUpdatePending = false
                 self.performUpdate()
                 self.lastUpdate = Date()
@@ -166,7 +163,7 @@ class LogsViewModel: ObservableObject {
         let cachedAnalysis = self.tagAnalysisCache
 
         processingQueue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
 
             // 1. Extract and Analyze Tags (reuse cache when log set is stable)
             let sortedTags: [String]

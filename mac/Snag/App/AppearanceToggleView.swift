@@ -39,7 +39,7 @@ struct AppearanceToggleView: View {
         Button(action: nextAppearance) {
             Image(systemName: appearanceMode.icon)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.primary)
+                .foregroundStyle(Color.primary)
                 .frame(width: 28, height: 28)
                 .background(isHovering ? Color.secondary.opacity(0.2) : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6))

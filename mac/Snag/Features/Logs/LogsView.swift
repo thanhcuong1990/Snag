@@ -14,7 +14,7 @@ struct LogsView: View {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .font(.system(size: 11))
                         
                         ZStack(alignment: .trailing) {
@@ -28,7 +28,7 @@ struct LogsView: View {
                                     viewModel.filterTerm = ""
                                 }) {
                                     Image(systemName: "xmark.circle.fill")
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                         .font(.system(size: 11))
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -39,11 +39,13 @@ struct LogsView: View {
                     
                     Divider().frame(height: 14)
                     
-                    (Text("\(viewModel.items.count)")
-                        .foregroundColor(.primary) +
-                    Text(" records".localized)
-                        .foregroundColor(.secondary))
-                        .font(.system(size: 11))
+                    HStack(spacing: 0) {
+                        Text("\(viewModel.items.count)")
+                            .foregroundStyle(Color.primary)
+                        Text(" records".localized)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .font(.system(size: 11))
                     
                     Divider().frame(height: 14)
                     
@@ -149,8 +151,8 @@ struct LogsView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(isSelected ? Color.secondary.opacity(0.15) : Color.clear)
-        .cornerRadius(3)
-        .foregroundColor(isSelected ? .primary : .secondary)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
         .onTapGesture {
             viewModel.selectedLogLevel = level
         }
@@ -204,7 +206,7 @@ struct LogRowView: View {
                 // Timestamp
                 Text(datetimeFormatter.string(from: log.timestamp))
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(width: Constants.timestampWidth, alignment: .leading)
                 
                 // Level Tag
@@ -221,7 +223,7 @@ struct LogRowView: View {
                 if isMultiLine {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
             }
@@ -229,7 +231,7 @@ struct LogRowView: View {
             // Message content
             Text(log.message)
                 .font(.system(.body, design: .monospaced))
-                .foregroundColor(.primary)
+                .foregroundStyle(Color.primary)
                 .textSelection(.enabled)
                 .lineLimit(isExpanded ? nil : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,7 +250,7 @@ struct LogRowView: View {
                 }
             }
         )
-        .cornerRadius(Constants.cornerRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Constants.cornerRadius))
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovered = hovering
@@ -275,8 +277,8 @@ private struct TagModifier: ViewModifier {
             .padding(.horizontal, LogRowView.Constants.tagHorizontalPadding)
             .padding(.vertical, LogRowView.Constants.tagVerticalPadding)
             .background(backgroundColor)
-            .foregroundColor(foregroundColor)
-            .cornerRadius(LogRowView.Constants.cornerRadius)
+            .foregroundStyle(foregroundColor)
+            .clipShape(RoundedRectangle(cornerRadius: LogRowView.Constants.cornerRadius))
     }
 }
 
@@ -304,8 +306,8 @@ struct TagChip: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Color.secondary.opacity(isSelected ? 0.18 : 0.08))
-        .cornerRadius(4)
-        .foregroundColor(isSelected ? .primary : .secondary)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
     }

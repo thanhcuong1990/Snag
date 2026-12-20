@@ -49,7 +49,7 @@ struct PacketsColumnHeaders: View {
             .buttonStyle(PlainButtonStyle())
         }
         .font(.system(size: 11, weight: .medium))
-        .foregroundColor(.secondaryLabelColor)
+        .foregroundStyle(Color.secondaryLabelColor)
         .padding(.horizontal, 16)
         .frame(height: 28)
         .background(Color.controlBackgroundColor)

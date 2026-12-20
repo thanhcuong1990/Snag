@@ -14,7 +14,8 @@ class SnagProjectController: NSObject, ObservableObject {
         }
     }
     
-    private var observers: [Any] = []
+    // Read only by deinit, which runs after the last reference is gone.
+    nonisolated(unsafe) private var observers: [Any] = []
     
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -82,7 +83,7 @@ class SnagProjectController: NSObject, ObservableObject {
             object: deviceController,
             queue: .main
         ) { [weak self] notification in
-            guard let self = self else { return }
+            guard let self else { return }
             let bundleId = notification.userInfo?["bundleId"] as? String
             Task { @MainActor in
                 if self.bundleId != bundleId {

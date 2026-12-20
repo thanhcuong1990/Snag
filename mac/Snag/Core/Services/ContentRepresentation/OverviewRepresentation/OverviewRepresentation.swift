@@ -20,7 +20,7 @@ class OverviewRepresentation: ContentRepresentation  {
     init(requestInfo: SnagRequestInfo?) {
         super.init()
 
-        if let requestInfo = requestInfo {
+        if let requestInfo {
             self.rawString = Self.generateOverviewText(requestInfo: requestInfo)
         }
     }

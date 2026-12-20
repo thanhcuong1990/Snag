@@ -16,7 +16,7 @@ extension NSWindow {
         
         // Observe language changes to update window title reactively
         NotificationCenter.default.addObserver(forName: .languageDidChange, object: nil, queue: .main) { [weak window] _ in
-            window?.title = "Snag - Network Debugger".localized
+            Task { @MainActor in window?.title = "Snag - Network Debugger".localized }
         }
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false

@@ -26,12 +26,12 @@ struct ComposerView: View {
         VStack(spacing: 12) {
             Image(systemName: "rectangle.dashed.and.paperclip")
                 .font(.system(size: 36, weight: .light))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text("No draft selected".localized)
                 .font(.system(size: 13, weight: .medium))
             Text("Right-click a captured request and choose 'Edit & Resend', or click + above.".localized)
                 .font(.system(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             HStack(spacing: 8) {
