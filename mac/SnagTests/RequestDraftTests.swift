@@ -216,4 +216,112 @@ final class RequestDraftTests: XCTestCase {
         data.name = "Get User"
         XCTAssertEqual(data.displayName, "Get User")
     }
+
+    // MARK: - Edit & Resend regressions
+
+    private func capturedPacket(url: String,
+                                method: RequestMethod = .post,
+                                headers: [String: String],
+                                body: String?) -> SnagPacket {
+        let info = SnagRequestInfo()
+        info.url = url
+        info.requestMethod = method
+        info.requestHeaders = headers
+        info.requestBody = body.map { Data($0.utf8).base64EncodedString() }
+        info.statusCode = "401"
+        let packet = SnagPacket()
+        packet.requestInfo = info
+        return packet
+    }
+
+    func testEncodedPlusInQuerySurvivesParamEdit() {
+        var data = RequestDraftData(url: "https://x.test/s?q=a%2Bb&t=c+d")
+        data.queryParams = RequestDraftData.parseQueryItems(from: data.url)
+        XCTAssertEqual(data.queryParams.map(\.value), ["a+b", "c d"])
+        data.queryParams.append(DraftKeyValue(key: "page", value: "2"))
+        XCTAssertEqual(data.rebuildURL(), "https://x.test/s?q=a%2Bb&t=c%20d&page=2")
+    }
+
+    func testEditedBodyDoesNotSendCapturedContentLengthOrHost() throws {
+        let packet = capturedPacket(
+            url: "https://x.test/login",
+            headers: ["Content-Type": "application/json", "Content-Length": "9", "Host": "old.test"],
+            body: "{\"u\":\"a\"}"
+        )
+        var data = RequestDraftData.from(packet)
+        XCTAssertEqual(data.headers.first { $0.key == "Content-Length" }?.enabled, false)
+
+        data.bodyBase64 = Data("{\"u\":\"a much longer user\"}".utf8).base64EncodedString()
+        for i in data.headers.indices { data.headers[i].enabled = true }
+
+        let req = try data.toURLRequest()
+        XCTAssertNil(req.value(forHTTPHeaderField: "Content-Length"))
+        XCTAssertNil(req.value(forHTTPHeaderField: "Host"))
+        XCTAssertEqual(req.httpBody, Data("{\"u\":\"a much longer user\"}".utf8))
+    }
+
+    func testGETWithBodyThrowsInsteadOfDroppingBody() {
+        var data = RequestDraftData(url: "https://x.test/", method: "GET")
+        data.bodyBase64 = Data("x".utf8).base64EncodedString()
+        XCTAssertThrowsError(try data.toURLRequest()) { error in
+            guard case DraftValidationError.bodyNotAllowed(let method) = error else {
+                return XCTFail("Expected bodyNotAllowed, got \(error)")
+            }
+            XCTAssertEqual(method, "GET")
+        }
+    }
+
+    func testBodyContentTypeIsSentWhenNoHeaderRowSetsIt() throws {
+        var data = RequestDraftData(url: "https://x.test/", method: "POST")
+        data.bodyBase64 = Data("a=1".utf8).base64EncodedString()
+        data.bodyContentType = "application/x-www-form-urlencoded"
+        XCTAssertEqual(try data.toURLRequest().value(forHTTPHeaderField: "Content-Type"),
+                       "application/x-www-form-urlencoded")
+
+        data.setContentType("text/plain")
+        XCTAssertEqual(data.headers.map(\.key), ["Content-Type"])
+        XCTAssertEqual(try data.toURLRequest().value(forHTTPHeaderField: "Content-Type"), "text/plain")
+    }
+
+    func testDraftFromPacketTracksChangesAndReverts() {
+        let packet = capturedPacket(
+            url: "https://x.test/a?q=a+b",
+            headers: ["Authorization": "Bearer old", "Content-Length": "2"],
+            body: "{}"
+        )
+        var data = RequestDraftData.from(packet)
+        XCTAssertFalse(data.isModifiedFromOrigin)
+        XCTAssertEqual(data.origin?.statusCode, 401)
+
+        let idx = data.headers.firstIndex { $0.key == "Authorization" }!
+        data.headers[idx].value = "Bearer new"
+        XCTAssertEqual(data.headerChange(for: data.headers[idx]), .modified)
+        XCTAssertTrue(data.isModifiedFromOrigin)
+
+        data.headers.removeAll { $0.key == "Authorization" }
+        XCTAssertEqual(data.removedOriginHeaders.map(\.key), ["Authorization"])
+
+        data.revertToOrigin()
+        XCTAssertFalse(data.isModifiedFromOrigin)
+        XCTAssertEqual(data.headers.first { $0.key == "Authorization" }?.value, "Bearer old")
+    }
+
+    func testBulkEditKeepsDisabledRowsAndColonsInValues() {
+        let rows = EditableKeyValueListView.rows(
+            fromBulk: "Authorization: Bearer a:b\n//X-Debug: 1\n\nAccept",
+            previous: []
+        )
+        XCTAssertEqual(rows.map(\.key), ["Authorization", "X-Debug", "Accept"])
+        XCTAssertEqual(rows.map(\.value), ["Bearer a:b", "1", ""])
+        XCTAssertEqual(rows.map(\.enabled), [true, false, true])
+        XCTAssertEqual(EditableKeyValueListView.bulkString(from: rows),
+                       "Authorization: Bearer a:b\n//X-Debug: 1\nAccept: ")
+    }
+
+    func testCapturedJSONBodyWithoutContentTypeIsSentAsJSON() throws {
+        let packet = capturedPacket(url: "https://x.test/search", headers: [:], body: "{\"page\":1}")
+        let data = RequestDraftData.from(packet)
+        XCTAssertEqual(data.bodyEncoding, .json)
+        XCTAssertEqual(try data.toURLRequest().value(forHTTPHeaderField: "Content-Type"), "application/json")
+    }
 }
