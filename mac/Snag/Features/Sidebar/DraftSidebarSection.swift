@@ -10,12 +10,12 @@ struct DraftSidebarSection: View {
             HStack {
                 Text("COMPOSER".localized)
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.secondaryLabelColor)
+                    .foregroundStyle(Color.secondaryLabelColor)
                 Spacer()
                 Button(action: { _ = composer.newBlankDraft(); snagController.selectCompose() }) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondaryLabelColor)
+                        .foregroundStyle(Color.secondaryLabelColor)
                 }
                 .buttonStyle(PlainButtonStyle())
                 .help("New Draft".localized)
@@ -27,7 +27,7 @@ struct DraftSidebarSection: View {
             if store.drafts.isEmpty {
                 Text("No drafts yet".localized)
                     .font(.system(size: 11))
-                    .foregroundColor(.secondaryLabelColor)
+                    .foregroundStyle(Color.secondaryLabelColor)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 4)
             } else {
@@ -54,13 +54,13 @@ struct DraftSidebarRow: View {
         HStack(spacing: 6) {
             Text(draft.data.method.uppercased())
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(methodColor(for: draft.data.method))
+                .foregroundStyle(methodColor(for: draft.data.method))
                 .frame(width: 36, alignment: .leading)
 
             Text(draft.data.displayName + (draft.isDirty ? " *" : ""))
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
-                .foregroundColor(isSelected ? .white : .labelColor)
+                .foregroundStyle(isSelected ? Color.white : Color.labelColor)
 
             Spacer()
         }

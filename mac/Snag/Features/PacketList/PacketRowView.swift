@@ -144,21 +144,21 @@ struct PacketRowView: View {
                     .font(.system(size: 11, weight: .regular))
             }
             .padding(.leading, 8)
-            .foregroundColor(statusColor)
+            .foregroundStyle(statusColor)
             .frame(width: 75, alignment: .leading)
             
             // Method
             Text(packet.requestInfo?.requestMethod?.rawValue ?? "")
                 .font(.system(size: 11, weight: .regular))
                 .padding(.leading, 8)
-                .foregroundColor(methodColor)
+                .foregroundStyle(methodColor)
                 .frame(width: 60, alignment: .leading)
             
             // URL
             Text(packet.requestInfo?.url ?? "")
                 .font(.system(size: 11, weight: .medium))
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white : .urlTextColor)
+                .foregroundStyle(isSelected ? Color.white : Color.urlTextColor)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             
@@ -166,7 +166,7 @@ struct PacketRowView: View {
             durationView
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
                 .transaction { $0.animation = nil }
             
@@ -174,21 +174,21 @@ struct PacketRowView: View {
             Text(requestSize)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
             
             // Size
             Text(responseSize)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 70, alignment: .leading)
             
             // Time
             Text(timeString)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                 .frame(width: 100, alignment: .leading)
         }
         .padding(.horizontal, 16)

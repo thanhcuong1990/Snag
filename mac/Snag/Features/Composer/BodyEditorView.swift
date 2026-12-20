@@ -25,7 +25,7 @@ struct BodyEditorView: View {
                 } else {
                     Text("multipart/form-data")
                         .font(.system(size: 11).monospaced())
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
 
                 Spacer()
@@ -42,7 +42,7 @@ struct BodyEditorView: View {
                 if draft.data.bodyEncoding != .multipart {
                     Text(sizeLabel)
                         .font(.system(size: 10))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             .padding(.horizontal, 10)
@@ -54,7 +54,7 @@ struct BodyEditorView: View {
             if RequestDraftData.bodylessMethods.contains(draft.data.method.uppercased()), draft.data.hasBody {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.statusOrange)
+                        .foregroundStyle(Color.statusOrange)
                     Text(String(format: "%@ requests cannot carry a body. Clear it or change the method to send.".localized,
                                 draft.data.method.uppercased()))
                     Spacer()
@@ -125,7 +125,7 @@ struct BodyEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Binary body (Base64). Switch to Text or JSON to edit as plain text.".localized)
                 .font(.system(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
 

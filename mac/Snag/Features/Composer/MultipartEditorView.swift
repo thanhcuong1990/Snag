@@ -33,7 +33,7 @@ struct MultipartEditorView: View {
 
                 Text(sizeLabel)
                     .font(.system(size: 10))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -167,7 +167,7 @@ private struct MultipartRow: View {
             } else {
                 Button(action: remove) {
                     Image(systemName: "minus.circle")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
                 .buttonStyle(.borderless)
             }

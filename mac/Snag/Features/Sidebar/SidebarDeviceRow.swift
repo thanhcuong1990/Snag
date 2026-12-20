@@ -9,17 +9,17 @@ struct SidebarDeviceRow: View {
             Image(systemName: deviceIconName(for: device.deviceDescription))
                 .font(.system(size: 12, weight: .light))
                 .frame(width: 16)
-                .foregroundColor(isSelected ? .white : .secondaryLabelColor)
+                .foregroundStyle(isSelected ? Color.white : Color.secondaryLabelColor)
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(device.deviceName ?? "Unknown Device".localized)
                     .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                    .foregroundColor(isSelected ? .white : .labelColor)
+                    .foregroundStyle(isSelected ? Color.white : Color.labelColor)
 
                 if let hostLabel = LocalMachine.label(for: device.hostMachine) {
                     Text(hostLabel)
                         .font(.system(size: 9))
-                        .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor.opacity(0.7))
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor.opacity(0.7))
                         .padding(.top, 1)
                 }
             }
@@ -29,12 +29,12 @@ struct SidebarDeviceRow: View {
             VStack(alignment: .trailing, spacing: 0) {
                 Text(deviceOSVersion(for: device.deviceDescription))
                     .font(.system(size: 10))
-                    .foregroundColor(isSelected ? .white.opacity(0.8) : .secondaryLabelColor.opacity(0.7))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor.opacity(0.7))
 
                 if let ip = device.ipAddress {
                     Text(ip)
                         .font(.system(size: 9))
-                        .foregroundColor(isSelected ? .white.opacity(0.7) : .secondaryLabelColor.opacity(0.6))
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.7) : Color.secondaryLabelColor.opacity(0.6))
                         .padding(.top, 2)
                 }
             }

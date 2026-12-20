@@ -55,12 +55,12 @@ struct ImportRequestSheet: View {
                 Spacer()
                 Text(detectionLabel)
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
 
             Text("Drop a .har / .json file here, or paste below:".localized)
                 .font(.system(size: 11))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
 
             TextEditor(text: $input)
                 .font(.system(size: 12, design: .monospaced))
@@ -91,7 +91,7 @@ struct ImportRequestSheet: View {
             if let err = errorMessage {
                 Text(err)
                     .font(.system(size: 11))
-                    .foregroundColor(.red)
+                    .foregroundStyle(Color.red)
             }
 
             HStack {
@@ -142,7 +142,7 @@ struct ImportRequestSheet: View {
 
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                 TextField("Filter…".localized, text: $filter)
                     .textFieldStyle(.plain)
             }
@@ -196,7 +196,7 @@ struct ImportRequestSheet: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(.system(size: 11)).foregroundStyle(Color.red)
             }
 
             HStack {
@@ -263,10 +263,10 @@ struct ImportRequestSheet: View {
         return HStack(spacing: 6) {
             Image(systemName: allSelected ? "checkmark.square.fill" :
                               (anySelected ? "minus.square.fill" : "square"))
-                .foregroundColor(allSelected || anySelected ? .accentColor : .secondary)
+                .foregroundStyle(allSelected || anySelected ? Color.accentColor : Color.secondary)
                 .onTapGesture { toggleFolder(descendantIDs, allSelected: allSelected) }
             Image(systemName: "folder")
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text(node.name)
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
@@ -280,17 +280,17 @@ struct ImportRequestSheet: View {
         let isFocused = detailRequestID == req.id
         return HStack(spacing: 6) {
             Image(systemName: isChecked ? "checkmark.square.fill" : "square")
-                .foregroundColor(isChecked ? .accentColor : .secondary)
+                .foregroundStyle(isChecked ? Color.accentColor : Color.secondary)
                 .onTapGesture { toggleRequest(req.id) }
             Text(req.draftData.method.uppercased())
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
             Text(req.name)
                 .font(.system(size: 12))
                 .lineLimit(1)
             if !req.warnings.isEmpty {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
+                    .foregroundStyle(Color.orange)
                     .font(.system(size: 9))
             }
             Spacer()
@@ -316,7 +316,7 @@ struct ImportRequestSheet: View {
                 ForEach(req.draftData.headers.prefix(8), id: \.id) { h in
                     Text("\(h.key): \(h.value)")
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
 
@@ -328,7 +328,7 @@ struct ImportRequestSheet: View {
                     ForEach(req.draftData.multipartParts, id: \.id) { p in
                         Text(p.name + " (" + p.kind.rawValue + ")")
                             .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -336,12 +336,12 @@ struct ImportRequestSheet: View {
                 if !req.warnings.isEmpty {
                     Text("Warnings".localized)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.orange)
+                        .foregroundStyle(Color.orange)
                         .padding(.top, 4)
                     ForEach(req.warnings, id: \.self) { w in
                         Text("⚠︎ " + w)
                             .font(.system(size: 10))
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
 
@@ -349,7 +349,7 @@ struct ImportRequestSheet: View {
             } else {
                 Text("Select a request to preview".localized)
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
         }
         .padding(8)

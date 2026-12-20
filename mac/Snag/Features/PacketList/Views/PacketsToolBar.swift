@@ -73,8 +73,8 @@ struct PacketsToolBar: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Color.secondary.opacity(isSelected ? 0.18 : 0.12))
-        .cornerRadius(4)
-        .foregroundColor(isSelected ? .primary : .secondary)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
         .contentShape(Rectangle())
         .onTapGesture {
             let text = domain.lowercased()
@@ -115,7 +115,7 @@ struct PacketsToolBar: View {
     private var filterInputs: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .font(.system(size: 11))
             
             ZStack(alignment: .trailing) {
@@ -134,7 +134,7 @@ struct PacketsToolBar: View {
                         searchViewModel.submitSearch()
                     }) {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .font(.system(size: 11))
                     }
                     .buttonStyle(PlainButtonStyle())
@@ -143,11 +143,13 @@ struct PacketsToolBar: View {
             
             Divider().frame(height: 14)
             
-            (Text("\(viewModelWrapper.items.count)")
-                .foregroundColor(.primary) +
-            Text(" requests".localized)
-                .foregroundColor(.secondary))
-                .font(.system(size: 11))
+            HStack(spacing: 0) {
+                Text("\(viewModelWrapper.items.count)")
+                    .foregroundStyle(Color.primary)
+                Text(" requests".localized)
+                    .foregroundStyle(Color.secondary)
+            }
+            .font(.system(size: 11))
         }
     }
     
@@ -176,7 +178,7 @@ struct PacketsToolBar: View {
         Button(action: { viewModelWrapper.clearPackets() }) {
             Image(systemName: "trash")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.secondary)
                 .padding(4)
                 .contentShape(Rectangle())
         }
@@ -205,8 +207,8 @@ struct PacketsToolBar: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(isSelected ? Color.secondary.opacity(0.15) : Color.clear)
-        .cornerRadius(3)
-        .foregroundColor(isSelected ? .primary : .secondary)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
         .onTapGesture {
             viewModelWrapper.selectedCategory = category
             viewModelWrapper.updateFilters()

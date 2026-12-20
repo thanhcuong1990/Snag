@@ -50,7 +50,7 @@ struct ImageContentView: View {
                     .font(.system(size: 40))
                 Text("Unable to load image")
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.secondary)
                 Spacer()
             }
         }

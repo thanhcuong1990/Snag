@@ -64,7 +64,7 @@ struct DetailsView: View {
             HStack(spacing: 8) {
                 Text("Request".localized)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.primary)
+                    .foregroundStyle(Color.primary)
                 
                 HStack(spacing: 2) {
                     TabButton(title: "Overview".localized, isSelected: requestTab == .overview) {
@@ -119,7 +119,7 @@ struct DetailsView: View {
             HStack(spacing: 8) {
                 Text("Response".localized)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.primary)
+                    .foregroundStyle(Color.primary)
                 
                 HStack(spacing: 2) {
                     TabButton(title: "Header".localized, isSelected: responseTab == .responseHeaders) {

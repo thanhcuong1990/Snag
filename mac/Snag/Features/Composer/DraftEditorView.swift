@@ -108,7 +108,7 @@ struct DraftEditorView: View {
                                                  : "Same as captured request".localized)
         }
         .font(.system(size: 10))
-        .foregroundColor(.secondary)
+        .foregroundStyle(Color.secondary)
     }
 
     private func send() {
@@ -137,7 +137,7 @@ struct ComposerEditorTab: View {
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }
             }
-            .foregroundColor(isSelected ? Self.accentOrange : .secondary)
+            .foregroundStyle(isSelected ? Self.accentOrange : Color.secondary)
             .padding(.vertical, 4)
             .overlay(alignment: .bottom) {
                 Rectangle()
