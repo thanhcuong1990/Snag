@@ -1,19 +1,22 @@
-import Cocoa
+import Foundation
 import Network
 
-protocol SnagLegacyPublisherDelegate: AnyObject {
-    func legacyPublisher(_ publisher: SnagLegacyPublisher, didPromoteConnection connection: NWConnection, deviceId: String?, packet: SnagPacket)
+protocol SnagLegacyPublisherDelegate: AnyObject, Sendable {
+    /// Called on the shared queue with the connection and the packet JSON that promoted it.
+    func legacyPublisher(_ publisher: SnagLegacyPublisher, didPromote connection: NWConnection, deviceId: String?, json: Data)
     func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error)
 }
 
-/// All mutable state is confined to the `queue` it is created with, which the
-/// owning `SnagPublisher` also uses; every Network callback is started on it.
-final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
+/// Accepts cleartext connections from older SDKs and hands valid ones to its delegate.
+/// Runs on the queue it shares with `SnagPublisher`.
+actor SnagLegacyPublisher {
 
-    weak var delegate: SnagLegacyPublisherDelegate?
+    private nonisolated let queue: DispatchSerialQueue
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private weak var delegate: (any SnagLegacyPublisherDelegate)?
 
     private var listener: NWListener?
-    private let queue: DispatchQueue
     // Connections accepted but not yet promoted. Cancelled en-masse on stop()
     // so they don't linger after the publisher is torn down.
     private var pendingConnections: [NWConnection] = []
@@ -29,53 +32,53 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
         return decoder
     }()
 
-    init(queue: DispatchQueue) {
+    init(queue: DispatchSerialQueue, delegate: any SnagLegacyPublisherDelegate) {
         self.queue = queue
+        self.delegate = delegate
     }
-    
+
     func start() {
-        guard let port = self.legacyCompatibilityPort() else {
+        guard let port = legacyCompatibilityPort() else {
             Log.legacyPublisher.error("Failed to start listener: invalid port")
             return
         }
-        
-        let serviceName = self.legacyCompatibilityServiceName()
-        
+
+        let serviceName = legacyCompatibilityServiceName()
+
         do {
             let tcpOptions = NWProtocolTCP.Options()
             tcpOptions.enableKeepalive = true
             tcpOptions.noDelay = true
-            
+
             let params = NWParameters(tls: nil, tcp: tcpOptions)
             params.includePeerToPeer = true
-            
+
             let listener = try NWListener(using: params, on: port)
-            
+
             listener.service = NWListener.Service(
                 name: serviceName.isEmpty ? nil : serviceName,
                 type: SnagConfiguration.netServiceType,
                 domain: SnagConfiguration.netServiceDomain.isEmpty ? nil : SnagConfiguration.netServiceDomain
             )
-            
+
             listener.stateUpdateHandler = { [weak self] state in
-                self?.handleListenerStateUpdate(state, port: port)
+                self?.assumeIsolated { $0.handleListenerStateUpdate(state, port: port) }
             }
-            
+
             listener.newConnectionHandler = { [weak self] connection in
-                self?.handleNewConnection(connection)
+                self?.assumeIsolated { $0.handleNewConnection(connection) }
             }
-            
-            listener.start(queue: self.queue)
+
+            listener.start(queue: queue)
             self.listener = listener
-            
+
             Log.legacyPublisher.info("Started listening on port \(port.rawValue)")
-            
         } catch {
             Log.legacyPublisher.error("Failed to start listener on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
             delegate?.legacyPublisher(self, didFailWithError: error)
         }
     }
-    
+
     func stop() {
         listener?.cancel()
         listener = nil
@@ -85,11 +88,7 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
         }
         pendingConnections.removeAll()
     }
-    
-    var port: NWEndpoint.Port? {
-        return listener?.port
-    }
-    
+
     private func handleListenerStateUpdate(_ state: NWListener.State, port: NWEndpoint.Port) {
         switch state {
         case .ready:
@@ -102,7 +101,7 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
             break
         }
     }
-    
+
     private func handleNewConnection(_ connection: NWConnection) {
         guard pendingConnections.count < Self.maxPendingConnections else {
             Log.legacyPublisher.notice("Pending connection cap reached, refusing \(String(describing: connection.endpoint))")
@@ -112,27 +111,28 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
 
         pendingConnections.append(connection)
         connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
             switch state {
             case .cancelled:
-                queue.async {
-                    self.removePendingConnection(connection)
+                self?.assumeIsolated { publisher in
+                    publisher.removePendingConnection(connection)
                     connection.stateUpdateHandler = nil
                 }
             case .failed:
-                queue.async { self.closePendingConnection(connection) }
+                self?.assumeIsolated { $0.closePendingConnection(connection) }
             default:
                 break
             }
         }
-        connection.start(queue: self.queue)
-        self.receiveData(on: connection)
+        connection.start(queue: queue)
+        receiveData(on: connection)
 
         queue.asyncAfter(deadline: .now() + Self.promotionTimeout) { [weak self, weak connection] in
-            guard let self, let connection else { return }
-            if self.pendingConnections.contains(where: { $0 === connection }) {
-                Log.legacyPublisher.notice("Promotion timeout, closing \(String(describing: connection.endpoint))")
-                self.closePendingConnection(connection)
+            guard let connection else { return }
+            self?.assumeIsolated { publisher in
+                if publisher.pendingConnections.contains(where: { $0 === connection }) {
+                    Log.legacyPublisher.notice("Promotion timeout, closing \(String(describing: connection.endpoint))")
+                    publisher.closePendingConnection(connection)
+                }
             }
         }
     }
@@ -150,64 +150,61 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
     }
 
     private func receiveData(on connection: NWConnection) {
-         connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            
-            if error != nil {
-                self.closePendingConnection(connection)
-                return
-            }
+        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, _, error in
+            self?.assumeIsolated { $0.handleHeader(data: data, error: error, on: connection) }
+        }
+    }
 
-            guard let data, data.count == 8, let length = self.lengthOf(data: data) else {
-                self.closePendingConnection(connection)
-                return
-            }
+    private func handleHeader(data: Data?, error: NWError?, on connection: NWConnection) {
+        guard error == nil, let data, let length = SnagFrame.length(ofHeader: data) else {
+            closePendingConnection(connection)
+            return
+        }
 
-            connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
-                guard let self else { return }
-
-                if bodyError != nil {
-                    self.closePendingConnection(connection)
-                    return
-                }
-
-                if let bodyData {
-                    self.processReceivedData(bodyData, from: connection)
-                }
-
-                // We don't continue receiving loop here because we either promote or drop for legacy
-                if !bodyIsComplete {
-                     // For legacy promotion, we might hand off the connection, so we stop reading here?
-                     // Actually, the original code promotes and then forwards packet.
-                     // But if it's promoted, `SnagPublisher` takes over.
-                } else if self.pendingConnections.contains(where: { $0 === connection }) {
-                    self.closePendingConnection(connection)
-                }
+        connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
+            self?.assumeIsolated { publisher in
+                publisher.handleBody(bodyData, isComplete: bodyIsComplete, error: bodyError, on: connection)
             }
         }
     }
-    
+
+    private func handleBody(_ bodyData: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
+        if error != nil {
+            closePendingConnection(connection)
+            return
+        }
+
+        if let bodyData {
+            processReceivedData(bodyData, from: connection)
+        }
+
+        // Reading stops here: a promoted connection is read by SnagPublisher from now on.
+        if isComplete, pendingConnections.contains(where: { $0 === connection }) {
+            closePendingConnection(connection)
+        }
+    }
+
     private func processReceivedData(_ data: Data, from connection: NWConnection) {
         do {
-            let snagPacket = try self.jsonDecoder.decode(SnagPacket.self, from: data)
+            let snagPacket = try jsonDecoder.decode(SnagPacket.self, from: data)
             let deviceId = (snagPacket.device?.deviceId ?? snagPacket.control?.deviceId)?.lowercased()
-             
+
             if shouldAcceptLegacyPacket(snagPacket) {
                 Log.legacyPublisher.info("Promoting legacy connection from \(String(describing: connection.endpoint))")
                 removePendingConnection(connection)
-                delegate?.legacyPublisher(self, didPromoteConnection: connection, deviceId: deviceId, packet: snagPacket)
+                delegate?.legacyPublisher(self, didPromote: connection, deviceId: deviceId, json: data)
             } else {
                 Log.legacyPublisher.notice("Ignored non-legacy packet from \(String(describing: connection.endpoint))")
                 closePendingConnection(connection)
             }
         } catch {
-             Log.legacyPublisher.error("Parse error: \(String(describing: error), privacy: .public)")
-             closePendingConnection(connection)
+            Log.legacyPublisher.error("Parse error: \(String(describing: error), privacy: .public)")
+            closePendingConnection(connection)
         }
     }
-    
+
     // MARK: - Legacy Logic
-    
+
     private func shouldAcceptLegacyPacket(_ packet: SnagPacket) -> Bool {
         if packet.requestInfo != nil || packet.log != nil {
             return true
@@ -242,11 +239,5 @@ final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
             return "SnagLegacy"
         }
         return "\(SnagConfiguration.netServiceName)-legacy"
-    }
-    
-    private func lengthOf(data: Data) -> Int? {
-        guard data.count >= 8 else { return nil }
-        let length = data.withUnsafeBytes { $0.load(as: UInt64.self) }
-        return (length > 0 && length <= 50_000_000) ? Int(length) : nil
     }
 }

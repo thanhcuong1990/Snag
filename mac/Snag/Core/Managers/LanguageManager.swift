@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Combine
 
 @MainActor
@@ -54,25 +55,19 @@ final class LanguageManager: ObservableObject {
     }
 }
 
-/// The language bundle `.localized` reads. The language is picked on the main
-/// actor, but strings are looked up from any thread, so access is locked.
-final class LocalizationBundle: @unchecked Sendable {
+/// The language bundle `.localized` reads, from any thread.
+final class LocalizationBundle: Sendable {
     static let shared = LocalizationBundle()
 
-    private let lock = NSLock()
-    private var bundle: Bundle?
+    private let bundle = OSAllocatedUnfairLock<Bundle?>(initialState: nil)
 
     func set(_ newBundle: Bundle?) {
-        lock.lock()
-        defer { lock.unlock() }
-        bundle = newBundle
+        bundle.withLock { $0 = newBundle }
     }
 
     /// A nil bundle means "Auto": the system's preferred language.
     func localizedString(_ key: String) -> String {
-        lock.lock()
-        let current = bundle
-        lock.unlock()
+        let current = bundle.withLock { $0 }
         return current?.localizedString(forKey: key, value: nil, table: nil) ?? NSLocalizedString(key, comment: "")
     }
 }

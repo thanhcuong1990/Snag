@@ -1,19 +1,52 @@
-import Cocoa
+import Foundation
 import Network
 
-protocol SnagPublisherDelegate: AnyObject {
+@MainActor
+protocol SnagPublisherDelegate: AnyObject, Sendable {
     func didGetPacket(publisher: SnagPublisher, packet: SnagPacket)
 }
 
-/// All mutable state is confined to `queue`: public entry points hop onto it and
-/// every Network callback is started on it. Only `delegate` is used on the main thread.
-final class SnagPublisher: NSObject, @unchecked Sendable {
+/// Wire format: an 8-byte little-endian length, then the JSON packet.
+enum SnagFrame {
+    static let headerSize = 8
 
-    weak var delegate: SnagPublisherDelegate?
-    
+    static func make(for packet: SnagPacket) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        let data = try encoder.encode(packet)
+        var length = UInt64(data.count)
+        var buffer = Data(bytes: &length, count: headerSize)
+        buffer.append(data)
+        return buffer
+    }
+
+    /// The body length a header announces, or nil when the header is invalid.
+    static func length(ofHeader data: Data) -> Int? {
+        guard data.count == headerSize else { return nil }
+        let length = data.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
+        return (length > 0 && length <= 50_000_000) ? Int(length) : nil
+    }
+}
+
+/// Listens for SDK connections and delivers their packets to the main actor.
+/// Runs on `queue`, where Network delivers every callback.
+actor SnagPublisher {
+
+    private nonisolated let queue = DispatchSerialQueue(label: "com.snag.publisher.queue")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private weak var delegate: (any SnagPublisherDelegate)?
+
     private enum ListenerPurpose {
         case primarySecure
         case primaryCleartext
+    }
+
+    /// A packet's JSON waiting for the next batch to the main actor.
+    private struct PendingFrame: Sendable {
+        let json: Data
+        /// Filled into a packet that arrived without a device id.
+        let deviceId: String?
     }
 
     private var primaryListener: NWListener?
@@ -27,76 +60,100 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
     private var validatedConnections: Set<ObjectIdentifier> = []
     private static let maxConnections = 128
     private static let firstFrameTimeout: TimeInterval = 30
-    
-    private let queue = DispatchQueue(label: "com.snag.publisher.queue")
+
     private let identityManager = SnagIdentityManager()
-    
-    private lazy var jsonDecoder: JSONDecoder = {
+
+    private let jsonDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return decoder
     }()
 
-    private var pendingMainPackets: [SnagPacket] = []
+    private var pendingMainFrames: [PendingFrame] = []
     private var mainFlushScheduled = false
     private static let mainCoalesceInterval: DispatchTimeInterval = .milliseconds(16)
 
-    // Tracks whether the caller has asked us to publish. After sleep/wake or a
-    // Wi-Fi flap, NWListener and its Bonjour registration become useless even
-    // though the NWListener itself may still report .ready — clients can't
-    // rediscover the service. We watch NWPathMonitor and rebuild the listener
-    // on every transition into .satisfied so discovery actually re-advertises.
+    // After sleep/wake or a Wi-Fi flap, NWListener and its Bonjour registration
+    // become useless even though the listener may still report .ready, and clients
+    // can't rediscover the service. The path monitor rebuilds the listener on every
+    // transition into .satisfied so discovery re-advertises.
     private let pathMonitor = NWPathMonitor()
     private var pathMonitorStarted = false
     private var lastPathSatisfied = false
     private var publishRequested = false
+    private var publishRetryScheduled = false
 
-    func startPublishing() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.publishRequested = true
-            self.ensurePathMonitorStartedLocked()
-            self.relistenIfNetworkAvailableLocked()
+    // MARK: - Entry points
+
+    nonisolated func startPublishing(delegate: any SnagPublisherDelegate) {
+        enqueue { publisher in
+            publisher.delegate = delegate
+            publisher.publishRequested = true
+            publisher.ensurePathMonitorStarted()
+            publisher.relistenIfNetworkAvailable()
         }
     }
 
-    /// Called from the main thread when the system wakes from sleep.
-    /// NWConnections and the Bonjour registration are dead at this point even
-    /// when NWListener.state still reads .ready, so we tear down explicitly
-    /// and force the next .satisfied path event to be treated as a transition.
-    /// NWPathMonitor often lags 1–2s behind real network availability right
-    /// after wake, so we also kick a defensive relist after a short delay.
-    func handleSystemWake() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.stopPublishingLocked()
-            self.lastPathSatisfied = false
+    /// Rebuilds the listener after the system wakes from sleep.
+    nonisolated func handleSystemWake() {
+        enqueue { publisher in
+            // Connections and the Bonjour registration are dead after sleep even when
+            // NWListener.state reads .ready. NWPathMonitor often lags 1–2s behind real
+            // availability after wake, so a delayed relist backs up the path handler.
+            publisher.stopListening()
+            publisher.lastPathSatisfied = false
 
-            self.queue.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self else { return }
-                guard self.publishRequested else { return }
-                if self.pathMonitor.currentPath.status == .satisfied {
-                    self.lastPathSatisfied = true
-                    self.relistenIfNetworkAvailableLocked()
+            publisher.queue.asyncAfter(deadline: .now() + 2.0) { [weak publisher] in
+                publisher?.assumeIsolated { publisher in
+                    guard publisher.publishRequested else { return }
+                    if publisher.pathMonitor.currentPath.status == .satisfied {
+                        publisher.lastPathSatisfied = true
+                        publisher.relistenIfNetworkAvailable()
+                    }
                 }
-                // If still unsatisfied, handlePathUpdateLocked will rebuild
-                // as soon as NWPathMonitor reports .satisfied.
             }
         }
     }
 
-    private func ensurePathMonitorStartedLocked() {
+    nonisolated func stopPublishing() {
+        enqueue { publisher in
+            publisher.publishRequested = false
+            publisher.stopListening()
+        }
+    }
+
+    /// Encodes on the caller's thread; only the bytes cross onto `queue`.
+    nonisolated func send(packet: SnagPacket, toDeviceId deviceId: String) {
+        let frame: Data
+        do {
+            frame = try SnagFrame.make(for: packet)
+        } catch {
+            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+            return
+        }
+        enqueue { publisher in
+            guard let connection = publisher.deviceConnections[deviceId.lowercased()] else { return }
+            publisher.send(frame: frame, toConnection: connection)
+        }
+    }
+
+    private nonisolated func enqueue(_ work: @escaping @Sendable (isolated SnagPublisher) -> Void) {
+        queue.async { self.assumeIsolated(work) }
+    }
+
+    // MARK: - Listening
+
+    private func ensurePathMonitorStarted() {
         guard !pathMonitorStarted else { return }
         pathMonitorStarted = true
         lastPathSatisfied = pathMonitor.currentPath.status == .satisfied
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            guard let self else { return }
-            queue.async { self.handlePathUpdateLocked(path) }
+            self?.assumeIsolated { $0.handlePathUpdate(path) }
         }
         pathMonitor.start(queue: queue)
     }
 
-    private func handlePathUpdateLocked(_ path: NWPath) {
+    private func handlePathUpdate(_ path: NWPath) {
         let satisfied = path.status == .satisfied
         let wasSatisfied = lastPathSatisfied
         lastPathSatisfied = satisfied
@@ -106,56 +163,37 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
         if satisfied && !wasSatisfied {
             // Wake/reconnect: tear down any stale listener and rebuild so
             // Bonjour re-announces on the now-current interface.
-            relistenIfNetworkAvailableLocked()
+            relistenIfNetworkAvailable()
         } else if !satisfied {
             // Network is gone; existing listener is useless. Stop so the next
             // .satisfied transition will rebuild cleanly.
-            stopPublishingLocked()
+            stopListening()
         }
     }
 
-    private func relistenIfNetworkAvailableLocked() {
-        guard publishRequested else { return }
-        guard lastPathSatisfied else { return }
+    private func relistenIfNetworkAvailable() {
+        guard publishRequested, lastPathSatisfied else { return }
 
-        stopPublishingLocked()
+        stopListening()
 
         guard let primaryPort = NWEndpoint.Port(rawValue: UInt16(SnagConfiguration.netServicePort)) else {
             Log.publisher.error("Invalid primary port \(SnagConfiguration.netServicePort)")
-            schedulePublishRetryLocked()
+            schedulePublishRetry()
             return
         }
 
         if SnagConfiguration.isSecurityEnabled {
-            self.primaryListener = self.startListenerLocked(
-                purpose: .primarySecure,
-                port: primaryPort,
-                serviceName: SnagConfiguration.netServiceName,
-                useTLS: true,
-                retryOnFailure: true
-            )
+            primaryListener = startListener(purpose: .primarySecure, port: primaryPort, useTLS: true)
 
-            self.legacyPublisher = SnagLegacyPublisher(queue: self.queue)
-            self.legacyPublisher?.delegate = self
-            self.legacyPublisher?.start()
+            let legacyPublisher = SnagLegacyPublisher(queue: queue, delegate: self)
+            legacyPublisher.assumeIsolated { $0.start() }
+            self.legacyPublisher = legacyPublisher
         } else {
-            self.primaryListener = self.startListenerLocked(
-                purpose: .primaryCleartext,
-                port: primaryPort,
-                serviceName: SnagConfiguration.netServiceName,
-                useTLS: false,
-                retryOnFailure: true
-            )
+            primaryListener = startListener(purpose: .primaryCleartext, port: primaryPort, useTLS: false)
         }
     }
 
-    private func startListenerLocked(
-        purpose: ListenerPurpose,
-        port: NWEndpoint.Port,
-        serviceName: String,
-        useTLS: Bool,
-        retryOnFailure: Bool
-    ) -> NWListener? {
+    private func startListener(purpose: ListenerPurpose, port: NWEndpoint.Port, useTLS: Bool) -> NWListener? {
         do {
             let tcpOptions = NWProtocolTCP.Options()
             tcpOptions.enableKeepalive = true
@@ -181,6 +219,7 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
 
             let listener = try NWListener(using: params, on: port)
 
+            let serviceName = SnagConfiguration.netServiceName
             listener.service = NWListener.Service(
                 name: serviceName.isEmpty ? nil : serviceName,
                 type: SnagConfiguration.netServiceType,
@@ -188,231 +227,47 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
             )
 
             listener.stateUpdateHandler = { [weak self] state in
-                self?.handleListenerStateUpdate(
-                    state,
-                    purpose: purpose,
-                    port: port,
-                    retryOnFailure: retryOnFailure
-                )
+                self?.assumeIsolated { $0.handleListenerStateUpdate(state, purpose: purpose, port: port) }
             }
 
             listener.newConnectionHandler = { [weak self] connection in
-                self?.setupConnection(connection, purpose: purpose)
+                self?.assumeIsolated { $0.setupConnection(connection) }
             }
 
-            listener.start(queue: self.queue)
+            listener.start(queue: queue)
             return listener
         } catch {
             Log.publisher.error("Failed to start \(String(describing: purpose), privacy: .public) listener on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
-            if retryOnFailure {
-                schedulePublishRetryLocked()
-            }
+            schedulePublishRetry()
             return nil
         }
     }
 
-    private func handleListenerStateUpdate(
-        _ state: NWListener.State,
-        purpose: ListenerPurpose,
-        port: NWEndpoint.Port,
-        retryOnFailure: Bool
-    ) {
-        switch state {
-        case .ready:
-            break
-        case .failed(let error):
-            Log.publisher.error("\(String(describing: purpose), privacy: .public) listener failed on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
-            self.primaryListener?.cancel()
-            self.primaryListener = nil
-
-            if retryOnFailure {
-                schedulePublishRetryLocked()
-            }
-        default:
-            break
-        }
-    }
-
-    private func setupConnection(_ connection: NWConnection, purpose: ListenerPurpose) {
-        connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            self.queue.async {
-                switch state {
-                case .ready:
-                    self.receiveData(on: connection)
-                case .failed(let error):
-                    Log.publisher.error("Connection failed: \(String(describing: error), privacy: .public)")
-                    self.evictConnection(connection, reason: "state_failed")
-                case .cancelled:
-                    self.removeConnection(connection)
-                    connection.stateUpdateHandler = nil
-                default:
-                    break
-                }
-            }
-        }
-
-        queue.async {
-            guard self.connections.count < Self.maxConnections else {
-                Log.publisher.notice("Connection cap reached, refusing \(String(describing: connection.endpoint))")
-                connection.cancel()
-                return
-            }
-            self.connections.append(connection)
-            connection.start(queue: self.queue)
-            self.scheduleFirstFrameTimeoutLocked(for: connection)
-        }
-    }
-
-    private func scheduleFirstFrameTimeoutLocked(for connection: NWConnection) {
-        queue.asyncAfter(deadline: .now() + Self.firstFrameTimeout) { [weak self, weak connection] in
-            guard let self, let connection else { return }
-            let isTracked = self.connections.contains { $0 === connection }
-            if isTracked && !self.validatedConnections.contains(ObjectIdentifier(connection)) {
-                self.evictConnection(connection, reason: "first_frame_timeout")
-            }
-        }
-    }
-
-    private func receiveData(on connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-
-            if error != nil {
-                self.queue.async { self.evictConnection(connection, reason: "receive_error") }
-                return
-            }
-
-            guard let data, data.count == 8, let length = self.lengthOf(data: data) else {
-                self.queue.async { self.evictConnection(connection, reason: "invalid_header") }
-                return
-            }
-
-            connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
-                guard let self else { return }
-                self.queue.async {
-                    if bodyError != nil {
-                        self.evictConnection(connection, reason: "body_receive_error")
-                        return
-                    }
-
-                    if let bodyData {
-                        self.processReceivedDataLocked(bodyData, from: connection)
-                    }
-
-                    if !bodyIsComplete { self.receiveData(on: connection) }
-                    else {
-                        self.evictConnection(connection, reason: "stream_complete")
-                    }
-                }
-            }
-        }
-    }
-
-    private func processReceivedDataLocked(_ data: Data, from connection: NWConnection) {
-        do {
-            let snagPacket = try jsonDecoder.decode(SnagPacket.self, from: data)
-            validatedConnections.insert(ObjectIdentifier(connection))
-            let type = snagPacket.control?.type
-            let deviceId = (snagPacket.device?.deviceId ?? snagPacket.control?.deviceId)?.lowercased()
-            
-            if type == "hello" {
-                handleHello(packet: snagPacket, connection: connection)
-                return
-            }
-
-            if isTrusted(connection: connection, packetType: type ?? "data") {
-                forwardPacketToUI(snagPacket, from: connection, deviceId: deviceId)
-                return
-            }
-        } catch {
-            Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
-        }
-    }
-
-    private func forwardPacketToUI(_ packet: SnagPacket, from connection: NWConnection, deviceId: String?) {
-        if packet.device?.deviceId == nil, let deviceId {
-            if packet.device == nil {
-                packet.device = SnagDeviceModel()
-            }
-            packet.device?.deviceId = deviceId
-        }
-
-        if let deviceId {
-            self.deviceConnections[deviceId] = connection
-        }
-
-        self.enqueuePacketForMainLocked(packet)
-    }
-
-    // Coalesce per-packet main-thread hops into batches to reduce dispatch overhead under bursts.
-    private func enqueuePacketForMainLocked(_ packet: SnagPacket) {
-        self.pendingMainPackets.append(packet)
-        if !self.mainFlushScheduled {
-            self.mainFlushScheduled = true
-            self.queue.asyncAfter(deadline: .now() + Self.mainCoalesceInterval) { [weak self] in
-                self?.flushMainPacketsLocked()
-            }
-        }
-    }
-
-    private func flushMainPacketsLocked() {
-        self.mainFlushScheduled = false
-        guard !self.pendingMainPackets.isEmpty else { return }
-        let batch = self.pendingMainPackets
-        self.pendingMainPackets.removeAll(keepingCapacity: true)
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            for packet in batch {
-                self.delegate?.didGetPacket(publisher: self, packet: packet)
-            }
-        }
-    }
-    
-    private func isTrusted(connection: NWConnection, packetType: String) -> Bool {
-        let isTrusted = authenticatedConnections.contains(ObjectIdentifier(connection))
-        if SnagConfiguration.isSecurityEnabled && !isTrusted {
-            Log.publisher.notice("Dropped unauthorized [\(packetType, privacy: .public)] packet from \(String(describing: connection.endpoint))")
-            return false
-        }
-        return true
-    }
-
-    private func handleHello(packet: SnagPacket, connection: NWConnection) {
-        guard let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased() else { return }
-        
-        // 0. Close existing connection for this device if it's different
-        if let existing = self.deviceConnections[deviceId], existing !== connection {
-            Log.publisher.notice("Closing stale connection for \(deviceId)")
-            self.removeConnection(existing)
-            existing.cancel()
-        }
-        
-        self.deviceConnections[deviceId] = connection
-
-        self.authenticatedConnections.insert(ObjectIdentifier(connection))
-
-        let successPacket = SnagPacket()
-        successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
-        successPacket.device = packet.device
-        successPacket.project = packet.project
-        self.send(packet: successPacket, toConnection: connection)
-
-        self.enqueuePacketForMainLocked(packet)
-        self.enqueuePacketForMainLocked(successPacket)
-    }
-
-    func stopPublishing() {
-        queue.async {
-            self.publishRequested = false
-            self.stopPublishingLocked()
-        }
-    }
-
-    private func stopPublishingLocked() {
+    private func handleListenerStateUpdate(_ state: NWListener.State, purpose: ListenerPurpose, port: NWEndpoint.Port) {
+        guard case .failed(let error) = state else { return }
+        Log.publisher.error("\(String(describing: purpose), privacy: .public) listener failed on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
         primaryListener?.cancel()
         primaryListener = nil
-        legacyPublisher?.stop()
+        schedulePublishRetry()
+    }
+
+    private func schedulePublishRetry() {
+        if publishRetryScheduled { return }
+        publishRetryScheduled = true
+        queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.assumeIsolated { publisher in
+                publisher.publishRetryScheduled = false
+                publisher.publishRequested = true
+                publisher.ensurePathMonitorStarted()
+                publisher.relistenIfNetworkAvailable()
+            }
+        }
+    }
+
+    private func stopListening() {
+        primaryListener?.cancel()
+        primaryListener = nil
+        legacyPublisher?.assumeIsolated { $0.stop() }
         legacyPublisher = nil
 
         connections.forEach {
@@ -423,42 +278,236 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
         deviceConnections.removeAll()
         authenticatedConnections.removeAll()
         validatedConnections.removeAll()
-        flushMainPacketsLocked()
-    }
-    
-    private func removeConnection(_ connection: NWConnection) {
-        self.connections.removeAll { $0 === connection }
-        self.deviceConnections = self.deviceConnections.filter { $0.value !== connection }
-        self.authenticatedConnections.remove(ObjectIdentifier(connection))
-        self.validatedConnections.remove(ObjectIdentifier(connection))
-    }
-    
-    // MARK: - Helpers
-    
-    private func lengthOf(data: Data) -> Int? {
-        guard data.count >= 8 else { return nil }
-        let length = data.withUnsafeBytes { $0.load(as: UInt64.self) }
-        return (length > 0 && length <= 50_000_000) ? Int(length) : nil
+        flushMainFrames()
     }
 
-    /// Wire format: an 8-byte little-endian length, then the JSON packet.
-    private static func frame(for packet: SnagPacket) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        let data = try encoder.encode(packet)
-        var length = UInt64(data.count)
-        var buffer = Data(bytes: &length, count: 8)
-        buffer.append(data)
-        return buffer
+    // MARK: - Connections
+
+    private func setupConnection(_ connection: NWConnection) {
+        guard connections.count < Self.maxConnections else {
+            Log.publisher.notice("Connection cap reached, refusing \(String(describing: connection.endpoint))")
+            connection.cancel()
+            return
+        }
+
+        connection.stateUpdateHandler = { [weak self] state in
+            self?.assumeIsolated { publisher in
+                switch state {
+                case .ready:
+                    publisher.receiveData(on: connection)
+                case .failed(let error):
+                    Log.publisher.error("Connection failed: \(String(describing: error), privacy: .public)")
+                    publisher.evictConnection(connection, reason: "state_failed")
+                case .cancelled:
+                    publisher.removeConnection(connection)
+                    connection.stateUpdateHandler = nil
+                default:
+                    break
+                }
+            }
+        }
+
+        connections.append(connection)
+        connection.start(queue: queue)
+        scheduleFirstFrameTimeout(for: connection)
     }
 
-    private func send(packet: SnagPacket, toConnection connection: NWConnection) {
-        do {
-            send(frame: try Self.frame(for: packet), toConnection: connection)
-        } catch {
-            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+    private func scheduleFirstFrameTimeout(for connection: NWConnection) {
+        queue.asyncAfter(deadline: .now() + Self.firstFrameTimeout) { [weak self, weak connection] in
+            guard let connection else { return }
+            self?.assumeIsolated { publisher in
+                let isTracked = publisher.connections.contains { $0 === connection }
+                if isTracked && !publisher.validatedConnections.contains(ObjectIdentifier(connection)) {
+                    publisher.evictConnection(connection, reason: "first_frame_timeout")
+                }
+            }
         }
     }
+
+    private func removeConnection(_ connection: NWConnection) {
+        connections.removeAll { $0 === connection }
+        deviceConnections = deviceConnections.filter { $0.value !== connection }
+        authenticatedConnections.remove(ObjectIdentifier(connection))
+        validatedConnections.remove(ObjectIdentifier(connection))
+    }
+
+    // stateUpdateHandler must be nilled: it strongly captures the connection, and
+    // .failed connections never deliver .cancelled — the cycle leaks the fd (EMFILE).
+    private func evictConnection(_ connection: NWConnection, reason: String) {
+        Log.publisher.notice("Evicting connection (\(String(describing: connection.endpoint))) reason=\(reason, privacy: .public)")
+        removeConnection(connection)
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+    }
+
+    // MARK: - Receiving
+
+    private func receiveData(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, _, error in
+            self?.assumeIsolated { $0.handleHeader(data: data, error: error, on: connection) }
+        }
+    }
+
+    private func handleHeader(data: Data?, error: NWError?, on connection: NWConnection) {
+        if error != nil {
+            evictConnection(connection, reason: "receive_error")
+            return
+        }
+
+        guard let data, let length = SnagFrame.length(ofHeader: data) else {
+            evictConnection(connection, reason: "invalid_header")
+            return
+        }
+
+        connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] bodyData, _, bodyIsComplete, bodyError in
+            self?.assumeIsolated { publisher in
+                publisher.handleBody(bodyData, isComplete: bodyIsComplete, error: bodyError, on: connection)
+            }
+        }
+    }
+
+    private func handleBody(_ bodyData: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
+        if error != nil {
+            evictConnection(connection, reason: "body_receive_error")
+            return
+        }
+
+        if let bodyData {
+            processReceivedData(bodyData, from: connection)
+        }
+
+        if isComplete {
+            evictConnection(connection, reason: "stream_complete")
+        } else {
+            receiveData(on: connection)
+        }
+    }
+
+    private func processReceivedData(_ data: Data, from connection: NWConnection) {
+        let packet: SnagPacket
+        do {
+            packet = try jsonDecoder.decode(SnagPacket.self, from: data)
+        } catch {
+            Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
+            return
+        }
+
+        validatedConnections.insert(ObjectIdentifier(connection))
+        let type = packet.control?.type
+        let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased()
+
+        if type == "hello" {
+            handleHello(packet: packet, json: data, connection: connection)
+            return
+        }
+
+        if isTrusted(connection: connection, packetType: type ?? "data") {
+            forwardToMain(json: data, from: connection, deviceId: deviceId)
+        }
+    }
+
+    private func isTrusted(connection: NWConnection, packetType: String) -> Bool {
+        let isTrusted = authenticatedConnections.contains(ObjectIdentifier(connection))
+        if SnagConfiguration.isSecurityEnabled && !isTrusted {
+            Log.publisher.notice("Dropped unauthorized [\(packetType, privacy: .public)] packet from \(String(describing: connection.endpoint))")
+            return false
+        }
+        return true
+    }
+
+    private func handleHello(packet: SnagPacket, json: Data, connection: NWConnection) {
+        guard let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased() else { return }
+
+        if let existing = deviceConnections[deviceId], existing !== connection {
+            Log.publisher.notice("Closing stale connection for \(deviceId)")
+            removeConnection(existing)
+            existing.cancel()
+        }
+
+        deviceConnections[deviceId] = connection
+        authenticatedConnections.insert(ObjectIdentifier(connection))
+
+        guard let successFrame = sendAuthSuccess(echoing: packet, deviceId: deviceId, to: connection) else { return }
+        enqueueForMain(PendingFrame(json: json, deviceId: nil))
+        enqueueForMain(PendingFrame(json: Data(successFrame.dropFirst(SnagFrame.headerSize)), deviceId: nil))
+    }
+
+    /// Sends `auth_success` and returns the frame sent.
+    private func sendAuthSuccess(echoing packet: SnagPacket, deviceId: String, to connection: NWConnection) -> Data? {
+        let successPacket = SnagPacket()
+        successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
+        successPacket.device = packet.device
+        successPacket.project = packet.project
+        do {
+            let frame = try SnagFrame.make(for: successPacket)
+            send(frame: frame, toConnection: connection)
+            return frame
+        } catch {
+            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    // MARK: - Delivery to the main actor
+
+    private func forwardToMain(json: Data, from connection: NWConnection, deviceId: String?) {
+        if let deviceId {
+            deviceConnections[deviceId] = connection
+        }
+        enqueueForMain(PendingFrame(json: json, deviceId: deviceId))
+    }
+
+    // Coalesce per-packet main-thread hops into batches to reduce dispatch overhead under bursts.
+    private func enqueueForMain(_ pending: PendingFrame) {
+        pendingMainFrames.append(pending)
+        guard !mainFlushScheduled else { return }
+        mainFlushScheduled = true
+        queue.asyncAfter(deadline: .now() + Self.mainCoalesceInterval) { [weak self] in
+            self?.assumeIsolated { $0.flushMainFrames() }
+        }
+    }
+
+    private func flushMainFrames() {
+        mainFlushScheduled = false
+        guard !pendingMainFrames.isEmpty else { return }
+        let frames = pendingMainFrames
+        pendingMainFrames.removeAll(keepingCapacity: true)
+
+        let batch = Self.decodeForMain(frames)
+        guard let delegate, !batch.isEmpty else { return }
+        Task { @MainActor in
+            for packet in batch {
+                delegate.didGetPacket(publisher: self, packet: packet)
+            }
+        }
+    }
+
+    /// Decodes fresh packets that belong to no one yet and can move to the main actor.
+    private static func decodeForMain(_ frames: [PendingFrame]) -> sending [SnagPacket] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        var packets: [SnagPacket] = []
+        packets.reserveCapacity(frames.count)
+        for pending in frames {
+            let packet: SnagPacket
+            do {
+                packet = try decoder.decode(SnagPacket.self, from: pending.json)
+            } catch {
+                Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
+                continue
+            }
+            if packet.device?.deviceId == nil, let deviceId = pending.deviceId {
+                if packet.device == nil {
+                    packet.device = SnagDeviceModel()
+                }
+                packet.device?.deviceId = deviceId
+            }
+            packets.append(packet)
+        }
+        return packets
+    }
+
+    // MARK: - Sending
 
     private func send(frame: Data, toConnection connection: NWConnection) {
         guard connection.state == .ready else {
@@ -466,101 +515,61 @@ final class SnagPublisher: NSObject, @unchecked Sendable {
             return
         }
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            guard let self, let error else { return }
-            queue.async {
+            guard let error else { return }
+            self?.assumeIsolated { publisher in
                 Log.publisher.error("Send failed (\(String(describing: connection.endpoint))): \(String(describing: error), privacy: .public)")
-                self.evictConnection(connection, reason: "send_failed")
+                publisher.evictConnection(connection, reason: "send_failed")
             }
         })
     }
-
-    /// Encodes on the caller's thread so only the bytes cross onto `queue`.
-    func send(packet: SnagPacket, toDeviceId deviceId: String) {
-        let frame: Data
-        do {
-            frame = try Self.frame(for: packet)
-        } catch {
-            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
-            return
-        }
-        queue.async {
-            guard let conn = self.deviceConnections[deviceId.lowercased()] else { return }
-            guard conn.state == .ready else {
-                self.evictConnection(conn, reason: "device_send_non_ready")
-                return
-            }
-            self.send(frame: frame, toConnection: conn)
-        }
-    }
-
-    private var publishRetryScheduled = false
-    private func schedulePublishRetryLocked() {
-        if publishRetryScheduled { return }
-        publishRetryScheduled = true
-        queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.publishRetryScheduled = false
-            self?.startPublishing()
-        }
-    }
-
-    // stateUpdateHandler must be nilled: it strongly captures the connection, and
-    // .failed connections never deliver .cancelled — the cycle leaks the fd (EMFILE).
-    private func evictConnection(_ connection: NWConnection, reason: String) {
-        Log.publisher.notice("Evicting connection (\(String(describing: connection.endpoint))) reason=\(reason, privacy: .public)")
-        self.removeConnection(connection)
-        connection.stateUpdateHandler = nil
-        connection.cancel()
-    }
 }
 
+// MARK: - SnagLegacyPublisherDelegate
+
 extension SnagPublisher: SnagLegacyPublisherDelegate {
-    /// Called on `queue`, which the legacy publisher shares; takes over the
-    /// already-started connection and the packet that triggered promotion.
-    func legacyPublisher(_ publisher: SnagLegacyPublisher, didPromoteConnection connection: NWConnection, deviceId: String?, packet: SnagPacket) {
-        dispatchPrecondition(condition: .onQueue(queue))
+    nonisolated func legacyPublisher(_ publisher: SnagLegacyPublisher, didPromote connection: NWConnection, deviceId: String?, json: Data) {
+        assumeIsolated { $0.takeOverLegacyConnection(connection, deviceId: deviceId, json: json) }
+    }
+
+    nonisolated func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error) {
+        Log.publisher.error("Legacy publisher error: \(String(describing: error), privacy: .public)")
+    }
+
+    private func takeOverLegacyConnection(_ connection: NWConnection, deviceId: String?, json: Data) {
         Log.publisher.info("Taking over legacy connection from \(String(describing: connection.endpoint))")
-        
-        // Add to our lists
-        self.connections.append(connection)
-        self.authenticatedConnections.insert(ObjectIdentifier(connection))
-        self.validatedConnections.insert(ObjectIdentifier(connection))
-        
+
+        connections.append(connection)
+        authenticatedConnections.insert(ObjectIdentifier(connection))
+        validatedConnections.insert(ObjectIdentifier(connection))
+
         if let deviceId {
-            self.deviceConnections[deviceId] = connection
-            
-             // Send Auth Success
-            let successPacket = SnagPacket()
-            successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
-            successPacket.device = packet.device
-            successPacket.project = packet.project
-            self.send(packet: successPacket, toConnection: connection)
+            deviceConnections[deviceId] = connection
+            do {
+                let packet = try jsonDecoder.decode(SnagPacket.self, from: json)
+                _ = sendAuthSuccess(echoing: packet, deviceId: deviceId, to: connection)
+            } catch {
+                Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
+            }
         }
-        
+
         // The legacy publisher stops reading once it promotes, so this
         // publisher installs its own state handler and receive loop.
         connection.stateUpdateHandler = { [weak self] state in
-             guard let self else { return }
-             self.queue.async {
-                 switch state {
-                 case .failed(let error):
-                     Log.publisher.error("Legacy Connection failed: \(String(describing: error), privacy: .public)")
-                     self.evictConnection(connection, reason: "legacy_state_failed")
-                 case .cancelled:
-                     self.removeConnection(connection)
-                     connection.stateUpdateHandler = nil
-                 default:
-                     break
-                 }
-             }
-         }
-        
-        self.receiveData(on: connection)
-        
-        // Process the packet that triggered promotion
-        self.forwardPacketToUI(packet, from: connection, deviceId: deviceId)
-    }
-    
-    func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error) {
-        Log.publisher.error("Legacy publisher error: \(String(describing: error), privacy: .public)")
+            self?.assumeIsolated { publisher in
+                switch state {
+                case .failed(let error):
+                    Log.publisher.error("Legacy Connection failed: \(String(describing: error), privacy: .public)")
+                    publisher.evictConnection(connection, reason: "legacy_state_failed")
+                case .cancelled:
+                    publisher.removeConnection(connection)
+                    connection.stateUpdateHandler = nil
+                default:
+                    break
+                }
+            }
+        }
+
+        receiveData(on: connection)
+        forwardToMain(json: json, from: connection, deviceId: deviceId)
     }
 }

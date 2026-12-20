@@ -18,7 +18,7 @@ struct SnagNotifications {
 }
 
 @MainActor
-class SnagController: NSObject, @MainActor SnagPublisherDelegate, ObservableObject {
+class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     
     static let shared = SnagController()
 
@@ -47,13 +47,12 @@ class SnagController: NSObject, @MainActor SnagPublisherDelegate, ObservableObje
     // Fast O(1) lookup for the hot per-packet path.
     private var deviceIndex: [String: (project: SnagProjectController, device: SnagDeviceController)] = [:]
 
-    var publisher = SnagPublisher()
+    let publisher = SnagPublisher()
     
     override init() {
         
         super.init()
-        self.publisher.delegate = self
-        self.publisher.startPublishing()
+        self.publisher.startPublishing(delegate: self)
 
         NotificationCenter.default.addObserver(self, selector: #selector(handleDeviceSelection), name: SnagNotifications.didSelectDevice, object: nil)
 
@@ -87,13 +86,6 @@ class SnagController: NSObject, @MainActor SnagPublisherDelegate, ObservableObje
     }
     
     func didGetPacket(publisher: SnagPublisher, packet: SnagPacket) {
-        if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in
-                self?.didGetPacket(publisher: publisher, packet: packet)
-            }
-            return
-        }
-
         // self.objectWillChange.send()
 
         if self.addPacket(newPacket: packet) {

@@ -1,4 +1,5 @@
 import Cocoa
+import Combine
 
 @MainActor
 class SnagProjectController: NSObject, ObservableObject {
@@ -14,12 +15,7 @@ class SnagProjectController: NSObject, ObservableObject {
         }
     }
     
-    // Read only by deinit, which runs after the last reference is gone.
-    nonisolated(unsafe) private var observers: [Any] = []
-    
-    deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-    }
+    private var appInfoSubscriptions: Set<AnyCancellable> = []
     
     @discardableResult
     func addPacket(newPacket: SnagPacket) -> Bool {
@@ -78,19 +74,13 @@ class SnagProjectController: NSObject, ObservableObject {
     }
     
     private func observeDeviceController(_ deviceController: SnagDeviceController) {
-        let observer = NotificationCenter.default.addObserver(
-            forName: SnagNotifications.didUpdateAppInfo,
-            object: deviceController,
-            queue: .main
-        ) { [weak self] notification in
-            guard let self else { return }
-            let bundleId = notification.userInfo?["bundleId"] as? String
-            Task { @MainActor in
-                if self.bundleId != bundleId {
-                    self.bundleId = bundleId
-                }
+        NotificationCenter.default.publisher(for: SnagNotifications.didUpdateAppInfo, object: deviceController)
+            .map { $0.userInfo?["bundleId"] as? String }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] bundleId in
+                guard let self, self.bundleId != bundleId else { return }
+                self.bundleId = bundleId
             }
-        }
-        observers.append(observer)
+            .store(in: &appInfoSubscriptions)
     }
 }
