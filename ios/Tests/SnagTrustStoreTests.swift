@@ -11,7 +11,7 @@ final class SnagTrustStoreTests: XCTestCase {
         suiteName = "SnagTrustStoreTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
-        store = SnagTrustStore(defaults: defaults)
+        store = SnagTrustStore(suiteName: suiteName)
     }
 
     override func tearDown() {

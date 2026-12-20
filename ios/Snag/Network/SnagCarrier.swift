@@ -4,7 +4,6 @@ class SnagCarrier {
     let id: String
 
     weak var urlSessionTask: URLSessionTask?
-    weak var urlConnection: NSURLConnection?
 
     var response: URLResponse?
 
@@ -12,7 +11,7 @@ class SnagCarrier {
     var endDate: Date?
 
     var data: Data?
-    var error: Error?
+    var failed = false
 
     var isCompleted: Bool = false
     var hasSentInitialPacket: Bool = false
@@ -34,13 +33,6 @@ class SnagCarrier {
         self.urlSessionTask = task
         self.setup()
         self.refreshRequestSnapshot()
-    }
-
-    init(urlConnection: NSURLConnection) {
-        self.id = SnagUtility.uuid()
-        self.urlConnection = urlConnection
-        self.setup()
-        self.captureRequest(from: urlConnection.originalRequest)
     }
 
     var didCaptureRequest: Bool {
@@ -165,7 +157,7 @@ class SnagCarrier {
         if let httpResponse = httpResponse {
             requestInfo.responseHeaders = httpResponse.allHeaderFields as? [String: String]
             requestInfo.statusCode = String(httpResponse.statusCode)
-        } else if self.error != nil {
+        } else if self.failed {
             requestInfo.statusCode = "ERR"
         } else {
             requestInfo.statusCode = "---"

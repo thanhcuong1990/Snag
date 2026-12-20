@@ -1,24 +1,25 @@
 import Foundation
 import ObjectiveC.runtime
 
-protocol SnagSessionInjectorDelegate: AnyObject {
+/// Called on whatever thread URLSession uses for the task.
+protocol SnagSessionInjectorDelegate: AnyObject, Sendable {
     func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask)
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveResponse dataTask: URLSessionTask, response: URLResponse)
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveData dataTask: URLSessionTask, data: Data)
-    func sessionInjector(_ injector: SnagSessionInjector, didFinishWithError dataTask: URLSessionTask, error: Error?)
+    func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, failed: Bool)
 }
 
-class SnagSessionInjector: NSObject {
-    
-    weak var delegate: SnagSessionInjectorDelegate?
-    
-    init(delegate: SnagSessionInjectorDelegate) {
-        super.init()
+final class SnagSessionInjector: NSObject, Sendable {
+
+    private weak let delegate: (any SnagSessionInjectorDelegate)?
+
+    init(delegate: any SnagSessionInjectorDelegate) {
         self.delegate = delegate
-        self.inject()
+        super.init()
     }
-    
-    func inject() {
+
+    /// Swizzles URLSession internals. Call once.
+    func install() {
         var sessionClass: AnyClass? = NSClassFromString("__NSCFURLLocalSessionConnection")
         let privateTaskClass: AnyClass? = NSClassFromString("__NSCFURLSessionTask")
         
@@ -138,8 +139,7 @@ class SnagSessionInjector: NSObject {
         let block: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] (instance, errorObj) in
             if let self = self,
                let task = instance.value(forKey: "task") as? URLSessionTask {
-                let error = errorObj as? Error
-                self.delegate?.sessionInjector(self, didFinishWithError: task, error: error)
+                self.delegate?.sessionInjector(self, didFinish: task, failed: errorObj != nil)
             }
             
             original(instance, selector, errorObj)

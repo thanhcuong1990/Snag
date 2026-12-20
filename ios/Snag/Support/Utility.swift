@@ -3,7 +3,12 @@ import Foundation
 import UIKit
 #endif
 
-class SnagUtility {
+enum SnagUtility {
+    /// Decodes a NUL-terminated C buffer filled by a POSIX call.
+    static func string(nulTerminated buffer: [CChar]) -> String {
+        String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
     static func uuid() -> String {
         return UUID().uuidString
     }
@@ -17,6 +22,7 @@ class SnagUtility {
         return Bundle.main.bundleIdentifier
     }
     
+    @MainActor
     static func deviceId() -> String {
         #if targetEnvironment(simulator)
         if let udid = ProcessInfo.processInfo.environment["SIMULATOR_UDID"]?
@@ -44,6 +50,7 @@ class SnagUtility {
         return generated
     }
     
+    @MainActor
     static func hostName() -> String {
         #if canImport(UIKit)
         // ProcessInfo.processInfo.hostName can trigger a blocking DNS lookup on iOS, 
@@ -60,7 +67,7 @@ class SnagUtility {
         #if targetEnvironment(simulator)
         var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         guard gethostname(&buffer, buffer.count) == 0 else { return nil }
-        let name = String(cString: buffer).trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = string(nulTerminated: buffer).trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : name
         #else
         return nil
@@ -87,7 +94,7 @@ class SnagUtility {
                     getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
                                 &hostname, socklen_t(hostname.count),
                                 nil, socklen_t(0), NI_NUMERICHOST)
-                    let address = String(cString: hostname)
+                    let address = string(nulTerminated: hostname)
                     
                     if addrFamily == UInt8(AF_INET) {
                         // Prioritize WiFi (en0, en1) over cellular (pdp_ip0) for IPv4
@@ -106,6 +113,7 @@ class SnagUtility {
         return ipv4Address ?? ipv6Address
     }
     
+    @MainActor
     static func deviceName() -> String {
         #if canImport(UIKit)
         let explicitName = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -184,6 +192,7 @@ class SnagUtility {
         #endif
     }
     
+    @MainActor
     static func deviceDescription() -> String {
         #if canImport(UIKit)
         let information = "\(UIDevice.current.model) \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"

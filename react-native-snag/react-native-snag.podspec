@@ -10,11 +10,11 @@ Pod::Spec.new do |s|
   s.license      = package["license"]
   s.authors      = package["author"]
 
-  s.platforms    = { :ios => "15.0" }
+  s.platforms    = { :ios => "17.0" }
   s.source       = { :git => "https://github.com/thanhcuong1990/Snag.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift}"
-  s.swift_version = "5.0"
+  s.swift_version = "6.0"
 
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',

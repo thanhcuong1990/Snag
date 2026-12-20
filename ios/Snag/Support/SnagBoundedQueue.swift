@@ -1,54 +1,62 @@
 import Foundation
+import os
 
-struct SnagQueueMetricsSnapshot {
+struct SnagQueueMetricsSnapshot: Sendable {
     let queuedPackets: Int
     let droppedPackets: Int
     let enqueuedPackets: Int
 }
 
-final class SnagBoundedQueue<Element> {
+/// A lock-guarded FIFO that drops its oldest item when full.
+final class SnagBoundedQueue<Element: Sendable>: Sendable {
+    private struct State {
+        var items: [Element] = []
+        var droppedCount = 0
+        var enqueuedCount = 0
+    }
+
     private let maxSize: Int
-    private var items: [Element] = []
-    private var droppedCount: Int = 0
-    private var enqueuedCount: Int = 0
-    private let lock = NSLock()
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(maxSize: Int) {
         self.maxSize = max(1, maxSize)
     }
 
+    /// Returns true when the oldest item was dropped to make room.
     @discardableResult
     func enqueue(_ item: Element) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        enqueuedCount += 1
-        var dropped = false
-        if items.count >= maxSize {
-            items.removeFirst()
-            droppedCount += 1
-            dropped = true
+        state.withLock { state in
+            state.enqueuedCount += 1
+            var dropped = false
+            if state.items.count >= maxSize {
+                state.items.removeFirst()
+                state.droppedCount += 1
+                dropped = true
+            }
+            state.items.append(item)
+            return dropped
         }
-        items.append(item)
-        return dropped
     }
 
     func drain() -> [Element] {
-        lock.lock(); defer { lock.unlock() }
-        let drained = items
-        items.removeAll()
-        return drained
+        state.withLock { state in
+            let drained = state.items
+            state.items.removeAll()
+            return drained
+        }
     }
 
     func clear() {
-        lock.lock(); defer { lock.unlock() }
-        items.removeAll()
+        state.withLock { $0.items.removeAll() }
     }
 
     func snapshot() -> SnagQueueMetricsSnapshot {
-        lock.lock(); defer { lock.unlock() }
-        return SnagQueueMetricsSnapshot(
-            queuedPackets: items.count,
-            droppedPackets: droppedCount,
-            enqueuedPackets: enqueuedCount
-        )
+        state.withLock { state in
+            SnagQueueMetricsSnapshot(
+                queuedPackets: state.items.count,
+                droppedPackets: state.droppedCount,
+                enqueuedPackets: state.enqueuedCount
+            )
+        }
     }
 }
