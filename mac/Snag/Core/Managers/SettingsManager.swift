@@ -1,7 +1,8 @@
 import Foundation
 import Combine
 
-class SettingsManager: ObservableObject {
+@MainActor
+final class SettingsManager: ObservableObject {
     static let shared = SettingsManager()
     
     private let defaults = UserDefaults.standard

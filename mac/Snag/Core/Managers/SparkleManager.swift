@@ -1,7 +1,8 @@
 import Foundation
 import Sparkle
 
-class SparkleManager: NSObject {
+@MainActor
+final class SparkleManager: NSObject {
     static let shared = SparkleManager()
     
     let updaterController: SPUStandardUpdaterController

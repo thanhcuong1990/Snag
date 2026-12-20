@@ -6,7 +6,7 @@ enum LocalMachine {
     static let name: String = {
         var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         guard gethostname(&buffer, buffer.count) == 0 else { return "" }
-        return String(cString: buffer)
+        return String(nulTerminated: buffer)
     }()
 
     /// Whether a device is hosted by a different Mac.

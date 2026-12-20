@@ -5,7 +5,9 @@ protocol SnagPublisherDelegate: AnyObject {
     func didGetPacket(publisher: SnagPublisher, packet: SnagPacket)
 }
 
-class SnagPublisher: NSObject {
+/// All mutable state is confined to `queue`: public entry points hop onto it and
+/// every Network callback is started on it. Only `delegate` is used on the main thread.
+final class SnagPublisher: NSObject, @unchecked Sendable {
 
     weak var delegate: SnagPublisherDelegate?
     
@@ -27,12 +29,7 @@ class SnagPublisher: NSObject {
     private static let firstFrameTimeout: TimeInterval = 30
     
     private let queue = DispatchQueue(label: "com.snag.publisher.queue")
-    
-    private lazy var jsonEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        return encoder
-    }()
+    private let identityManager = SnagIdentityManager()
     
     private lazy var jsonDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
@@ -93,9 +90,8 @@ class SnagPublisher: NSObject {
         pathMonitorStarted = true
         lastPathSatisfied = pathMonitor.currentPath.status == .satisfied
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            self?.queue.async {
-                self?.handlePathUpdateLocked(path)
-            }
+            guard let self else { return }
+            queue.async { self.handlePathUpdateLocked(path) }
         }
         pathMonitor.start(queue: queue)
     }
@@ -171,7 +167,7 @@ class SnagPublisher: NSObject {
                 sec_protocol_options_set_min_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv12)
                 sec_protocol_options_set_max_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv13)
 
-                if let identity = SnagIdentityManager.shared.getIdentity() {
+                if let identity = identityManager.getIdentity() {
                     sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, identity)
                 } else {
                     Log.publisher.error("Failed to get TLS identity")
@@ -445,49 +441,55 @@ class SnagPublisher: NSObject {
         return (length > 0 && length <= 50_000_000) ? Int(length) : nil
     }
 
+    /// Wire format: an 8-byte little-endian length, then the JSON packet.
+    private static func frame(for packet: SnagPacket) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        let data = try encoder.encode(packet)
+        var length = UInt64(data.count)
+        var buffer = Data(bytes: &length, count: 8)
+        buffer.append(data)
+        return buffer
+    }
+
     private func send(packet: SnagPacket, toConnection connection: NWConnection) {
+        do {
+            send(frame: try Self.frame(for: packet), toConnection: connection)
+        } catch {
+            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func send(frame: Data, toConnection connection: NWConnection) {
         guard connection.state == .ready else {
             evictConnection(connection, reason: "send_on_non_ready_connection")
             return
         }
-
-        do {
-            let data = try jsonEncoder.encode(packet)
-            var length = UInt64(data.count)
-            var buffer = Data(bytes: &length, count: 8)
-            buffer.append(data)
-            connection.send(content: buffer, completion: .contentProcessed { [weak self] error in
-                guard let self else { return }
-                if let error {
-                    self.queue.async {
-                        Log.publisher.error("Send failed (\(String(describing: connection.endpoint))): \(String(describing: error), privacy: .public)")
-                        self.evictConnection(connection, reason: "send_failed")
-                    }
-                }
-            })
-        } catch { Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)") }
+        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+            guard let self, let error else { return }
+            queue.async {
+                Log.publisher.error("Send failed (\(String(describing: connection.endpoint))): \(String(describing: error), privacy: .public)")
+                self.evictConnection(connection, reason: "send_failed")
+            }
+        })
     }
-    
+
+    /// Encodes on the caller's thread so only the bytes cross onto `queue`.
     func send(packet: SnagPacket, toDeviceId deviceId: String) {
+        let frame: Data
+        do {
+            frame = try Self.frame(for: packet)
+        } catch {
+            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+            return
+        }
         queue.async {
             guard let conn = self.deviceConnections[deviceId.lowercased()] else { return }
             guard conn.state == .ready else {
                 self.evictConnection(conn, reason: "device_send_non_ready")
                 return
             }
-            self.send(packet: packet, toConnection: conn)
-        }
-    }
-    
-    func broadcast(packet: SnagPacket) {
-        queue.async {
-            let connections = Array(self.deviceConnections.values)
-            for conn in connections where conn.state == .ready {
-                self.send(packet: packet, toConnection: conn)
-            }
-            for conn in connections where conn.state != .ready {
-                self.evictConnection(conn, reason: "broadcast_non_ready")
-            }
+            self.send(frame: frame, toConnection: conn)
         }
     }
 
@@ -512,59 +514,50 @@ class SnagPublisher: NSObject {
 }
 
 extension SnagPublisher: SnagLegacyPublisherDelegate {
+    /// Called on `queue`, which the legacy publisher shares; takes over the
+    /// already-started connection and the packet that triggered promotion.
     func legacyPublisher(_ publisher: SnagLegacyPublisher, didPromoteConnection connection: NWConnection, deviceId: String?, packet: SnagPacket) {
-        // The connection is already started and processing data in LegacyPublisher
-        // We need to take over management of this connection.
+        dispatchPrecondition(condition: .onQueue(queue))
+        Log.publisher.info("Taking over legacy connection from \(String(describing: connection.endpoint))")
         
-        self.queue.async { [weak self] in
-            guard let self else { return }
-            Log.publisher.info("Taking over legacy connection from \(String(describing: connection.endpoint))")
+        // Add to our lists
+        self.connections.append(connection)
+        self.authenticatedConnections.insert(ObjectIdentifier(connection))
+        self.validatedConnections.insert(ObjectIdentifier(connection))
+        
+        if let deviceId {
+            self.deviceConnections[deviceId] = connection
             
-            // Add to our lists
-            self.connections.append(connection)
-            self.authenticatedConnections.insert(ObjectIdentifier(connection))
-            self.validatedConnections.insert(ObjectIdentifier(connection))
-            
-            if let deviceId {
-                self.deviceConnections[deviceId] = connection
-                
-                 // Send Auth Success
-                let successPacket = SnagPacket()
-                successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
-                successPacket.device = packet.device
-                successPacket.project = packet.project
-                self.send(packet: successPacket, toConnection: connection)
-            }
-            
-            // Set up our own state handler (replacing the one from legacy publisher?)
-            // Actually, we should probably just monitor it.
-            // But wait, the receive loop is running in LegacyPublisher.
-            // We need to ensure that subsequent reads happen here.
-            
-            // In SnagLegacyPublisher, we stopped reading after promoting.
-            // So we need to start reading here.
-            
-            connection.stateUpdateHandler = { [weak self] state in
-                 guard let self else { return }
-                 self.queue.async {
-                     switch state {
-                     case .failed(let error):
-                         Log.publisher.error("Legacy Connection failed: \(String(describing: error), privacy: .public)")
-                         self.evictConnection(connection, reason: "legacy_state_failed")
-                     case .cancelled:
-                         self.removeConnection(connection)
-                         connection.stateUpdateHandler = nil
-                     default:
-                         break
-                     }
+             // Send Auth Success
+            let successPacket = SnagPacket()
+            successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
+            successPacket.device = packet.device
+            successPacket.project = packet.project
+            self.send(packet: successPacket, toConnection: connection)
+        }
+        
+        // The legacy publisher stops reading once it promotes, so this
+        // publisher installs its own state handler and receive loop.
+        connection.stateUpdateHandler = { [weak self] state in
+             guard let self else { return }
+             self.queue.async {
+                 switch state {
+                 case .failed(let error):
+                     Log.publisher.error("Legacy Connection failed: \(String(describing: error), privacy: .public)")
+                     self.evictConnection(connection, reason: "legacy_state_failed")
+                 case .cancelled:
+                     self.removeConnection(connection)
+                     connection.stateUpdateHandler = nil
+                 default:
+                     break
                  }
              }
-            
-            self.receiveData(on: connection)
-            
-            // Process the packet that triggered promotion
-            self.forwardPacketToUI(packet, from: connection, deviceId: deviceId)
-        }
+         }
+        
+        self.receiveData(on: connection)
+        
+        // Process the packet that triggered promotion
+        self.forwardPacketToUI(packet, from: connection, deviceId: deviceId)
     }
     
     func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error) {

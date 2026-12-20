@@ -14,7 +14,8 @@ class SnagProjectController: NSObject, ObservableObject {
         }
     }
     
-    private var observers: [Any] = []
+    // Read only by deinit, which runs after the last reference is gone.
+    nonisolated(unsafe) private var observers: [Any] = []
     
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }

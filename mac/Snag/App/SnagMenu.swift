@@ -14,9 +14,6 @@ class SnagMenu {
         )
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
     
     @objc private func languageDidChange() {
         buildMenu()

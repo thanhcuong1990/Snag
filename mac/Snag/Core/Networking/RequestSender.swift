@@ -144,11 +144,11 @@ final class RequestSender: NSObject, ObservableObject {
 private final class SenderDelegate: NSObject, URLSessionDataDelegate {
     let allowInvalidCertificates: Bool
     let followRedirects: Bool
-    let onMetrics: (URLSessionTask, URLSessionTaskMetrics) -> Void
+    let onMetrics: @Sendable (URLSessionTask, URLSessionTaskMetrics) -> Void
 
     init(allowInvalidCertificates: Bool,
          followRedirects: Bool,
-         onMetrics: @escaping (URLSessionTask, URLSessionTaskMetrics) -> Void) {
+         onMetrics: @escaping @Sendable (URLSessionTask, URLSessionTaskMetrics) -> Void) {
         self.allowInvalidCertificates = allowInvalidCertificates
         self.followRedirects = followRedirects
         self.onMetrics = onMetrics

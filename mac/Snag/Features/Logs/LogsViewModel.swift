@@ -66,9 +66,6 @@ class LogsViewModel: ObservableObject {
         self.reloadLogs()
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
 
     func onPacketReceived(_ packet: SnagPacket) {
         if isPaused { return }

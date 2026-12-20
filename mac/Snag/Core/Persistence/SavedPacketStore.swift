@@ -104,11 +104,18 @@ class SavedPacketStore: ObservableObject {
         NotificationCenter.default.post(name: SnagNotifications.didUpdateSavedPackets, object: nil)
 
         let fileURL = baseDirectory.appendingPathComponent((packet.packetId ?? UUID().uuidString) + ".json")
+        // The packet is shared with the UI, so it is encoded here and only the bytes leave the main actor.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let data: Data
+        do {
+            data = try encoder.encode(packet)
+        } catch {
+            Log.persistence.error("Failed to encode packet: \(String(describing: error), privacy: .public)")
+            return
+        }
         Task.detached(priority: .utility) {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .prettyPrinted
             do {
-                let data = try encoder.encode(packet)
                 try data.write(to: fileURL)
             } catch {
                 Log.persistence.error("Failed to save packet: \(String(describing: error), privacy: .public)")

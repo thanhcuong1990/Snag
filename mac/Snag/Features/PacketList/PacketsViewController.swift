@@ -7,7 +7,8 @@ class PacketsViewController: BaseViewController {
     var onPacketSelect : ((SnagPacket?) -> ())?
 
     private var hostingView: NSHostingView<PacketsView>?
-    private var keyMonitor: Any?
+    // Read only by deinit, which runs after the last reference is gone.
+    nonisolated(unsafe) private var keyMonitor: Any?
 
     override func setup() {
 

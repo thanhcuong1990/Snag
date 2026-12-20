@@ -7,5 +7,5 @@ class SnagConfiguration: NSObject {
     static let netServiceName: String = ""
     static let netServicePort: Int32 = 43435
     
-    static var isSecurityEnabled: Bool = true
+    static let isSecurityEnabled = true
 }

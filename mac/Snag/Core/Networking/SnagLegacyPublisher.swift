@@ -6,7 +6,9 @@ protocol SnagLegacyPublisherDelegate: AnyObject {
     func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error)
 }
 
-class SnagLegacyPublisher: NSObject {
+/// All mutable state is confined to the `queue` it is created with, which the
+/// owning `SnagPublisher` also uses; every Network callback is started on it.
+final class SnagLegacyPublisher: NSObject, @unchecked Sendable {
 
     weak var delegate: SnagLegacyPublisherDelegate?
 
@@ -110,14 +112,15 @@ class SnagLegacyPublisher: NSObject {
 
         pendingConnections.append(connection)
         connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
             switch state {
             case .cancelled:
-                self?.queue.async {
-                    self?.removePendingConnection(connection)
+                queue.async {
+                    self.removePendingConnection(connection)
                     connection.stateUpdateHandler = nil
                 }
             case .failed:
-                self?.queue.async { self?.closePendingConnection(connection) }
+                queue.async { self.closePendingConnection(connection) }
             default:
                 break
             }
