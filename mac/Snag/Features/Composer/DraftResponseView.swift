@@ -38,6 +38,23 @@ struct DraftResponseView: View {
                     .foregroundColor(.orange)
             }
 
+            if let origin = draft.data.origin, let code = origin.statusCode {
+                HStack(spacing: 4) {
+                    Text("Captured:".localized)
+                    Text("\(code)")
+                        .font(.system(size: 10, weight: .semibold).monospaced())
+                        .foregroundColor(color(for: code))
+                    if let ms = origin.durationMS {
+                        Text(OverviewRepresentation.formatDuration(ms))
+                            .font(.system(size: 10).monospaced())
+                    }
+                }
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .padding(.leading, 6)
+                .help("Status and time of the request the app made".localized)
+            }
+
             Spacer()
 
             TabButton(title: "Body".localized,

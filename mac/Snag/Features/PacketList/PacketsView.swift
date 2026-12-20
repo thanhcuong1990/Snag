@@ -59,6 +59,12 @@ struct PacketsView: View {
                                     SnagController.shared.selectCompose()
                                 }
 
+                                Button("Resend".localized) {
+                                    let draft = ComposerController.shared.newDraft(from: item)
+                                    SnagController.shared.selectCompose()
+                                    RequestSender.shared.send(draft)
+                                }
+
                                 if viewModelWrapper.isSavedMode {
                                     Button("Delete") {
                                         viewModelWrapper.deletePacket(item)

@@ -51,6 +51,27 @@ struct BodyEditorView: View {
 
             Divider()
 
+            if RequestDraftData.bodylessMethods.contains(draft.data.method.uppercased()), draft.data.hasBody {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.statusOrange)
+                    Text(String(format: "%@ requests cannot carry a body. Clear it or change the method to send.".localized,
+                                draft.data.method.uppercased()))
+                    Spacer()
+                    Button("Clear Body".localized) {
+                        draft.data.bodyBase64 = nil
+                        draft.data.multipartParts = []
+                        RequestDraftStore.shared.scheduleSave(draft)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.statusOrange.opacity(0.12))
+                Divider()
+            }
+
             switch draft.data.bodyEncoding {
             case .base64:
                 base64ReadOnly
@@ -125,6 +146,9 @@ struct BodyEditorView: View {
             get: { draft.data.bodyEncoding },
             set: {
                 draft.data.bodyEncoding = $0
+                if $0 == .json, (draft.data.effectiveContentType ?? "").isEmpty {
+                    draft.data.setContentType("application/json")
+                }
                 RequestDraftStore.shared.scheduleSave(draft)
             }
         )
@@ -132,9 +156,9 @@ struct BodyEditorView: View {
 
     private var contentTypeBinding: Binding<String> {
         Binding(
-            get: { draft.data.bodyContentType ?? "" },
+            get: { draft.data.effectiveContentType ?? "" },
             set: {
-                draft.data.bodyContentType = $0.isEmpty ? nil : $0
+                draft.data.setContentType($0)
                 RequestDraftStore.shared.scheduleSave(draft)
             }
         )

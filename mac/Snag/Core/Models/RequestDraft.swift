@@ -94,6 +94,7 @@ enum DraftValidationError: LocalizedError {
     case bodyTooLarge
     case multipartMissingFile(name: String)
     case multipartFileReadFailed(name: String, underlying: String)
+    case bodyNotAllowed(method: String)
 
     var errorDescription: String? {
         switch self {
@@ -109,8 +110,22 @@ enum DraftValidationError: LocalizedError {
             return "Multipart part \"\(name)\" has no file selected.".localized
         case .multipartFileReadFailed(let name, let underlying):
             return "Multipart part \"\(name)\": \(underlying)".localized
+        case .bodyNotAllowed(let method):
+            return "\(method) requests cannot carry a body. Clear the body or pick another method.".localized
         }
     }
+}
+
+/// The captured request a draft was made from, kept so the editor can mark what changed
+/// and revert to it, and so the response can be compared with what the app received.
+struct DraftOrigin: Codable, Equatable {
+    var method: String
+    var url: String
+    var headers: [DraftKeyValue]
+    var bodyBase64: String?
+    var statusCode: Int?
+    var durationMS: Double?
+    var capturedAt: Date?
 }
 
 /// Persisted, value-typed payload for a draft. Persisted as JSON.
@@ -128,6 +143,8 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
     var followRedirects: Bool
     var timeoutSeconds: Double
     var allowInvalidCertificates: Bool
+    /// Absent for drafts that were not made from a captured packet.
+    var origin: DraftOrigin?
     var createdAt: Date
     var updatedAt: Date
 
@@ -144,6 +161,7 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
          followRedirects: Bool = true,
          timeoutSeconds: Double = 30,
          allowInvalidCertificates: Bool = false,
+         origin: DraftOrigin? = nil,
          createdAt: Date = Date(),
          updatedAt: Date = Date()) {
         self.id = id
@@ -159,6 +177,7 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
         self.followRedirects = followRedirects
         self.timeoutSeconds = timeoutSeconds
         self.allowInvalidCertificates = allowInvalidCertificates
+        self.origin = origin
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -169,7 +188,7 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
         case id, name, url, method, headers, queryParams,
              bodyBase64, bodyEncoding, bodyContentType, multipartParts,
              followRedirects, timeoutSeconds, allowInvalidCertificates,
-             createdAt, updatedAt
+             origin, createdAt, updatedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -187,6 +206,7 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
         followRedirects = try c.decode(Bool.self, forKey: .followRedirects)
         timeoutSeconds = try c.decode(Double.self, forKey: .timeoutSeconds)
         allowInvalidCertificates = try c.decode(Bool.self, forKey: .allowInvalidCertificates)
+        origin = try c.decodeIfPresent(DraftOrigin.self, forKey: .origin)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }

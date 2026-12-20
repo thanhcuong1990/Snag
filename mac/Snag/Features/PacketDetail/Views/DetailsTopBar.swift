@@ -41,6 +41,20 @@ struct DetailsTopBar: View {
 
             if let packet = packet {
                 Button(action: {
+                    let draft = ComposerController.shared.newDraft(from: packet)
+                    SnagController.shared.selectCompose()
+                    RequestSender.shared.send(draft)
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11))
+                        Text("Resend".localized)
+                            .font(.system(size: 11))
+                    }
+                }
+                .help("Send this request again as captured".localized)
+
+                Button(action: {
                     _ = ComposerController.shared.newDraft(from: packet)
                     SnagController.shared.selectCompose()
                 }) {

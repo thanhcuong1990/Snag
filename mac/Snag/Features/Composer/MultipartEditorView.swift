@@ -14,7 +14,7 @@ struct MultipartEditorView: View {
                         MultipartRow(
                             row: row,
                             isSynthetic: row.id == trailingId,
-                            update: { updated in update(rowId: row.id, with: updated) },
+                            update: { change in update(rowId: row.id, change) },
                             remove: { remove(rowId: row.id) }
                         )
                         Divider()
@@ -81,19 +81,22 @@ struct MultipartEditorView: View {
         write(arr)
     }
 
-    private func update(rowId: String, with new: DraftMultipartPart) {
-        if rowId == trailingId {
-            var materialized = new
-            materialized.id = UUID().uuidString
-            var arr = rows
-            arr.append(materialized)
+    /// Applies one field's change to the part as it is now, never a stale render-time copy.
+    private func update(rowId: String, _ change: (inout DraftMultipartPart) -> Void) {
+        var arr = rows
+        if rowId == trailingId, !arr.contains(where: { $0.id == rowId }) {
+            var part = DraftMultipartPart(id: rowId)
+            change(&part)
+            arr.append(part)
             trailingId = UUID().uuidString
             write(arr)
             return
         }
-        var arr = rows
-        guard let idx = arr.firstIndex(where: { $0.id == rowId }), arr[idx] != new else { return }
-        arr[idx] = new
+        guard let idx = arr.firstIndex(where: { $0.id == rowId }) else { return }
+        var part = arr[idx]
+        change(&part)
+        guard part != arr[idx] else { return }
+        arr[idx] = part
         write(arr)
     }
 
@@ -106,14 +109,14 @@ struct MultipartEditorView: View {
 private struct MultipartRow: View {
     let row: DraftMultipartPart
     let isSynthetic: Bool
-    let update: (DraftMultipartPart) -> Void
+    let update: ((inout DraftMultipartPart) -> Void) -> Void
     let remove: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
             Toggle("", isOn: Binding(
                 get: { row.enabled },
-                set: { var r = row; r.enabled = $0; update(r) }
+                set: { v in update { $0.enabled = v } }
             ))
             .labelsHidden()
             .opacity(isSynthetic ? 0 : 1)
@@ -121,7 +124,7 @@ private struct MultipartRow: View {
 
             Picker("", selection: Binding(
                 get: { row.kind },
-                set: { var r = row; r.kind = $0; update(r) }
+                set: { v in update { $0.kind = v } }
             )) {
                 Text("Text".localized).tag(DraftMultipartPartKind.text)
                 Text("File".localized).tag(DraftMultipartPartKind.file)
@@ -132,7 +135,7 @@ private struct MultipartRow: View {
 
             TextField("Name".localized, text: Binding(
                 get: { row.name },
-                set: { var r = row; r.name = $0; update(r) }
+                set: { v in update { $0.name = v } }
             ))
             .textFieldStyle(.plain)
             .font(.system(size: 11, weight: .medium))
@@ -144,7 +147,7 @@ private struct MultipartRow: View {
             case .text:
                 TextField("Value".localized, text: Binding(
                     get: { row.textValue },
-                    set: { var r = row; r.textValue = $0; update(r) }
+                    set: { v in update { $0.textValue = v } }
                 ))
                 .textFieldStyle(.plain)
                 .font(.system(size: 11))
@@ -188,15 +191,15 @@ private struct MultipartRow: View {
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var r = row
-        r.fileURL = url.absoluteString
-        r.fileName = url.lastPathComponent
-        if r.contentType?.nilIfEmpty == nil {
-            r.contentType = url.mimeType
+        update { r in
+            r.fileURL = url.absoluteString
+            r.fileName = url.lastPathComponent
+            if r.contentType?.nilIfEmpty == nil {
+                r.contentType = url.mimeType
+            }
+            if r.name.isEmpty {
+                r.name = url.deletingPathExtension().lastPathComponent
+            }
         }
-        if r.name.isEmpty {
-            r.name = url.deletingPathExtension().lastPathComponent
-        }
-        update(r)
     }
 }
