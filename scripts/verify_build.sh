@@ -85,10 +85,38 @@ check_gradle_log() {
 # -----------------------------------------------------------------------------
 # macOS
 # -----------------------------------------------------------------------------
+project_team() {
+    grep -m1 -oE 'DEVELOPMENT_TEAM = [A-Z0-9]+' "$REPO_ROOT/mac/Snag.xcodeproj/project.pbxproj" | awk '{print $3}'
+}
+
+# A development certificate's subject OU is its team ID; the name alone does not say
+# which team it signs for.
+has_team_signing_cert() {
+    local team pems cert
+    team=$(project_team)
+    [ -n "$team" ] || return 1
+    pems=$(security find-certificate -a -c "Development" -p 2>/dev/null) || return 1
+    while IFS= read -r -d '#' cert; do
+        [ -n "$cert" ] || continue
+        if [ "$(printf '%s\n' "$cert" | openssl x509 -noout -subject 2>/dev/null | grep -c "OU=$team")" -gt 0 ]; then
+            return 0
+        fi
+    done < <(printf '%s\n' "$pems" | sed 's/^-----END CERTIFICATE-----$/&#/')
+    return 1
+}
+
 build_mac() {
     step "macOS app (Snag.xcodeproj)"
     local log
     log=$(mktemp /tmp/snag_mac_build.XXXXXX)
+
+    # The project signs with its team's development certificate, which only some machines
+    # hold. Without it xcodebuild fails before compiling, so the gate would check nothing.
+    local signing_args=()
+    if ! has_team_signing_cert; then
+        echo "No development certificate for team $(project_team) found; building ad-hoc signed."
+        signing_args=(CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
+    fi
 
     set +e
     xcodebuild \
@@ -98,6 +126,7 @@ build_mac() {
         -destination "platform=macOS" \
         -parallelizeTargets \
         OTHER_SWIFT_FLAGS="-warnings-as-errors -Wwarning DeprecatedDeclaration" \
+        ${signing_args[@]+"${signing_args[@]}"} \
         build 2>&1 | tee "$log" | xcbeautify --renderer terminal
     local xc_status=${PIPESTATUS[0]}
     set -e
