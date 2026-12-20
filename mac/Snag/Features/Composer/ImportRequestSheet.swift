@@ -69,7 +69,7 @@ struct ImportRequestSheet: View {
                     RoundedRectangle(cornerRadius: 4)
                         .stroke(Color.gray.opacity(0.3), lineWidth: 1)
                 )
-                .onChange(of: input) { _ in
+                .onChange(of: input) {
                     sourceFileURL = nil
                     refreshDetection()
                 }

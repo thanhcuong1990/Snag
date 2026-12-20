@@ -59,7 +59,7 @@ You can verify that traffic is encrypted using **Wireshark**:
 
 ## 🖥️ Desktop Viewer (Mac)
 
-Minimum supported macOS: **macOS 12.4+**.
+Minimum supported macOS: **macOS 14.0+**.
 
 ### Download from GitHub Releases (Recommended)
 
@@ -143,7 +143,7 @@ This builds `Snag.app` (Release, signing disabled), creates `dist/Snag_<version>
 Add the package URL to your project:
 `https://github.com/thanhcuong1990/Snag.git`
 
-Minimum supported iOS version: **iOS 15.0+**
+Minimum supported iOS version: **iOS 17.0+** (macOS 14.0+ when the package is built for macOS)
 
 ### Usage
 
@@ -221,7 +221,7 @@ Snag.start(configuration: config)
 
 Snag automatically captures logs from your application and displays them in the desktop viewer.
 
-- **Automatic Capture**: Intercepts `print`, `NSLog`, and `OSLog` (iOS 15+) messages.
+- **Automatic Capture**: Intercepts `print`, `NSLog`, and `OSLog` messages.
 - **Manual Logging**: Send custom logs using `Snag.log("message")`.
 
 To disable automatic log capture:

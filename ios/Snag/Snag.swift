@@ -1,13 +1,22 @@
 import Foundation
 
+import os
+
 @objc(Snag)
 public class Snag: NSObject {
 
-    static var controller: SnagController?
+    private static let running = OSAllocatedUnfairLock<SnagController?>(initialState: nil)
+
+    @MainActor
+    private static weak var securityDelegate: SnagSecurityDelegate?
+
+    static var controller: SnagController? { running.withLock { $0 } }
+
     static var isInternalLoggingEnabled: Bool {
-        return controller?.configuration.enableInternalLogging == true
+        controller?.isInternalLoggingEnabled == true
     }
-    
+
+    @MainActor
     @objc public static func start() {
         start(configuration: SnagConfiguration.defaultConfiguration)
     }
@@ -35,15 +44,29 @@ public class Snag: NSObject {
         )
     }
     
+    /// Starts Snag once; later calls are ignored.
+    @MainActor
     public static func start(configuration: SnagConfiguration) {
-        if controller != nil { return }
-        controller = SnagController(configuration: configuration)
-        
+        guard controller == nil else { return }
+
+        securityDelegate = configuration.securityDelegate
+        let controller = SnagController(settings: configuration.settings)
+        running.withLock { $0 = controller }
+        controller.start()
+
         if configuration.enableLogs {
-            if #available(iOS 15.0, *) {
-                enableAutoLogCapture()
-            }
+            enableAutoLogCapture()
         }
+    }
+
+    @MainActor
+    static func reportIdentityMismatch(serverKey: String, expected: String, actual: String) {
+        securityDelegate?.snagDidDetectIdentityMismatch(
+            serverKey: serverKey,
+            expectedFingerprint: expected,
+            actualFingerprint: actual,
+            recoveryHint: "Call Snag.resetTrustedServers() after confirming the trusted server identity."
+        )
     }
     
     @objc public static func log(_ message: String, level: String = "info", tag: String? = nil, details: [String: String]? = nil) {
@@ -56,7 +79,6 @@ public class Snag: NSObject {
         self.log(message, level: level, tag: "React Native")
     }
     
-    @available(iOS 15.0, *)
     public static func enableAutoLogCapture() {
         Task {
             await SnagLogInterceptor.shared.startCapturing()

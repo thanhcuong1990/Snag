@@ -2,6 +2,7 @@ import Foundation
 import Snag
 
 @objc public class RNSnagBridge: NSObject {
+  @MainActor
   @objc public static func start() {
     Snag.start()
   }

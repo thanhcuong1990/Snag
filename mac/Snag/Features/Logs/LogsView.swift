@@ -125,7 +125,7 @@ struct LogsView: View {
                     }
                 }
                 .listStyle(PlainListStyle())
-                .onChange(of: viewModel.items) { items in
+                .onChange(of: viewModel.items) { _, items in
                     guard !viewModel.isPaused, let firstLog = items.first else { return }
                     withAnimation {
                         proxy.scrollTo(firstLog.id, anchor: .top)

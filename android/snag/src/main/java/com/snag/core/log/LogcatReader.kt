@@ -1,8 +1,6 @@
 package com.snag.core.log
 
 import kotlinx.coroutines.isActive
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import kotlin.coroutines.CoroutineContext
 
 class LogcatReader(
@@ -17,17 +15,14 @@ class LogcatReader(
 
         var process: Process? = null
         try {
-            process = Runtime.getRuntime().exec("logcat $format")
+            process = logcat(format)
             activeProcess = process
-            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    if (!coroutineContext.isActive) break
-                    onLine(line!!)
-                }
+            process.inputStream.bufferedReader().useLines { lines ->
+                lines.takeWhile { coroutineContext.isActive }.forEach(onLine)
             }
         } catch (e: Exception) {
-            synchronized(this::class.java) { chosenFormat = null }
+            SnagInternalLogger.w(e, "logcat stream with format '%s' failed; the format is probed again next time", format)
+            chosenFormat = null
         } finally {
             activeProcess = null
             process?.destroy()
@@ -46,20 +41,22 @@ class LogcatReader(
 
             var process: Process? = null
             try {
-                process = Runtime.getRuntime().exec("logcat -d -t 1 $format")
-                val exited = process.waitFor()
-                if (exited == 0) {
-                    synchronized(this::class.java) { chosenFormat = format }
+                process = logcat("-d -t 1 $format")
+                if (process.waitFor() == 0) {
+                    chosenFormat = format
                     return format
                 }
-            } catch (_: Exception) {
-                // try next format
+            } catch (e: Exception) {
+                SnagInternalLogger.w(e, "logcat format '%s' is not supported", format)
             } finally {
                 process?.destroy()
             }
         }
         return null
     }
+
+    private fun logcat(arguments: String): Process =
+        ProcessBuilder(listOf("logcat") + arguments.split(" ")).start()
 
     companion object {
         private val CANDIDATE_FORMATS = listOf(

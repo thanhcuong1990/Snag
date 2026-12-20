@@ -3,51 +3,40 @@ import CryptoKit
 import Security
 import Network
 
-struct SnagTrustMetricsSnapshot {
+struct SnagTrustMetricsSnapshot: Sendable {
     let trustedServerCount: Int
     let mismatchCount: Int
 }
 
-enum SnagTrustDecision: Equatable {
+enum SnagTrustDecision: Equatable, Sendable {
     case trusted
     case mismatch(expectedFingerprint: String, actualFingerprint: String)
     case invalid
 }
 
-final class SnagTrustStore {
+/// Trust-on-first-use fingerprints, read and written on `queue`.
+final class SnagTrustStore: Sendable {
     static let shared = SnagTrustStore()
 
     private let storageKey = "SnagTrustedServerFingerprints"
     private let mismatchCountKey = "SnagTrustedServerMismatchCount"
     private let queue = DispatchQueue(label: "com.snag.truststore.queue")
-    private let defaults: UserDefaults
+    private let suiteName: String?
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    /// `suiteName` nil uses the standard defaults.
+    init(suiteName: String? = nil) {
+        self.suiteName = suiteName
     }
 
-    /// Async fingerprint check. Preferred for TLS verification callbacks since it
-    /// keeps the calling sec dispatch queue unblocked.
-    func verifyOrTrust(serverKey: String, secTrust: sec_trust_t, completion: @escaping (SnagTrustDecision) -> Void) {
-        let trust = sec_trust_copy_ref(secTrust).takeRetainedValue()
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first else {
-            completion(.invalid)
-            return
+    private var defaults: UserDefaults {
+        guard let suiteName else { return .standard }
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            preconditionFailure("SnagTrustStore: invalid UserDefaults suite name \(suiteName)")
         }
-
-        let certData = SecCertificateCopyData(leaf) as Data
-        let fingerprint = SHA256.hash(data: certData).map { String(format: "%02x", $0) }.joined()
-        verifyOrTrust(serverKey: serverKey, fingerprint: fingerprint, completion: completion)
+        return suite
     }
 
-    func verifyOrTrust(serverKey: String, fingerprint: String, completion: @escaping (SnagTrustDecision) -> Void) {
-        queue.async {
-            completion(self.verifyOrTrustLocked(serverKey: serverKey, fingerprint: fingerprint))
-        }
-    }
-
-    /// Sync wrappers retained for back-compat with any external callers / tests.
+    /// Called from the TLS verify block; runs the check on `queue`.
     func verifyOrTrust(serverKey: String, secTrust: sec_trust_t) -> SnagTrustDecision {
         let trust = sec_trust_copy_ref(secTrust).takeRetainedValue()
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
@@ -85,8 +74,6 @@ final class SnagTrustStore {
     }
 
     func updateTrust(serverKey: String, fingerprint: String) {
-        // async: this is called from inside verifyOrTrust's completion, which
-        // runs on `queue`. queue.sync from the same serial queue would crash.
         queue.async {
             var map = self.loadMap()
             map[serverKey] = fingerprint

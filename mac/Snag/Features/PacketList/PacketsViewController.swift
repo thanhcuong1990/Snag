@@ -7,8 +7,7 @@ class PacketsViewController: BaseViewController {
     var onPacketSelect : ((SnagPacket?) -> ())?
 
     private var hostingView: NSHostingView<PacketsView>?
-    // Read only by deinit, which runs after the last reference is gone.
-    nonisolated(unsafe) private var keyMonitor: Any?
+    private var keyMonitor: Any?
 
     override func setup() {
 
@@ -30,7 +29,11 @@ class PacketsViewController: BaseViewController {
         ])
 
         self.hostingView = hostingView
+    }
 
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             switch event.keyCode {
             case 126:
@@ -45,9 +48,11 @@ class PacketsViewController: BaseViewController {
         }
     }
 
-    deinit {
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
         }
     }
 }

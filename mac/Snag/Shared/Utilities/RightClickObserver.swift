@@ -17,8 +17,8 @@ struct RightClickObserver: NSViewRepresentable {
 
 class RightClickView: NSView {
     var onRightClick: (() -> Void)?
-    // Read only by deinit, which runs after the last reference is gone.
-    nonisolated(unsafe) private var monitor: Any?
+    /// Installed while the view is in a window.
+    private var monitor: Any?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -48,12 +48,6 @@ class RightClickView: NSView {
             if event.window == window {
                 onRightClick?()
             }
-        }
-    }
-    
-    deinit {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
         }
     }
 }

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
+import kotlin.concurrent.getOrSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
@@ -244,7 +245,7 @@ internal class ConnectionManager(
 
     @OptIn(kotlin.ExperimentalStdlibApi::class)
     private fun sha256Hex(input: ByteArray): String {
-        val md = sha256ThreadLocal.get()!!
+        val md = sha256ThreadLocal.getOrSet { MessageDigest.getInstance("SHA-256") }
         md.reset()
         return md.digest(input).toHexString()
     }
@@ -405,9 +406,7 @@ internal class ConnectionManager(
         private const val RECONNECT_THROTTLE_MS = 2000L
         private const val INBOUND_PACKET_BUFFER = 256
 
-        private val sha256ThreadLocal: ThreadLocal<MessageDigest> = object : ThreadLocal<MessageDigest>() {
-            override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
-        }
+        private val sha256ThreadLocal = ThreadLocal<MessageDigest>()
 
         private val sharedSslSocketFactory: javax.net.ssl.SSLSocketFactory by lazy {
             buildSharedSslSocketFactory()

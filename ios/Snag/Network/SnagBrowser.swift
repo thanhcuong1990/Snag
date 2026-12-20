@@ -3,9 +3,21 @@ import Network
 import CryptoKit
 import CommonCrypto
 
-class SnagBrowser: NSObject {
+/// Receives what the browser learns from the desktop app, on the browser's queue.
+protocol SnagBrowserDelegate: AnyObject, Sendable {
+    func browserDidConnect()
+    func browserDidReceive(_ packet: SnagPacket)
+}
 
-    weak var configuration: SnagConfiguration?
+/// Finds the desktop app over Bonjour and keeps authenticated connections to it.
+/// Runs on `queue`, where Network delivers every callback.
+actor SnagBrowser {
+
+    nonisolated let queue: DispatchSerialQueue
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private var settings: SnagSettings
+    private weak var delegate: (any SnagBrowserDelegate)?
 
     private var browser: NWBrowser?
     private var connections: [NWConnection] = []
@@ -14,15 +26,11 @@ class SnagBrowser: NSObject {
     private var connectingEndpoints: Set<NWEndpoint> = []
     private var lastPreAuthDropLogCount: Int = 0
 
-
     private var connectionKeys: [ObjectIdentifier: SymmetricKey] = [:]
     private var connectionAuthModes: [ObjectIdentifier: String] = [:] // "encrypted", "cleartext"
 
-    private let queue = DispatchQueue(label: "com.snag.browser.queue")
     private let preAuthDropLogInterval = 100
 
-    // Both encoder and decoder are queue-confined to `queue`.
-    // They are not Sendable, so callers must dispatch onto `queue` before use.
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
@@ -35,64 +43,84 @@ class SnagBrowser: NSObject {
         return decoder
     }()
 
-    init(configuration: SnagConfiguration) {
-        super.init()
-        self.configuration = configuration
+    init(settings: SnagSettings, queue: DispatchSerialQueue) {
+        self.settings = settings
+        self.queue = queue
     }
 
-    var didConnect: (() -> Void)?
-    var didReceivePacket: ((SnagPacket) -> Void)?
+    // MARK: - Entry points
 
-    func start() {
-        self.startBrowsing()
-    }
-
-    func startBrowsing() {
-        queue.async {
-            self.stopBrowsingLocked()
-
-            guard let type = self.configuration?.netserviceType else { return }
-            let domain = (self.configuration?.netserviceDomain?.isEmpty ?? true) ? "local" : (self.configuration?.netserviceDomain ?? "local")
-
-            let descriptor = NWBrowser.Descriptor.bonjour(type: type, domain: domain)
-            let browser = NWBrowser(for: descriptor, using: .tcp)
-
-            browser.browseResultsChangedHandler = { [weak self] results, changes in
-                self?.handleResultsChanged(results: results)
-            }
-
-            browser.stateUpdateHandler = { state in
-                switch state {
-                case .failed(let error):
-                    Snag.internalErrorLog("SnagBrowser: Browser failed with error: \(error)")
-                    self.resetAndBrowse()
-                default:
-                    break
-                }
-            }
-
-            browser.start(queue: self.queue)
-            self.browser = browser
+    nonisolated func start(delegate: any SnagBrowserDelegate) {
+        enqueue { browser in
+            browser.delegate = delegate
+            browser.startBrowsing()
         }
     }
 
-    private func handleResultsChanged(results: Set<NWBrowser.Result>) {
-        queue.async {
-            Snag.internalDebugLog("SnagBrowser: Browser results changed. Found \(results.count) results.")
-            self.discoveredEndpoints = Set(results.map { $0.endpoint }.filter { !self.isLegacyEndpoint($0) })
-            for endpoint in self.discoveredEndpoints {
-                let existingConnections = self.connections.filter { $0.endpoint == endpoint }
-                let hasReadyConnection = existingConnections.contains { $0.state == .ready }
+    /// Later hello and outgoing packets carry this project and device.
+    nonisolated func updateIdentity(project: SnagProject?, device: SnagDevice?) {
+        enqueue { browser in
+            browser.settings.project = project
+            browser.settings.device = device
+        }
+    }
 
-                if !hasReadyConnection && !self.connectingEndpoints.contains(endpoint) {
-                    let stale = existingConnections.filter { $0.state != .ready }
-                    stale.forEach {
-                        $0.stateUpdateHandler = nil
-                        $0.cancel()
-                    }
-                    self.connections.removeAll { candidate in stale.contains { $0 === candidate } }
-                    self.connect(with: endpoint)
+    nonisolated func send(packet: SnagPacket) {
+        enqueue { $0.sendIsolated(packet: packet) }
+    }
+
+    nonisolated func queueMetricsSnapshot() -> SnagQueueMetricsSnapshot {
+        pendingPackets.snapshot()
+    }
+
+    private nonisolated func enqueue(_ work: @escaping @Sendable (isolated SnagBrowser) -> Void) {
+        queue.async { self.assumeIsolated(work) }
+    }
+
+    // MARK: - Browsing
+
+    private func startBrowsing() {
+        stopBrowsing()
+
+        guard let type = settings.serviceType else {
+            Snag.internalErrorLog("SnagBrowser: No Bonjour service type configured; not browsing.")
+            return
+        }
+        let domain = (settings.serviceDomain?.isEmpty ?? true) ? "local" : (settings.serviceDomain ?? "local")
+
+        let descriptor = NWBrowser.Descriptor.bonjour(type: type, domain: domain)
+        let browser = NWBrowser(for: descriptor, using: .tcp)
+
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.assumeIsolated { $0.handleResultsChanged(results: results) }
+        }
+
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed(let error) = state {
+                Snag.internalErrorLog("SnagBrowser: Browser failed with error: \(error)")
+                self?.assumeIsolated { $0.startBrowsing() }
+            }
+        }
+
+        browser.start(queue: queue)
+        self.browser = browser
+    }
+
+    private func handleResultsChanged(results: Set<NWBrowser.Result>) {
+        Snag.internalDebugLog("SnagBrowser: Browser results changed. Found \(results.count) results.")
+        discoveredEndpoints = Set(results.map { $0.endpoint }.filter { !isLegacyEndpoint($0) })
+        for endpoint in discoveredEndpoints {
+            let existingConnections = connections.filter { $0.endpoint == endpoint }
+            let hasReadyConnection = existingConnections.contains { $0.state == .ready }
+
+            if !hasReadyConnection && !connectingEndpoints.contains(endpoint) {
+                let stale = existingConnections.filter { $0.state != .ready }
+                stale.forEach {
+                    $0.stateUpdateHandler = nil
+                    $0.cancel()
                 }
+                connections.removeAll { candidate in stale.contains { $0 === candidate } }
+                connect(with: endpoint)
             }
         }
     }
@@ -115,33 +143,22 @@ class SnagBrowser: NSObject {
         let serverKey = trustKey(for: endpoint)
 
         let params: NWParameters
-        if self.configuration?.isSecurityEnabled ?? false {
+        if settings.isSecurityEnabled {
             let tlsOptions = NWProtocolTLS.Options()
-            sec_protocol_options_set_verify_block(tlsOptions.securityProtocolOptions, { [weak self] (_, sec_trust, completionHandler) in
-                guard let self = self else {
-                    completionHandler(false)
-                    return
-                }
-                SnagTrustStore.shared.verifyOrTrust(serverKey: serverKey, secTrust: sec_trust, completion: { decision in
-                    switch decision {
-                    case .trusted:
-                        completionHandler(true)
-                    case let .mismatch(expected, actual):
-                        SnagTrustStore.shared.updateTrust(serverKey: serverKey, fingerprint: actual)
-                        DispatchQueue.main.async {
-                            self.configuration?.securityDelegate?.snagDidDetectIdentityMismatch(
-                                serverKey: serverKey,
-                                expectedFingerprint: expected,
-                                actualFingerprint: actual,
-                                recoveryHint: "Call Snag.resetTrustedServers() after confirming the trusted server identity."
-                            )
-                        }
-                        completionHandler(true)
-                    case .invalid:
-                        completionHandler(false)
+            sec_protocol_options_set_verify_block(tlsOptions.securityProtocolOptions, { _, secTrust, completionHandler in
+                switch SnagTrustStore.shared.verifyOrTrust(serverKey: serverKey, secTrust: secTrust) {
+                case .trusted:
+                    completionHandler(true)
+                case let .mismatch(expected, actual):
+                    SnagTrustStore.shared.updateTrust(serverKey: serverKey, fingerprint: actual)
+                    Task { @MainActor in
+                        Snag.reportIdentityMismatch(serverKey: serverKey, expected: expected, actual: actual)
                     }
-                })
-            }, self.queue)
+                    completionHandler(true)
+                case .invalid:
+                    completionHandler(false)
+                }
+            }, queue)
             params = NWParameters(tls: tlsOptions, tcp: tcpOptions)
         } else {
             params = NWParameters(tls: nil, tcp: tcpOptions)
@@ -152,24 +169,23 @@ class SnagBrowser: NSObject {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
-                self?.queue.async {
-                    self?.connectingEndpoints.remove(endpoint)
+                self?.assumeIsolated { browser in
+                    browser.connectingEndpoints.remove(endpoint)
+                    browser.handleConnected(connection)
                 }
-                self?.handleConnected(connection)
             case .failed, .cancelled:
                 // stateUpdateHandler must be nilled: it strongly captures the connection, and
                 // .failed connections never deliver .cancelled — the cycle leaks the socket.
                 connection.stateUpdateHandler = nil
                 connection.cancel()
-                self?.queue.async {
-                    self?.connectingEndpoints.remove(endpoint)
+                self?.assumeIsolated { browser in
+                    browser.connectingEndpoints.remove(endpoint)
+                    browser.removeConnection(connection)
+                    browser.scheduleReconnect(endpoint: endpoint)
                 }
-                self?.removeConnection(connection)
-                self?.scheduleReconnect(endpoint: endpoint)
             case .waiting(let error):
-                Snag.internalDebugLog("SnagBrowser: Connection to \(endpoint) is waiting: \(error). Reconnecting...")
-                // If waiting for too long or in a bad state, we might want to recycle it
-                // For now, just log it. NWConnection usually handles recovery.
+                // NWConnection recovers on its own; the connect timeout below covers a stuck one.
+                Snag.internalDebugLog("SnagBrowser: Connection to \(endpoint) is waiting: \(error).")
             default:
                 break
             }
@@ -179,73 +195,68 @@ class SnagBrowser: NSObject {
         connection.start(queue: queue)
 
         queue.asyncAfter(deadline: .now() + 15.0) { [weak self, weak connection] in
-            guard let self = self, let connection = connection else { return }
-            if connection.state != .ready, self.connections.contains(where: { $0 === connection }) {
-                Snag.internalDebugLog("SnagBrowser: Connect timeout for \(endpoint). Cancelling.")
-                connection.cancel()
+            guard let connection else { return }
+            self?.assumeIsolated { browser in
+                if connection.state != .ready, browser.connections.contains(where: { $0 === connection }) {
+                    Snag.internalDebugLog("SnagBrowser: Connect timeout for \(endpoint). Cancelling.")
+                    connection.cancel()
+                }
             }
         }
     }
 
     private func handleConnected(_ connection: NWConnection) {
-        queue.async {
-            // New Handshake: Send Hello
-            self.sendHello(on: connection)
-            self.didConnect?() // Notify connectivity, but data isn't flowing yet
-            self.receive(on: connection)
-        }
+        sendHello(on: connection)
+        delegate?.browserDidConnect() // Connected, but packets wait for auth_success.
+        receive(on: connection)
     }
 
     private func sendHello(on connection: NWConnection) {
-        let device = self.configuration?.device
-        let helloControl = SnagControl(type: "hello", deviceId: device?.id)
+        let device = settings.device
         var helloPacket = SnagPacket()
-        helloPacket.control = helloControl
+        helloPacket.control = SnagControl(type: "hello", deviceId: device?.id)
         helloPacket.device = device
-        helloPacket.project = self.configuration?.project
+        helloPacket.project = settings.project
 
-        // Send unencrypted
-        self.sendRaw(packet: helloPacket, on: connection)
+        // Sent in the clear: it precedes authentication.
+        sendRaw(packet: helloPacket, on: connection)
     }
 
     private func sendRaw(packet: SnagPacket, on connection: NWConnection) {
-         do {
-             let packetData = try self.encoder.encode(packet)
-             var headerLength = UInt64(packetData.count)
+        do {
+            let packetData = try encoder.encode(packet)
+            var headerLength = UInt64(packetData.count)
 
-             // Check max length
-             if headerLength > 50_000_000 { return }
+            if headerLength > 50_000_000 { return }
 
-             let headerData = Data(bytes: &headerLength, count: MemoryLayout<UInt64>.size)
-             var buffer = Data()
-             buffer.reserveCapacity(headerData.count + packetData.count)
-             buffer.append(headerData)
-             buffer.append(packetData)
-             self.sendData(buffer, on: connection)
-         } catch {
-             Snag.internalErrorLog("SnagBrowser: Encode error: \(error)")
-         }
+            let headerData = Data(bytes: &headerLength, count: MemoryLayout<UInt64>.size)
+            var buffer = Data()
+            buffer.reserveCapacity(headerData.count + packetData.count)
+            buffer.append(headerData)
+            buffer.append(packetData)
+            sendData(buffer, on: connection)
+        } catch {
+            Snag.internalErrorLog("SnagBrowser: Encode error: \(error)")
+        }
     }
 
-
-
     private func removeConnection(_ connection: NWConnection) {
-        queue.async {
-            self.connections.removeAll { $0 === connection }
-        }
+        connections.removeAll { $0 === connection }
     }
 
     private func scheduleReconnect(endpoint: NWEndpoint) {
-        queue.asyncAfter(deadline: .now() + 1.0) {
-            guard self.discoveredEndpoints.contains(endpoint) else { return }
-            let isAlreadyConnected = self.connections.contains { $0.endpoint == endpoint }
-            let isConnecting = self.connectingEndpoints.contains(endpoint)
-            guard !isAlreadyConnected && !isConnecting else { return }
-            self.connect(with: endpoint)
+        queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.assumeIsolated { browser in
+                guard browser.discoveredEndpoints.contains(endpoint) else { return }
+                let isAlreadyConnected = browser.connections.contains { $0.endpoint == endpoint }
+                let isConnecting = browser.connectingEndpoints.contains(endpoint)
+                guard !isAlreadyConnected && !isConnecting else { return }
+                browser.connect(with: endpoint)
+            }
         }
     }
 
-    private func stopBrowsingLocked() {
+    private func stopBrowsing() {
         browser?.cancel()
         browser = nil
 
@@ -260,25 +271,15 @@ class SnagBrowser: NSObject {
         connectingEndpoints.removeAll()
         connectionKeys.removeAll()
         connectionAuthModes.removeAll()
-        pendingTaskCount = 0
     }
 
-    func resetAndBrowse() {
-        startBrowsing()
-    }
+    // MARK: - Pre-auth queue
 
-    // Queue-confined to `queue`. Replaces the previous NSLock-guarded counter.
-    private var pendingTaskCount: Int = 0
-    private let MAX_PENDING_TASKS = 500
-
-
-
-    private func enqueuePendingPacketLocked(_ packet: SnagPacket) {
+    private func enqueuePendingPacket(_ packet: SnagPacket) {
         let dropped = pendingPackets.enqueue(packet)
         guard dropped else { return }
 
-        let snapshot = pendingPackets.snapshot()
-        let droppedPackets = snapshot.droppedPackets
+        let droppedPackets = pendingPackets.snapshot().droppedPackets
         let shouldLogDrop = droppedPackets == 1 || (droppedPackets - lastPreAuthDropLogCount) >= preAuthDropLogInterval
 
         if shouldLogDrop {
@@ -287,99 +288,100 @@ class SnagBrowser: NSObject {
         }
     }
 
-    private func authenticatedReadyConnectionsLocked() -> [(NWConnection, String)] {
+    private func authenticatedReadyConnections() -> [(NWConnection, String)] {
         var result: [(NWConnection, String)] = []
         result.reserveCapacity(connections.count)
         for connection in connections {
             guard connection.state == .ready,
-                  let mode = self.connectionAuthModes[ObjectIdentifier(connection)] else { continue }
+                  let mode = connectionAuthModes[ObjectIdentifier(connection)] else { continue }
             result.append((connection, mode))
         }
         return result
     }
 
-    private func flushPendingPacketsLocked() {
+    private func flushPendingPackets() {
         guard pendingPackets.snapshot().queuedPackets > 0 else { return }
 
-        let authenticatedConnections = authenticatedReadyConnectionsLocked()
+        let authenticatedConnections = authenticatedReadyConnections()
         guard !authenticatedConnections.isEmpty else { return }
 
-        let packets = pendingPackets.drain()
-        guard !packets.isEmpty else { return }
-
-        for packet in packets {
+        for packet in pendingPackets.drain() {
             for (connection, mode) in authenticatedConnections {
-                sendPreparedPacketLocked(packet, on: connection, mode: mode)
+                sendPreparedPacket(packet, on: connection, mode: mode)
             }
         }
     }
 
+    // MARK: - Receiving
+
     private func receive(on connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, context, isComplete, error in
-            if let error = error {
-                Snag.internalErrorLog("SnagBrowser: Receive header error: \(error)")
-                self?.removeConnection(connection)
-                return
+        connection.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] data, _, isComplete, error in
+            self?.assumeIsolated { browser in
+                browser.handleHeader(data: data, isComplete: isComplete, error: error, on: connection)
             }
+        }
+    }
 
-            guard let data = data, data.count == 8 else {
-                if isComplete { self?.removeConnection(connection) }
-                return
+    private func handleHeader(data: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
+        if let error {
+            Snag.internalErrorLog("SnagBrowser: Receive header error: \(error)")
+            removeConnection(connection)
+            return
+        }
+
+        guard let data, data.count == 8 else {
+            if isComplete { removeConnection(connection) }
+            return
+        }
+
+        guard let length = lengthOf(data: data) else {
+            Snag.internalErrorLog("SnagBrowser: Invalid length header")
+            removeConnection(connection)
+            return
+        }
+
+        connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] data, _, isComplete, error in
+            self?.assumeIsolated { browser in
+                browser.handleBody(data: data, isComplete: isComplete, error: error, on: connection)
             }
+        }
+    }
 
-            guard let length = self?.lengthOf(data: data) else {
-                Snag.internalErrorLog("SnagBrowser: Invalid length header")
-                self?.removeConnection(connection)
-                return
-            }
+    private func handleBody(data: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
+        if let error {
+            Snag.internalErrorLog("SnagBrowser: Receive body error: \(error)")
+            removeConnection(connection)
+            return
+        }
 
-            connection.receive(minimumIncompleteLength: length, maximumLength: length) { data, context, isComplete, error in
-                if let error = error {
-                    Snag.internalErrorLog("SnagBrowser: Receive body error: \(error)")
-                    self?.removeConnection(connection)
-                    return
-                }
+        if let data {
+            parseBody(data: data, from: connection)
+        }
 
-                if let data = data {
-                    self?.parseBody(data: data, from: connection)
-                }
-
-                if !isComplete {
-                    self?.receive(on: connection)
-                } else {
-                    self?.removeConnection(connection)
-                }
-            }
+        if isComplete {
+            removeConnection(connection)
+        } else {
+            receive(on: connection)
         }
     }
 
     private func lengthOf(data: Data) -> Int? {
         if data.count < MemoryLayout<UInt64>.stride { return nil }
-        var length: UInt64 = 0
-        data.withUnsafeBytes { bytes in
-            if let base = bytes.baseAddress {
-                memcpy(&length, base, MemoryLayout<UInt64>.stride)
-            }
-        }
+        let length = data.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
         if length == 0 || length > 50_000_000 { return nil }
         return Int(length)
     }
 
     private func parseBody(data: Data, from connection: NWConnection) {
-        // Network.framework callbacks for this connection are scheduled on `queue`,
-        // so it is safe to use the queue-confined decoder here.
         do {
-            let packet = try self.decoder.decode(SnagPacket.self, from: data)
+            let packet = try decoder.decode(SnagPacket.self, from: data)
 
-            // Check for Control Packets (Handshake)
             if packet.control?.type == "auth_success" {
                 handleAuthSuccess(packet: packet, connection: connection)
                 return
             }
 
-            DispatchQueue.main.async {
-                self.didReceivePacket?(packet)
-            }
+            delegate?.browserDidReceive(packet)
         } catch {
             Snag.internalErrorLog("SnagBrowser: Parse error: \(error)")
         }
@@ -396,67 +398,57 @@ class SnagBrowser: NSObject {
         }
     }
 
-    // MARK: - Handshake Handlers
+    // MARK: - Handshake
 
     private func handleAuthSuccess(packet: SnagPacket, connection: NWConnection) {
         guard let mode = packet.control?.authMode else { return }
 
-        self.connectionAuthModes[ObjectIdentifier(connection)] = mode
+        connectionAuthModes[ObjectIdentifier(connection)] = mode
         Snag.internalDebugLog("SnagBrowser: Auth Success! Mode: \(mode)")
 
-        // Flush pending packets now that we are authenticated
-        self.flushPendingPacketsLocked()
+        flushPendingPackets()
     }
+
+    // MARK: - Sending
 
     private func sendData(_ data: Data, on connection: NWConnection) {
         connection.send(content: data, completion: .contentProcessed { error in
-            if let error = error {
+            if let error {
                 Snag.internalErrorLog("SnagBrowser: Send error: \(error)")
                 connection.cancel()
             }
         })
     }
 
-    // Updated Send Logic with Encryption
-    func send(packet: SnagPacket) {
-        queue.async {
-            // Queue-confined; no lock needed.
-            if self.pendingTaskCount >= self.MAX_PENDING_TASKS {
-                return
-            }
-            self.pendingTaskCount += 1
-            defer { self.pendingTaskCount -= 1 }
+    private func sendIsolated(packet: SnagPacket) {
+        var finalPacket = packet
+        if finalPacket.project == nil {
+            finalPacket.project = settings.project
+        }
+        if finalPacket.device == nil {
+            finalPacket.device = settings.device
+        }
 
-            // Prepare final packet (add project/device info)
-            var finalPacket = packet
-            if finalPacket.project == nil {
-                finalPacket.project = self.configuration?.project
-            }
-            if finalPacket.device == nil {
-                finalPacket.device = self.configuration?.device
-            }
+        let authenticatedConnections = authenticatedReadyConnections()
 
-            let authenticatedConnections = self.authenticatedReadyConnectionsLocked()
+        if authenticatedConnections.isEmpty {
+            enqueuePendingPacket(finalPacket)
+            return
+        }
 
-            if authenticatedConnections.isEmpty {
-                self.enqueuePendingPacketLocked(finalPacket)
-                return
-            }
-
-            for (connection, mode) in authenticatedConnections {
-                self.sendPreparedPacketLocked(finalPacket, on: connection, mode: mode)
-            }
+        for (connection, mode) in authenticatedConnections {
+            sendPreparedPacket(finalPacket, on: connection, mode: mode)
         }
     }
 
-    private func sendPreparedPacketLocked(_ packet: SnagPacket, on connection: NWConnection, mode: String) {
+    private func sendPreparedPacket(_ packet: SnagPacket, on connection: NWConnection, mode: String) {
         if mode == "encrypted" {
-            guard let key = self.connectionKeys[ObjectIdentifier(connection)] else {
+            guard let key = connectionKeys[ObjectIdentifier(connection)] else {
                 Snag.internalErrorLog("SnagBrowser: Missing key for encrypted connection.")
                 return
             }
             do {
-                let plaintext = try self.encoder.encode(packet)
+                let plaintext = try encoder.encode(packet)
                 let (ciphertext, nonce) = try SnagCrypto.encrypt(data: plaintext, key: key)
 
                 var wrapperPacket = SnagPacket()
@@ -464,16 +456,12 @@ class SnagBrowser: NSObject {
                 wrapperPacket.device = packet.device
                 wrapperPacket.project = packet.project
 
-                self.sendRaw(packet: wrapperPacket, on: connection)
+                sendRaw(packet: wrapperPacket, on: connection)
             } catch {
                 Snag.internalErrorLog("SnagBrowser: Encryption Error: \(error)")
             }
         } else {
-            self.sendRaw(packet: packet, on: connection)
+            sendRaw(packet: packet, on: connection)
         }
-    }
-
-    func queueMetricsSnapshot() -> SnagQueueMetricsSnapshot {
-        return pendingPackets.snapshot()
     }
 }
