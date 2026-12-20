@@ -127,7 +127,7 @@ class SnagIdentityManager {
             try process.run()
             process.waitUntilExit()
         } catch {
-            print("SnagIdentityManager: set-key-partition-list failed: \(error)")
+            Log.identity.error("set-key-partition-list failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -188,7 +188,7 @@ class SnagIdentityManager {
             try process.run()
             process.waitUntilExit()
         } catch {
-            print("SnagIdentityManager: set-keychain-settings failed: \(error)")
+            Log.identity.error("set-keychain-settings failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -248,7 +248,7 @@ class SnagIdentityManager {
             process.waitUntilExit()
             return process.terminationStatus == 0
         } catch {
-            print("SnagIdentityManager: Command failed: \(command) error: \(error)")
+            Log.identity.error("Command failed: \(command, privacy: .public) error: \(String(describing: error), privacy: .public)")
             return false
         }
     }

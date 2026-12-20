@@ -56,7 +56,7 @@ final class RequestDraftStore: ObservableObject {
             }
             self.drafts = loaded
         } catch {
-            print("Failed to load drafts: \(error)")
+            Log.persistence.error("Failed to load drafts: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -135,7 +135,7 @@ final class RequestDraftStore: ObservableObject {
             let url = baseDirectory.appendingPathComponent(data.id + ".json")
             try bytes.write(to: url, options: .atomic)
         } catch {
-            print("Failed to save draft \(data.id): \(error)")
+            Log.persistence.error("Failed to save draft \(data.id, privacy: .public): \(String(describing: error), privacy: .public)")
         }
     }
 

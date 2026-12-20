@@ -45,7 +45,7 @@ class SavedPacketStore: ObservableObject {
             }
             try? fileManager.removeItem(at: oldDir)
         } catch {
-            print("Migration failed: \(error)")
+            Log.persistence.error("Migration failed: \(String(describing: error), privacy: .public)")
         }
     }
     
@@ -84,7 +84,7 @@ class SavedPacketStore: ObservableObject {
                     NotificationCenter.default.post(name: SnagNotifications.didUpdateSavedPackets, object: nil)
                 }
             } catch {
-                print("Failed to load saved requests: \(error)")
+                Log.persistence.error("Failed to load saved requests: \(String(describing: error), privacy: .public)")
             }
         }
     }
@@ -106,7 +106,7 @@ class SavedPacketStore: ObservableObject {
                 let data = try encoder.encode(packet)
                 try data.write(to: fileURL)
             } catch {
-                print("Failed to save packet: \(error)")
+                Log.persistence.error("Failed to save packet: \(String(describing: error), privacy: .public)")
             }
         }
     }

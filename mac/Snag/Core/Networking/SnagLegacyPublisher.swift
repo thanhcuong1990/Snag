@@ -33,7 +33,7 @@ class SnagLegacyPublisher: NSObject {
     
     func start() {
         guard let port = self.legacyCompatibilityPort() else {
-            print("SnagLegacyPublisher: Failed to start listener: invalid port")
+            Log.legacyPublisher.error("Failed to start listener: invalid port")
             return
         }
         
@@ -66,10 +66,10 @@ class SnagLegacyPublisher: NSObject {
             listener.start(queue: self.queue)
             self.listener = listener
             
-            print("SnagLegacyPublisher: Started listening on port \(port.rawValue)")
+            Log.legacyPublisher.info("Started listening on port \(port.rawValue)")
             
         } catch {
-            print("SnagLegacyPublisher: Failed to start listener on \(port): \(error)")
+            Log.legacyPublisher.error("Failed to start listener on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
             delegate?.legacyPublisher(self, didFailWithError: error)
         }
     }
@@ -91,9 +91,9 @@ class SnagLegacyPublisher: NSObject {
     private func handleListenerStateUpdate(_ state: NWListener.State, port: NWEndpoint.Port) {
         switch state {
         case .ready:
-            print("SnagLegacyPublisher: Listener ready on \(port)")
+            Log.legacyPublisher.info("Listener ready on \(String(describing: port), privacy: .public)")
         case .failed(let error):
-            print("SnagLegacyPublisher: Listener failed on \(port): \(error)")
+            Log.legacyPublisher.error("Listener failed on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
             delegate?.legacyPublisher(self, didFailWithError: error)
             stop()
         default:
@@ -103,7 +103,7 @@ class SnagLegacyPublisher: NSObject {
     
     private func handleNewConnection(_ connection: NWConnection) {
         guard pendingConnections.count < Self.maxPendingConnections else {
-            print("SnagLegacyPublisher: Pending connection cap reached, refusing \(connection.endpoint)")
+            Log.legacyPublisher.notice("Pending connection cap reached, refusing \(String(describing: connection.endpoint))")
             connection.cancel()
             return
         }
@@ -128,7 +128,7 @@ class SnagLegacyPublisher: NSObject {
         queue.asyncAfter(deadline: .now() + Self.promotionTimeout) { [weak self, weak connection] in
             guard let self, let connection else { return }
             if self.pendingConnections.contains(where: { $0 === connection }) {
-                print("SnagLegacyPublisher: Promotion timeout, closing \(connection.endpoint)")
+                Log.legacyPublisher.notice("Promotion timeout, closing \(String(describing: connection.endpoint))")
                 self.closePendingConnection(connection)
             }
         }
@@ -190,15 +190,15 @@ class SnagLegacyPublisher: NSObject {
             let deviceId = (snagPacket.device?.deviceId ?? snagPacket.control?.deviceId)?.lowercased()
              
             if shouldAcceptLegacyPacket(snagPacket) {
-                print("SnagLegacyPublisher: Promoting legacy connection from \(connection.endpoint)")
+                Log.legacyPublisher.info("Promoting legacy connection from \(String(describing: connection.endpoint))")
                 removePendingConnection(connection)
                 delegate?.legacyPublisher(self, didPromoteConnection: connection, deviceId: deviceId, packet: snagPacket)
             } else {
-                print("SnagLegacyPublisher: Ignored non-legacy packet from \(connection.endpoint)")
+                Log.legacyPublisher.notice("Ignored non-legacy packet from \(String(describing: connection.endpoint))")
                 closePendingConnection(connection)
             }
         } catch {
-             print("SnagLegacyPublisher: Parse error: \(error)")
+             Log.legacyPublisher.error("Parse error: \(String(describing: error), privacy: .public)")
              closePendingConnection(connection)
         }
     }

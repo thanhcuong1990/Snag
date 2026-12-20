@@ -125,7 +125,7 @@ class SnagPublisher: NSObject {
         stopPublishingLocked()
 
         guard let primaryPort = NWEndpoint.Port(rawValue: UInt16(SnagConfiguration.netServicePort)) else {
-            print("SnagPublisher: Invalid primary port \(SnagConfiguration.netServicePort)")
+            Log.publisher.error("Invalid primary port \(SnagConfiguration.netServicePort)")
             schedulePublishRetryLocked()
             return
         }
@@ -174,7 +174,7 @@ class SnagPublisher: NSObject {
                 if let identity = SnagIdentityManager.shared.getIdentity() {
                     sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, identity)
                 } else {
-                    print("SnagPublisher: ERROR - Failed to get TLS identity")
+                    Log.publisher.error("Failed to get TLS identity")
                 }
                 params = NWParameters(tls: tlsOptions, tcp: tcpOptions)
             } else {
@@ -207,7 +207,7 @@ class SnagPublisher: NSObject {
             listener.start(queue: self.queue)
             return listener
         } catch {
-            print("SnagPublisher: Failed to start \(purpose) listener on \(port): \(error)")
+            Log.publisher.error("Failed to start \(String(describing: purpose), privacy: .public) listener on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
             if retryOnFailure {
                 schedulePublishRetryLocked()
             }
@@ -225,7 +225,7 @@ class SnagPublisher: NSObject {
         case .ready:
             break
         case .failed(let error):
-            print("SnagPublisher: \(purpose) listener failed on \(port): \(error)")
+            Log.publisher.error("\(String(describing: purpose), privacy: .public) listener failed on \(String(describing: port), privacy: .public): \(String(describing: error), privacy: .public)")
             self.primaryListener?.cancel()
             self.primaryListener = nil
 
@@ -245,7 +245,7 @@ class SnagPublisher: NSObject {
                 case .ready:
                     self.receiveData(on: connection)
                 case .failed(let error):
-                    print("SnagPublisher: Connection failed: \(error)")
+                    Log.publisher.error("Connection failed: \(String(describing: error), privacy: .public)")
                     self.evictConnection(connection, reason: "state_failed")
                 case .cancelled:
                     self.removeConnection(connection)
@@ -258,7 +258,7 @@ class SnagPublisher: NSObject {
 
         queue.async {
             guard self.connections.count < Self.maxConnections else {
-                print("SnagPublisher: Connection cap reached, refusing \(connection.endpoint)")
+                Log.publisher.notice("Connection cap reached, refusing \(String(describing: connection.endpoint))")
                 connection.cancel()
                 return
             }
@@ -330,7 +330,7 @@ class SnagPublisher: NSObject {
                 return
             }
         } catch {
-            print("SnagPublisher: parse error: \(error)")
+            Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -376,7 +376,7 @@ class SnagPublisher: NSObject {
     private func isTrusted(connection: NWConnection, packetType: String) -> Bool {
         let isTrusted = authenticatedConnections.contains(ObjectIdentifier(connection))
         if SnagConfiguration.isSecurityEnabled && !isTrusted {
-            print("SnagPublisher: Dropped unauthorized [\(packetType)] packet from \(connection.endpoint)")
+            Log.publisher.notice("Dropped unauthorized [\(packetType, privacy: .public)] packet from \(String(describing: connection.endpoint))")
             return false
         }
         return true
@@ -387,7 +387,7 @@ class SnagPublisher: NSObject {
         
         // 0. Close existing connection for this device if it's different
         if let existing = self.deviceConnections[deviceId], existing !== connection {
-            print("SnagPublisher: Closing stale connection for \(deviceId)")
+            Log.publisher.notice("Closing stale connection for \(deviceId)")
             self.removeConnection(existing)
             existing.cancel()
         }
@@ -460,12 +460,12 @@ class SnagPublisher: NSObject {
                 guard let self else { return }
                 if let error {
                     self.queue.async {
-                        print("SnagPublisher: Send failed (\(connection.endpoint)): \(error)")
+                        Log.publisher.error("Send failed (\(String(describing: connection.endpoint))): \(String(describing: error), privacy: .public)")
                         self.evictConnection(connection, reason: "send_failed")
                     }
                 }
             })
-        } catch { print("SnagPublisher: Encode error") }
+        } catch { Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)") }
     }
     
     func send(packet: SnagPacket, toDeviceId deviceId: String) {
@@ -504,7 +504,7 @@ class SnagPublisher: NSObject {
     // stateUpdateHandler must be nilled: it strongly captures the connection, and
     // .failed connections never deliver .cancelled — the cycle leaks the fd (EMFILE).
     private func evictConnection(_ connection: NWConnection, reason: String) {
-        print("SnagPublisher: Evicting connection (\(connection.endpoint)) reason=\(reason)")
+        Log.publisher.notice("Evicting connection (\(String(describing: connection.endpoint))) reason=\(reason, privacy: .public)")
         self.removeConnection(connection)
         connection.stateUpdateHandler = nil
         connection.cancel()
@@ -518,7 +518,7 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
         
         self.queue.async { [weak self] in
             guard let self else { return }
-            print("SnagPublisher: Taking over legacy connection from \(connection.endpoint)")
+            Log.publisher.info("Taking over legacy connection from \(String(describing: connection.endpoint))")
             
             // Add to our lists
             self.connections.append(connection)
@@ -549,7 +549,7 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
                  self.queue.async {
                      switch state {
                      case .failed(let error):
-                         print("SnagPublisher: Legacy Connection failed: \(error)")
+                         Log.publisher.error("Legacy Connection failed: \(String(describing: error), privacy: .public)")
                          self.evictConnection(connection, reason: "legacy_state_failed")
                      case .cancelled:
                          self.removeConnection(connection)
@@ -568,6 +568,6 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
     }
     
     func legacyPublisher(_ publisher: SnagLegacyPublisher, didFailWithError error: Error) {
-        print("SnagPublisher: Legacy publisher error: \(error)")
+        Log.publisher.error("Legacy publisher error: \(String(describing: error), privacy: .public)")
     }
 }
