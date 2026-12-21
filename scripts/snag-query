@@ -5,15 +5,18 @@ Usage:
   snag-query status   [--json]
   snag-query devices  [--device NAME|ID] [--bundle ID] [--json]
   snag-query requests [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
-                      [--status 4xx,503,pending] [--since 5m|ISO] [--search TEXT]
+                      [--status 4xx,503,pending,timeout] [--since 5m|ISO] [--search TEXT]
                       [--limit N] [--json]
   snag-query request  ID [--max-body BYTES] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--json]
+  snag-query mcp      serve the same queries as MCP tools over stdio
 
 Lists are the last N matches, oldest first, by the time the device started each
 request. --bundle matches the app that sent each request. --json prints the
-app's reply as is.
+app's reply as is. A request with no response 60 seconds after it started
+has status timeout. Every request carries a snag://request/<id> link that
+opens it in Snag.
 
 Environment:
   SNAG_QUERY_SOCKET  socket to query
@@ -111,6 +114,7 @@ def print_request(detail):
     duration = f", {summary['durationMs']}ms" if summary.get("durationMs") is not None else ""
     print(f"status {summary['status']}{duration}, {summary.get('bundleId') or '(no app id)'} on {summary['device']}")
     print(f"started {summary['time']}, received {summary['receivedAt']}")
+    print(f"link {summary['link']}")
     for label, headers in (("Request headers", detail["requestHeaders"]),
                            ("Response headers", detail["responseHeaders"])):
         print(f"\n{label}")
@@ -160,6 +164,7 @@ def parser():
     for flag in ("--level", "--search", "--since"):
         logs.add_argument(flag)
     logs.add_argument("--limit", type=int)
+    commands.add_parser("mcp")
     return root
 
 
@@ -172,8 +177,116 @@ PRINTERS = {
 }
 
 
+MCP_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+
+SCOPE = {
+    "device": {"type": "string", "description": "Device name (exact) or id (any case)."},
+    "bundle": {"type": "string", "description": "Bundle id of the app that sent the request."},
+}
+WINDOW = {
+    "since": {"type": "string", "description": "Only newer items: 90s, 5m, 2h, 1d or an ISO 8601 time."},
+    "search": {"type": "string", "description": "Text to find, case-insensitive."},
+    "limit": {"type": "integer", "description": "How many of the newest matches to return."},
+}
+
+MCP_TOOLS = [
+    {"name": "snag_status", "command": "status",
+     "description": "Whether Snag is running, with its version and how many devices and requests it holds.",
+     "properties": {}},
+    {"name": "snag_devices", "command": "devices",
+     "description": "Devices Snag has seen, with the apps on each and their request and log counts.",
+     "properties": SCOPE},
+    {"name": "snag_requests", "command": "requests",
+     "description": "Captured HTTP requests, newest last, without headers or bodies. "
+                    "Search covers URLs, header names and values, and text bodies. "
+                    "Each row has an id for snag_request and a snag:// link that opens it in Snag.",
+     "properties": {**SCOPE, **WINDOW,
+                    "url": {"type": "string", "description": "Text the URL contains."},
+                    "method": {"type": "string", "description": "HTTP method, e.g. POST."},
+                    "status": {"type": "string",
+                               "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
+    {"name": "snag_request", "command": "request",
+     "description": "One request in full: headers, bodies (text, or base64 for binary) and a cURL command.",
+     "properties": {"id": {"type": "string", "description": "The request id from snag_requests."},
+                    "maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}},
+     "required": ["id"]},
+    {"name": "snag_logs", "command": "logs",
+     "description": "Logs the device streamed to Snag, newest last. Logs flow only while the Logs tab is open in Snag.",
+     "properties": {"device": SCOPE["device"], **WINDOW,
+                    "level": {"type": "string", "description": "Log level, e.g. error."}}},
+]
+
+
+def mcp_tool_list():
+    return [{"name": tool["name"], "description": tool["description"],
+             "inputSchema": {"type": "object", "properties": tool["properties"],
+                             "required": tool.get("required", []), "additionalProperties": False}}
+            for tool in MCP_TOOLS]
+
+
+def mcp_call(params):
+    tool = next((t for t in MCP_TOOLS if t["name"] == params.get("name")), None)
+    if tool is None:
+        return None
+    arguments = params.get("arguments") or {}
+    if not isinstance(arguments, dict):
+        return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
+    try:
+        _, reply = ask({"command": tool["command"], **arguments})
+    except Unreachable as error:
+        return {"content": [{"type": "text", "text": str(error)}], "isError": True}
+    if not reply.get("ok"):
+        return {"content": [{"type": "text", "text": reply["error"]["message"]}], "isError": True}
+    text = json.dumps(reply["result"], indent=2, ensure_ascii=False)
+    return {"content": [{"type": "text", "text": text}], "isError": False}
+
+
+def mcp_answer(message):
+    method = message.get("method")
+    params = message.get("params") or {}
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        version = asked if asked in MCP_PROTOCOL_VERSIONS else MCP_PROTOCOL_VERSIONS[0]
+        return {"result": {
+            "protocolVersion": version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "snag", "version": "1"},
+            "instructions": "Read-only access to the HTTP traffic and logs the Snag Mac app has captured "
+                            "from iOS and Android apps. Start with snag_requests, then snag_request for one id.",
+        }}
+    if method == "ping":
+        return {"result": {}}
+    if method == "tools/list":
+        return {"result": {"tools": mcp_tool_list()}}
+    if method == "tools/call":
+        result = mcp_call(params)
+        if result is None:
+            return {"error": {"code": -32602, "message": f"Unknown tool: {params.get('name')}"}}
+        return {"result": result}
+    return {"error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
+def serve_mcp():
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError as error:
+            answer = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {error}"}}
+        else:
+            if not isinstance(message, dict) or "id" not in message:
+                continue
+            answer = {"jsonrpc": "2.0", "id": message["id"], **mcp_answer(message)}
+        sys.stdout.write(json.dumps(answer) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
 def main():
     args = vars(parser().parse_args())
+    if args["command"] == "mcp":
+        return serve_mcp()
     as_json = args.pop("json")
     query = {key: value for key, value in args.items() if value is not None}
     try:

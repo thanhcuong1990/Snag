@@ -217,6 +217,33 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
     }
 
+    enum RevealError: Error, LocalizedError {
+        case notFound(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notFound(let id):
+                "Snag has no captured request with id \(id). It keeps the last 2,000 requests per device, and nothing survives a restart."
+            }
+        }
+    }
+
+    /// Selects the project, device and request that hold `packetId` and shows the network view.
+    func reveal(packetId: String) throws(RevealError) {
+        for project in projectControllers {
+            for device in project.deviceControllers {
+                guard let packet = device.packets.last(where: { $0.id == packetId }) else { continue }
+                route = .network
+                selectedProjectController = project
+                project.selectedDeviceController = device
+                device.select(packet: packet)
+                NotificationCenter.default.post(name: .revealPacket, object: packet)
+                return
+            }
+        }
+        throw .notFound(packetId)
+    }
+
     func selectSaved() {
         self.selectedProjectController = nil
         self.route = .saved

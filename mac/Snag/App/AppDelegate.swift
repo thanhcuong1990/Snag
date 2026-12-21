@@ -89,7 +89,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme?.lowercased() == "snag" {
-            CaptureControl.shared.handle(url)
+            if url.host?.lowercased() == RequestLink.host {
+                openRequestLink(url)
+            } else {
+                CaptureControl.shared.handle(url)
+            }
+        }
+    }
+
+    private func openRequestLink(_ url: URL) {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        do {
+            try SnagController.shared.reveal(packetId: RequestLink.id(from: url))
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Can’t open this request".localized
+            alert.informativeText = error.localizedDescription
+            alert.beginSheetModal(for: window)
         }
     }
 

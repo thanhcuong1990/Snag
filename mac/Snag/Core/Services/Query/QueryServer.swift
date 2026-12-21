@@ -208,7 +208,7 @@ enum QuerySnapshotBuilder {
                 logs: request.command == .logs ? group.flatMap(\.logs) : [])
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return QuerySnapshot(appVersion: version, devices: devices)
+        return QuerySnapshot(takenAt: Date(), appVersion: version, devices: devices)
     }
 
     private static func packets(of device: SnagDeviceController, curlFor id: String?) -> [QuerySnapshot.Packet] {

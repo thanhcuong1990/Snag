@@ -88,7 +88,7 @@ final class QueryEngineTests: XCTestCase {
     // MARK: - Requests
 
     func testFiltersByStatusClassPendingAndMethod() throws {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
             device("udid-1", name: "iPhone 18 Pro", packets: [
                 packet("ok", url: "https://api.example.com/a", status: "200"),
                 packet("missing", url: "https://api.example.com/b", status: "404"),
@@ -101,8 +101,24 @@ final class QueryEngineTests: XCTestCase {
         XCTAssertEqual(try ids(parse(#"{"command":"requests","method":"post"}"#), snapshot), ["posted"])
     }
 
+    func testRequestWithoutResponseTimesOutAfterSixtySeconds() throws {
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
+            device("udid-1", name: "iPhone 18 Pro", packets: [
+                packet("stuck", url: "https://x/stuck", status: nil, ended: false, receivedSecondsAgo: 61),
+                packet("waiting", url: "https://x/waiting", status: nil, ended: false, receivedSecondsAgo: 59),
+                packet("slow", url: "https://x/slow", status: "200", receivedSecondsAgo: 120),
+            ]),
+        ])
+        XCTAssertEqual(try ids(parse(#"{"command":"requests","status":"timeout"}"#), snapshot), ["stuck"])
+        XCTAssertEqual(try ids(parse(#"{"command":"requests","status":"pending"}"#), snapshot), ["waiting"])
+        XCTAssertEqual(try ids(parse(#"{"command":"requests","status":"2xx"}"#), snapshot), ["slow"])
+        let rows = try XCTUnwrap(try result(parse(#"{"command":"requests"}"#), snapshot) as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["status"] as? String }, ["200", "timeout", "pending"])
+        XCTAssertEqual(rows.first?["link"] as? String, "snag://request/slow")
+    }
+
     func testDeviceMatchesIdOrExactNameOnly() throws {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
             device("udid-1", name: "iPhone 18 Pro", packets: [packet("a", url: "https://x/1", status: "200")]),
             device("udid-2", name: "iPhone 18 Pro Max", packets: [packet("b", url: "https://x/2", status: "200")]),
         ])
@@ -111,7 +127,7 @@ final class QueryEngineTests: XCTestCase {
     }
 
     func testMergesDevicesInArrivalOrderAndKeepsTheNewest() throws {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
             device("udid-1", name: "A", packets: [
                 packet("old", url: "https://x/1", status: "200", receivedSecondsAgo: 30),
                 packet("new", url: "https://x/2", status: "200", receivedSecondsAgo: 1),
@@ -132,7 +148,7 @@ final class QueryEngineTests: XCTestCase {
                                        startDate: now.addingTimeInterval(-startedSecondsAgo), endDate: now)
             return QuerySnapshot.Packet(id: id, receivedAt: flushed, app: nil, bundleId: nil, info: info, curl: nil)
         }
-        let snapshot = QuerySnapshot(appVersion: nil, devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: nil, devices: [
             device("udid-1", name: "A", packets: [buffered("later", startedSecondsAgo: 5), buffered("earlier", startedSecondsAgo: 50)]),
         ])
         XCTAssertEqual(try ids(parse(#"{"command":"requests"}"#), snapshot), ["earlier", "later"])
@@ -140,7 +156,7 @@ final class QueryEngineTests: XCTestCase {
     }
 
     func testBundleFilterUsesEachRequestsOwnApp() throws {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
             device("udid-1", name: "A", packets: [
                 packet("shop", url: "https://x/1", status: "200", bundleId: "com.example.shop"),
                 packet("other", url: "https://x/2", status: "200", bundleId: "com.example.other"),
@@ -151,7 +167,7 @@ final class QueryEngineTests: XCTestCase {
     }
 
     func testSearchLooksInHeadersAndTextBodies() throws {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
             device("udid-1", name: "A", packets: [
                 packet("body", url: "https://x/1", status: "200", response: Data(#"{"sku":"CHAIR-42"}"#.utf8)),
                 packet("plain", url: "https://x/2", status: "200"),
@@ -164,7 +180,7 @@ final class QueryEngineTests: XCTestCase {
     // MARK: - One request
 
     func testUnknownRequestIdIsNotFound() {
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [])
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [])
         XCTAssertThrowsError(try QueryEngine(snapshot: snapshot).reply(to: parse(#"{"command":"request","id":"nope"}"#))) {
             XCTAssertEqual(($0 as? QueryError)?.code, "not_found")
         }
@@ -195,7 +211,7 @@ final class QueryEngineTests: XCTestCase {
             SnagLog(timestamp: now.addingTimeInterval(-2), level: "error", message: "payment failed", tag: "Pay"),
             SnagLog(timestamp: now.addingTimeInterval(-1), level: "error", message: "cart sync failed", tag: "Cart"),
         ]
-        let snapshot = QuerySnapshot(appVersion: "2.0.0", devices: [device("udid-1", name: "A", packets: [], logs: logs)])
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [device("udid-1", name: "A", packets: [], logs: logs)])
         let rows = try XCTUnwrap(try result(parse(#"{"command":"logs","level":"ERROR","search":"cart"}"#), snapshot)
             as? [[String: Any]])
         XCTAssertEqual(rows.compactMap { $0["message"] as? String }, ["cart sync failed"])

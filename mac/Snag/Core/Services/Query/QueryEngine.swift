@@ -24,6 +24,8 @@ struct QuerySnapshot: Sendable {
         var time: Date { info.startDate ?? receivedAt }
     }
 
+    /// The clock a request's timeout is judged against.
+    let takenAt: Date
     let appVersion: String?
     let devices: [Device]
 }
@@ -86,7 +88,7 @@ struct QueryEngine: Sendable {
         }
         let limit = request.limit ?? QueryRequest.defaultRequestLimit
         return Self.newest(matches, limit: limit, time: \.packet.time)
-            .map { RequestRow(packet: $0.packet, device: $0.device) }
+            .map { RequestRow(packet: $0.packet, device: $0.device, now: snapshot.takenAt) }
     }
 
     /// The last `limit` items by time, oldest first, keeping arrival order for equal times.
@@ -104,23 +106,29 @@ struct QueryEngine: Sendable {
         if let bundle = request.bundle, packet.bundleId != bundle { return false }
         if let method = request.method, info.requestMethod?.rawValue != method { return false }
         if let url = request.url, !(info.url ?? "").localizedCaseInsensitiveContains(url) { return false }
-        if !request.status.isEmpty, !request.status.contains(where: { Self.status(of: info, matches: $0) }) {
+        if !request.status.isEmpty,
+           !request.status.contains(where: { Self.status(of: packet, at: snapshot.takenAt, matches: $0) }) {
             return false
         }
         if let search = request.search, !Self.contains(search, in: info) { return false }
         return true
     }
 
-    static func isPending(_ info: SnagRequestInfo) -> Bool {
-        let code = info.statusCode ?? ""
-        return (code.isEmpty || code == "---") && info.endDate == nil
+    /// `pending` or `timeout` while the response is outstanding, else nil.
+    static func state(of packet: QuerySnapshot.Packet, at now: Date) -> String? {
+        guard packet.info.isAwaitingResponse else { return nil }
+        return packet.info.hasTimedOut(startedAt: packet.time, now: now) ? "timeout" : "pending"
     }
 
-    private static func status(of info: SnagRequestInfo, matches filter: QueryRequest.StatusFilter) -> Bool {
+    private static func status(
+        of packet: QuerySnapshot.Packet, at now: Date, matches filter: QueryRequest.StatusFilter
+    ) -> Bool {
+        let code = packet.info.statusCode
         switch filter {
-        case .pending: return isPending(info)
-        case .exact(let code): return info.statusCode == code
-        case .classOf(let digit): return info.statusCode?.count == 3 && info.statusCode?.first == digit
+        case .pending: return state(of: packet, at: now) == "pending"
+        case .timeout: return state(of: packet, at: now) == "timeout"
+        case .exact(let wanted): return code == wanted
+        case .classOf(let digit): return code?.count == 3 && code?.first == digit
         }
     }
 
@@ -147,7 +155,7 @@ struct QueryEngine: Sendable {
         for device in snapshot.devices {
             if let packet = device.packets.last(where: { $0.id == id }) {
                 let limit = request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes
-                return RequestDetail(packet: packet, device: device, maxBodyBytes: limit)
+                return RequestDetail(packet: packet, device: device, maxBodyBytes: limit, now: snapshot.takenAt)
             }
         }
         throw .notFound("No captured request has id “\(id)”. Snag keeps the last 2,000 requests per device.")
@@ -245,15 +253,17 @@ private struct RequestRow: Encodable {
     let bundleId: String?
     let device: String
     let deviceId: String
+    let link: String
 
-    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device) {
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, now: Date) {
         let info = packet.info
         id = packet.id
+        link = RequestLink.url(for: packet.id).absoluteString
         time = packet.time.formatted(timestampStyle)
         receivedAt = packet.receivedAt.formatted(timestampStyle)
         method = info.requestMethod?.rawValue
         url = info.url
-        status = QueryEngine.isPending(info) ? "pending" : (info.statusCode ?? "")
+        status = QueryEngine.state(of: packet, at: now) ?? (info.statusCode ?? "")
         if let start = info.startDate, let end = info.endDate {
             durationMs = Int((end.timeIntervalSince(start) * 1_000).rounded())
         } else {
@@ -277,8 +287,8 @@ private struct RequestDetail: Encodable {
     let responseBody: QueryBody?
     let curl: String?
 
-    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int) {
-        summary = RequestRow(packet: packet, device: device)
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date) {
+        summary = RequestRow(packet: packet, device: device, now: now)
         requestHeaders = packet.info.requestHeaders ?? [:]
         responseHeaders = packet.info.responseHeaders ?? [:]
         requestBody = packet.info.requestBody.map { QueryBody(base64: $0, limit: maxBodyBytes) }

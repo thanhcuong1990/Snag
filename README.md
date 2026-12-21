@@ -88,7 +88,10 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
 - **Import** — paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postman Collection v2.1**, or **raw HTTP/1.1** wire format. Snag auto-detects the format.
 - **Export** — bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.
-- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, so a script or an AI agent can read captured traffic without the UI.
+- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, so a script or an AI agent can read captured traffic without the UI. `snag-query mcp` serves the same queries as MCP tools.
+- **Copy for AI** — copy a request as Markdown (status, timing, headers, pretty-printed body) ready to paste into a chat, with credential headers hidden.
+- **Request links** — `snag://request/<id>` opens a captured request in Snag. Copy one from a request's menu; `snag-query` prints one for every request.
+- **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
 
 ### 🔐 Device Connection
@@ -131,10 +134,18 @@ scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 ```
 
 - Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
-- `--status` takes codes (`404`), classes (`4xx`) and `pending`, comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks in headers and text bodies.
+- `--status` takes codes (`404`), classes (`4xx`), `pending` and `timeout` (no response 60 seconds after the request started), comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks in headers and text bodies.
 - `--device` matches a device id, or a device name exactly. `--bundle` matches the app that sent each request, which stays correct when two apps share a simulator.
-- `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB).
+- `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB), and a `snag://request/<id>` link that opens the request in Snag.
 - Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}` or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable.
+
+#### Use it from an AI agent (MCP)
+
+`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request` and `snag_logs`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`). To add it to Claude Code:
+
+```bash
+claude mcp add snag -- /path/to/Snag/scripts/snag-query mcp
+```
 
 Queries are read-only. They go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 

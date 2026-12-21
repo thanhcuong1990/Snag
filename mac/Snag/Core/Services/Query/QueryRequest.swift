@@ -30,6 +30,7 @@ struct QueryRequest: Equatable, Sendable {
         case exact(String)
         case classOf(Character)
         case pending
+        case timeout
     }
 
     init(command: Command) {
@@ -106,19 +107,21 @@ struct QueryRequest: Equatable, Sendable {
         return request
     }
 
-    /// Accepts a comma-separated list of `404`, `4xx` and `pending`.
+    /// Accepts a comma-separated list of `404`, `4xx`, `pending` and `timeout`.
     static func parseStatus(_ text: String) throws(QueryError) -> [StatusFilter] {
         var filters: [StatusFilter] = []
         for raw in text.split(separator: ",") {
             let token = raw.trimmingCharacters(in: .whitespaces).lowercased()
             if token == "pending" {
                 filters.append(.pending)
+            } else if token == "timeout" {
+                filters.append(.timeout)
             } else if token.count == 3, token.hasSuffix("xx"), let first = token.first, ("1"..."5").contains(first) {
                 filters.append(.classOf(first))
             } else if token.count == 3, token.allSatisfy(\.isNumber) {
                 filters.append(.exact(token))
             } else {
-                throw .badRequest("Unknown status “\(token)”. Use a code (404), a class (4xx) or pending.")
+                throw .badRequest("Unknown status “\(token)”. Use a code (404), a class (4xx), pending or timeout.")
             }
         }
         guard !filters.isEmpty else { throw .badRequest("“status” names no status.") }

@@ -54,6 +54,14 @@ struct PacketsView: View {
                                     }
                                 }
 
+                                Button("Copy for AI".localized) {
+                                    if let brief = item.brief(now: Date()) { Pasteboard.copy(brief) }
+                                }
+
+                                Button("Copy Link".localized) {
+                                    Pasteboard.copy(RequestLink.url(for: item.id).absoluteString)
+                                }
+
                                 Button("Edit & Resend".localized) {
                                     _ = ComposerController.shared.newDraft(from: item)
                                     SnagController.shared.selectCompose()
@@ -85,6 +93,10 @@ struct PacketsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .navigatePacketDown)) { _ in
                 navigate(offset: +1, proxy: proxy)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .revealPacket)) { notification in
+                guard let packet = notification.object as? SnagPacket else { return }
+                proxy.scrollTo(packet.id, anchor: .center)
             }
         }
     }

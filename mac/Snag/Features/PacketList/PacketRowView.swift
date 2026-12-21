@@ -24,8 +24,7 @@ struct PacketRowView: View {
     // MARK: - Computed Properties
     
     private var isLoading: Bool {
-        let code = packet.requestInfo?.statusCode ?? ""
-        return (code.isEmpty || code == "---") && packet.requestInfo?.endDate == nil
+        packet.requestInfo?.isAwaitingResponse ?? false
     }
     
     private var statusIcon: String {
@@ -124,27 +123,54 @@ struct PacketRowView: View {
         }
     }
 
+    private var loadingStatus: some View {
+        HStack(spacing: 6) {
+            TimelineView(.animation(minimumInterval: 1/60)) { context in
+                let rotation = (context.date.timeIntervalSinceReferenceDate * 360).remainder(dividingBy: 360)
+                Image(systemName: statusIcon)
+                    .font(.system(size: 11))
+                    .rotationEffect(.degrees(rotation))
+            }
+            Text(packet.requestInfo?.statusCode ?? "---")
+                .font(.system(size: 11, weight: .regular))
+        }
+        .foregroundStyle(statusColor)
+    }
+
+    private var timedOutStatus: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "clock.badge.exclamationmark")
+                .font(.system(size: 11))
+            Text("Timeout".localized)
+                .font(.system(size: 11, weight: .regular))
+        }
+        .foregroundStyle(isSelected ? Color.white : Color.statusOrange)
+        .help("No response after %d seconds. The app may be paused in the background, or the request was lost.".localized(with: Int(SnagRequestInfo.responseTimeout)))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             // Status Icon & Code
-            HStack(spacing: 6) {
+            Group {
                 if isLoading {
-                    TimelineView(.animation(minimumInterval: 1/60)) { context in
-                        let rotation = (context.date.timeIntervalSinceReferenceDate * 360).remainder(dividingBy: 360)
-                        Image(systemName: statusIcon)
-                            .font(.system(size: 11))
-                            .rotationEffect(.degrees(rotation))
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        if packet.hasTimedOut(now: context.date) {
+                            timedOutStatus
+                        } else {
+                            loadingStatus
+                        }
                     }
                 } else {
-                    Image(systemName: statusIcon)
-                        .font(.system(size: 11))
+                    HStack(spacing: 6) {
+                        Image(systemName: statusIcon)
+                            .font(.system(size: 11))
+                        Text(packet.requestInfo?.statusCode ?? "---")
+                            .font(.system(size: 11, weight: .regular))
+                    }
+                    .foregroundStyle(statusColor)
                 }
-                
-                Text(packet.requestInfo?.statusCode ?? "---")
-                    .font(.system(size: 11, weight: .regular))
             }
             .padding(.leading, 8)
-            .foregroundStyle(statusColor)
             .frame(width: 75, alignment: .leading)
             
             // Method

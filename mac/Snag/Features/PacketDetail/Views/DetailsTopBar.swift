@@ -29,6 +29,19 @@ struct DetailsTopBar: View {
                     .padding(.vertical, 4)
                     .background(statusColor(for: status))
                     .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else if let packet, packet.requestInfo?.isAwaitingResponse == true {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if packet.hasTimedOut(now: context.date) {
+                        Text("Timed out".localized)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.statusOrange)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .help("No response after %d seconds. The app may be paused in the background, or the request was lost.".localized(with: Int(SnagRequestInfo.responseTimeout)))
+                    }
+                }
             }
 
             // URL
@@ -40,6 +53,18 @@ struct DetailsTopBar: View {
             Spacer()
 
             if let packet {
+                Button(action: {
+                    if let brief = packet.brief(now: Date()) { Pasteboard.copy(brief) }
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 11))
+                        Text("Copy for AI".localized)
+                            .font(.system(size: 11))
+                    }
+                }
+                .help("Copy this request as Markdown, with credential headers hidden".localized)
+
                 Button(action: {
                     let draft = ComposerController.shared.newDraft(from: packet)
                     SnagController.shared.selectCompose()
