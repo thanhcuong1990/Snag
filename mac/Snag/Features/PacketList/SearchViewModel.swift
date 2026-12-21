@@ -42,11 +42,10 @@ class SearchViewModel: ObservableObject {
     
     func performDebouncedSearch(_ text: String) {
         // Filter traffic domains for suggestions
-        if text.isEmpty {
-            suggestions = []
+        if let term = RequestSearchTerm.parse(text) {
+            suggestions = getActiveDomains().filter { $0.localizedCaseInsensitiveContains(term.text) }
         } else {
-            let activeDomains = getActiveDomains()
-            suggestions = activeDomains.filter { $0.localizedCaseInsensitiveContains(text) }
+            suggestions = []
         }
         
         // Apply to main app

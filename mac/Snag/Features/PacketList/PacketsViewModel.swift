@@ -165,21 +165,15 @@ class PacketsViewModel: BaseListViewModel<SnagPacket>  {
     }
     
     func filter(items: [SnagPacket]) -> [SnagPacket] {
-        let term = addressFilterTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lowerTerm = term.isEmpty ? nil : term.lowercased()
+        let term = RequestSearchTerm.parse(addressFilterTerm)
         let category = categoryFilter
 
-        if lowerTerm == nil && category == .all {
+        if term == nil && category == .all {
             return items
         }
 
-        // Single-pass filter combining address and category criteria.
         return items.filter { packet in
-            if let lowerTerm,
-               let url = packet.requestInfo?.url,
-               !url.lowercased().contains(lowerTerm) {
-                return false
-            }
+            if let term, !packet.matches(term) { return false }
             return matchesCategory(packet, category: category)
         }
     }

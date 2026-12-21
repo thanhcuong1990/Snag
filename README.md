@@ -82,7 +82,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 ### Features
 
 - **Live capture** — packets stream into the viewer in real time as your device makes requests; sidebar groups by device and project.
-- **Search & filter** — full-text search across URL/method/headers/body with recent-search history.
+- **Search & filter** — search matches the URL, method, status, header names and values, and text bodies up to 1 MB, ignoring case. `url:` limits a search to the URL; the domain chips use it. Recent searches are kept.
 - **Packet detail** — request/response headers, body preview (JSON / text / image / hex), timing, and copy-as-cURL.
 - **Composer (Snag's request runner)** — multi-tab editor for crafting and re-running HTTP requests, with key/value editors for params, headers, body (text / JSON / multipart), and an inline response pane.
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
@@ -134,7 +134,7 @@ scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 ```
 
 - Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
-- `--status` takes codes (`404`), classes (`4xx`), `pending` and `timeout` (no response 60 seconds after the request started), comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks in headers and text bodies.
+- `--status` takes codes (`404`), classes (`4xx`), `pending` and `timeout` (no response 60 seconds after the request started), comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks at the method, status, headers and text bodies up to 1 MB.
 - `--device` matches a device id, or a device name exactly. `--bundle` matches the app that sent each request, which stays correct when two apps share a simulator.
 - `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB), and a `snag://request/<id>` link that opens the request in Snag.
 - Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}` or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable.

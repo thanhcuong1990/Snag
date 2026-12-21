@@ -110,7 +110,10 @@ struct QueryEngine: Sendable {
            !request.status.contains(where: { Self.status(of: packet, at: snapshot.takenAt, matches: $0) }) {
             return false
         }
-        if let search = request.search, !Self.contains(search, in: info) { return false }
+        if let search = request.search, !RequestSearch.matches(
+            info, RequestSearchTerm(text: search, scope: .everywhere), bodies: { RequestSearch.bodyTexts(of: info) }) {
+            return false
+        }
         return true
     }
 
@@ -130,22 +133,6 @@ struct QueryEngine: Sendable {
         case .exact(let wanted): return code == wanted
         case .classOf(let digit): return code?.count == 3 && code?.first == digit
         }
-    }
-
-    private static func contains(_ text: String, in info: SnagRequestInfo) -> Bool {
-        if (info.url ?? "").localizedCaseInsensitiveContains(text) { return true }
-        for headers in [info.requestHeaders, info.responseHeaders] {
-            for (name, value) in headers ?? [:]
-            where name.localizedCaseInsensitiveContains(text) || value.localizedCaseInsensitiveContains(text) {
-                return true
-            }
-        }
-        for encoded in [info.requestBody, info.responseData] {
-            guard let encoded, let data = Data(base64Encoded: encoded),
-                  let body = String(data: data, encoding: .utf8) else { continue }
-            if body.localizedCaseInsensitiveContains(text) { return true }
-        }
-        return false
     }
 
     // MARK: - One request

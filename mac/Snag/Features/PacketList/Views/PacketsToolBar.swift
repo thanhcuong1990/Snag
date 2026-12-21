@@ -60,7 +60,8 @@ struct PacketsToolBar: View {
     }
     
     private func domainChip(_ domain: String) -> some View {
-        let isSelected = viewModelWrapper.addressFilter.lowercased() == domain.lowercased()
+        let isSelected = RequestSearchTerm.parse(viewModelWrapper.addressFilter)
+            == RequestSearchTerm(text: domain.lowercased(), scope: .url)
         return ZStack {
             // Reserve space
             Text(domain)
@@ -77,7 +78,7 @@ struct PacketsToolBar: View {
         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
         .contentShape(Rectangle())
         .onTapGesture {
-            let text = domain.lowercased()
+            let text = RequestSearchTerm.urlPrefix + domain.lowercased()
             // Update SearchViewModel (which updates wrapper via binding/callback)
             searchViewModel.searchText = text
             // Force immediate update
@@ -119,7 +120,7 @@ struct PacketsToolBar: View {
                 .font(.system(size: 11))
             
             ZStack(alignment: .trailing) {
-                TextField("Filter URL...".localized, text: $searchViewModel.searchText)
+                TextField("Search URL, headers, body… (url: for URL only)".localized, text: $searchViewModel.searchText)
                     .textFieldStyle(PlainTextFieldStyle())
                     .font(.system(size: 11))
                     .focused($isAddressFilterFocused)
