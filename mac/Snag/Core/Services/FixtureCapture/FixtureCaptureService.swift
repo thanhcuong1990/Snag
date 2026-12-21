@@ -139,9 +139,8 @@ final class FixtureCaptureService: ObservableObject {
     private func matchesSelectedDevice(_ packet: SnagPacket) -> Bool {
         if let session { return matches(packet, scope: session.scope) }
         guard selectedDeviceOnly else { return true }
-        guard let target = targetDevice?.deviceId?.lowercased() else { return false }
-        let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased()
-        return deviceId == target
+        guard let target = targetDevice?.clientKey else { return false }
+        return packet.clientKey == target
     }
 
     private func matches(_ packet: SnagPacket, scope: CaptureScope) -> Bool {
@@ -149,8 +148,8 @@ final class FixtureCaptureService: ObservableObject {
         let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased()
         var deviceName = packet.device?.deviceName
         var bundleId = packet.project?.bundleId
-        if let deviceId, deviceName == nil || bundleId == nil,
-           let known = SnagController.shared.knownDevice(id: deviceId) {
+        if deviceName == nil || bundleId == nil, let clientKey = packet.clientKey,
+           let known = SnagController.shared.knownDevice(clientKey: clientKey) {
             deviceName = deviceName ?? known.device.deviceName
             bundleId = bundleId ?? known.project.bundleId
         }

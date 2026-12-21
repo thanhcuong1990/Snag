@@ -34,9 +34,10 @@ class SnagProjectController: NSObject, ObservableObject {
         }
         
         let id = (newPacket.device?.deviceId ?? newPacket.control?.deviceId)?.lowercased()
-        
+        let clientKey = newPacket.clientKey
+
         for deviceController in self.deviceControllers {
-            if deviceController.deviceId == id {
+            if deviceController.clientKey == clientKey {
                 let result = deviceController.addPacket(newPacket: newPacket)
                 
                 // Propagate bundleId from device appInfo if available
@@ -51,6 +52,7 @@ class SnagProjectController: NSObject, ObservableObject {
         }
         let deviceController = SnagDeviceController()
         deviceController.deviceId = id
+        deviceController.clientKey = clientKey
         
         deviceController.addPacket(newPacket: newPacket)
         

@@ -4,6 +4,7 @@ import Cocoa
 class SnagDeviceController: NSObject, ObservableObject {
 
     var deviceId: String?
+    var clientKey: String?
     var deviceName: String?
     var deviceDescription: String?
     
@@ -207,10 +208,9 @@ class SnagDeviceController: NSObject, ObservableObject {
     }
     
     private func sendControl(_ control: SnagControl) {
-        guard let deviceId = self.deviceId else { return }
+        guard let clientKey = self.clientKey else { return }
         let packet = SnagPacket()
         packet.control = control
-        // Optionally provide device/project info if needed by client
-        SnagController.shared.publisher.send(packet: packet, toDeviceId: deviceId)
+        SnagController.shared.publisher.send(packet: packet, toClientKey: clientKey)
     }
 }

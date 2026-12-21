@@ -195,14 +195,17 @@ enum QuerySnapshotBuilder {
 
     static func capture(for request: QueryRequest) -> QuerySnapshot {
         let curlId = request.command == .request ? request.id : nil
-        let devices = SnagController.shared.projectControllers.flatMap { project in
-            project.deviceControllers.map { device -> QuerySnapshot.Device in
-                QuerySnapshot.Device(
-                    id: device.deviceId ?? "",
-                    name: device.deviceName ?? "",
-                    packets: packets(of: device, curlFor: curlId),
-                    logs: request.command == .logs ? device.logs : [])
-            }
+        let controllers = SnagController.shared.projectControllers.flatMap(\.deviceControllers)
+        let byId = Dictionary(grouping: controllers) { $0.deviceId ?? "" }
+        var seen = Set<String>()
+        let devices = controllers.compactMap { device -> QuerySnapshot.Device? in
+            let id = device.deviceId ?? ""
+            guard seen.insert(id).inserted, let group = byId[id] else { return nil }
+            return QuerySnapshot.Device(
+                id: id,
+                name: group.lazy.compactMap(\.deviceName).first ?? "",
+                packets: group.flatMap { packets(of: $0, curlFor: curlId) },
+                logs: request.command == .logs ? group.flatMap(\.logs) : [])
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         return QuerySnapshot(appVersion: version, devices: devices)

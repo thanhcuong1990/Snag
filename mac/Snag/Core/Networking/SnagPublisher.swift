@@ -47,6 +47,8 @@ actor SnagPublisher {
         let json: Data
         /// Filled into a packet that arrived without a device id.
         let deviceId: String?
+        /// Filled into a packet that arrived without a bundle id.
+        let bundleId: String?
     }
 
     private var primaryListener: NWListener?
@@ -54,6 +56,7 @@ actor SnagPublisher {
     private var connections: [NWConnection] = []
     private var authenticatedConnections: Set<ObjectIdentifier> = []
     private var deviceConnections: [String: NWConnection] = [:]
+    private var connectionBundleIds: [ObjectIdentifier: String] = [:]
 
     // Connections that never produce a decodable frame must be reaped or fds
     // accumulate until EMFILE aborts the app.
@@ -123,7 +126,7 @@ actor SnagPublisher {
     }
 
     /// Encodes on the caller's thread; only the bytes cross onto `queue`.
-    nonisolated func send(packet: SnagPacket, toDeviceId deviceId: String) {
+    nonisolated func send(packet: SnagPacket, toClientKey clientKey: String) {
         let frame: Data
         do {
             frame = try SnagFrame.make(for: packet)
@@ -132,7 +135,7 @@ actor SnagPublisher {
             return
         }
         enqueue { publisher in
-            guard let connection = publisher.deviceConnections[deviceId.lowercased()] else { return }
+            guard let connection = publisher.deviceConnections[clientKey] else { return }
             publisher.send(frame: frame, toConnection: connection)
         }
     }
@@ -329,6 +332,7 @@ actor SnagPublisher {
         deviceConnections = deviceConnections.filter { $0.value !== connection }
         authenticatedConnections.remove(ObjectIdentifier(connection))
         validatedConnections.remove(ObjectIdentifier(connection))
+        connectionBundleIds.removeValue(forKey: ObjectIdentifier(connection))
     }
 
     // stateUpdateHandler must be nilled: it strongly captures the connection, and
@@ -395,6 +399,7 @@ actor SnagPublisher {
         validatedConnections.insert(ObjectIdentifier(connection))
         let type = packet.control?.type
         let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased()
+        let bundleId = packet.project?.bundleId ?? connectionBundleIds[ObjectIdentifier(connection)]
 
         if type == "hello" {
             handleHello(packet: packet, json: data, connection: connection)
@@ -402,7 +407,7 @@ actor SnagPublisher {
         }
 
         if isTrusted(connection: connection, packetType: type ?? "data") {
-            forwardToMain(json: data, from: connection, deviceId: deviceId)
+            forwardToMain(json: data, from: connection, deviceId: deviceId, bundleId: bundleId)
         }
     }
 
@@ -416,20 +421,24 @@ actor SnagPublisher {
     }
 
     private func handleHello(packet: SnagPacket, json: Data, connection: NWConnection) {
-        guard let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased() else { return }
+        guard let deviceId = (packet.device?.deviceId ?? packet.control?.deviceId)?.lowercased(),
+              let clientKey = packet.clientKey else { return }
 
-        if let existing = deviceConnections[deviceId], existing !== connection {
-            Log.publisher.notice("Closing stale connection for \(deviceId)")
+        if let existing = deviceConnections[clientKey], existing !== connection {
+            Log.publisher.notice("Closing stale connection for \(clientKey)")
             removeConnection(existing)
             existing.cancel()
         }
 
-        deviceConnections[deviceId] = connection
+        deviceConnections[clientKey] = connection
         authenticatedConnections.insert(ObjectIdentifier(connection))
+        if let bundleId = packet.project?.bundleId {
+            connectionBundleIds[ObjectIdentifier(connection)] = bundleId
+        }
 
         guard let successFrame = sendAuthSuccess(echoing: packet, deviceId: deviceId, to: connection) else { return }
-        enqueueForMain(PendingFrame(json: json, deviceId: nil))
-        enqueueForMain(PendingFrame(json: Data(successFrame.dropFirst(SnagFrame.headerSize)), deviceId: nil))
+        enqueueForMain(PendingFrame(json: json, deviceId: nil, bundleId: nil))
+        enqueueForMain(PendingFrame(json: Data(successFrame.dropFirst(SnagFrame.headerSize)), deviceId: nil, bundleId: nil))
     }
 
     /// Sends `auth_success` and returns the frame sent.
@@ -450,11 +459,11 @@ actor SnagPublisher {
 
     // MARK: - Delivery to the main actor
 
-    private func forwardToMain(json: Data, from connection: NWConnection, deviceId: String?) {
-        if let deviceId {
-            deviceConnections[deviceId] = connection
+    private func forwardToMain(json: Data, from connection: NWConnection, deviceId: String?, bundleId: String?) {
+        if let clientKey = SnagClientKey.make(deviceId: deviceId, bundleId: bundleId) {
+            deviceConnections[clientKey] = connection
         }
-        enqueueForMain(PendingFrame(json: json, deviceId: deviceId))
+        enqueueForMain(PendingFrame(json: json, deviceId: deviceId, bundleId: bundleId))
     }
 
     // Coalesce per-packet main-thread hops into batches to reduce dispatch overhead under bursts.
@@ -502,6 +511,12 @@ actor SnagPublisher {
                 }
                 packet.device?.deviceId = deviceId
             }
+            if packet.project?.bundleId == nil, let bundleId = pending.bundleId {
+                if packet.project == nil {
+                    packet.project = SnagProjectModel()
+                }
+                packet.project?.bundleId = bundleId
+            }
             packets.append(packet)
         }
         return packets
@@ -542,10 +557,17 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
         authenticatedConnections.insert(ObjectIdentifier(connection))
         validatedConnections.insert(ObjectIdentifier(connection))
 
+        var bundleId: String?
         if let deviceId {
-            deviceConnections[deviceId] = connection
             do {
                 let packet = try jsonDecoder.decode(SnagPacket.self, from: json)
+                bundleId = packet.project?.bundleId
+                if let bundleId {
+                    connectionBundleIds[ObjectIdentifier(connection)] = bundleId
+                }
+                if let clientKey = SnagClientKey.make(deviceId: deviceId, bundleId: bundleId) {
+                    deviceConnections[clientKey] = connection
+                }
                 _ = sendAuthSuccess(echoing: packet, deviceId: deviceId, to: connection)
             } catch {
                 Log.publisher.error("parse error: \(String(describing: error), privacy: .public)")
@@ -570,6 +592,6 @@ extension SnagPublisher: SnagLegacyPublisherDelegate {
         }
 
         receiveData(on: connection)
-        forwardToMain(json: json, from: connection, deviceId: deviceId)
+        forwardToMain(json: json, from: connection, deviceId: deviceId, bundleId: bundleId)
     }
 }

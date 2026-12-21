@@ -87,15 +87,15 @@ class SearchViewModel: ObservableObject {
     // Cache: rebuilding the domain map per keystroke is wasteful — packets change
     // far less often than the search text. Key on (device, packet count) so the cache
     // invalidates automatically when packets are added/removed or the device switches.
-    private var domainCache: (deviceId: String?, packetCount: Int, domains: [String])?
+    private var domainCache: (clientKey: String?, packetCount: Int, domains: [String])?
 
     private func getActiveDomains() -> [String] {
         let device = SnagController.shared.selectedProjectController?.selectedDeviceController
         let packets = device?.packets ?? []
-        let deviceId = device?.deviceId
+        let clientKey = device?.clientKey
 
         if let cache = domainCache,
-           cache.deviceId == deviceId,
+           cache.clientKey == clientKey,
            cache.packetCount == packets.count {
             return cache.domains
         }
@@ -109,7 +109,7 @@ class SearchViewModel: ObservableObject {
         }
 
         let domains = counts.keys.sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }
-        domainCache = (deviceId, packets.count, domains)
+        domainCache = (clientKey, packets.count, domains)
         return domains
     }
 }

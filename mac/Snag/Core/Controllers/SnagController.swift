@@ -107,10 +107,10 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     func addPacket(newPacket: SnagPacket) -> Bool {
 
         // 1. Prioritize finding an existing device controller across all projects.
-        let deviceId = (newPacket.device?.deviceId ?? newPacket.control?.deviceId)?.lowercased()
+        let clientKey = newPacket.clientKey
 
-        // 1a. Direct Device ID Match via O(1) dictionary lookup.
-        if let id = deviceId, let entry = deviceIndex[id] {
+        // 1a. Direct match on the app and device via O(1) dictionary lookup.
+        if let key = clientKey, let entry = deviceIndex[key] {
             let projectController = entry.project
             let existingDeviceController = entry.device
 
@@ -188,9 +188,9 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
 
         // Register the (possibly new) device in the index for future O(1) lookups.
-        if let id = deviceId, deviceIndex[id] == nil,
-           let device = projectController.deviceControllers.first(where: { $0.deviceId == id }) {
-            deviceIndex[id] = (projectController, device)
+        if let key = clientKey, deviceIndex[key] == nil,
+           let device = projectController.deviceControllers.first(where: { $0.clientKey == key }) {
+            deviceIndex[key] = (projectController, device)
         }
 
         return result
@@ -203,9 +203,9 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
     }
     
-    /// The project and device a lowercased device id has been seen with.
-    func knownDevice(id: String) -> (project: SnagProjectController, device: SnagDeviceController)? {
-        deviceIndex[id.lowercased()]
+    /// The project and device a client key has been seen with.
+    func knownDevice(clientKey: String) -> (project: SnagProjectController, device: SnagDeviceController)? {
+        deviceIndex[clientKey]
     }
 
     // MARK: - Route helpers
