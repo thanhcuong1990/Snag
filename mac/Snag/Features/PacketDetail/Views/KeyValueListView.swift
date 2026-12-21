@@ -19,21 +19,47 @@ struct KeyValueListView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(viewModel.items, id: \.key) { item in
+                            let key = item.key ?? ""
+                            let hidden = viewModel.hiddenValues[key]
+                            let isRevealed = viewModel.revealedKeys.contains(key)
                             HStack(alignment: .top, spacing: 0) {
-                                Text(item.key ?? "")
+                                Text(key)
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(Color.secondary)
                                     .frame(width: 150, alignment: .leading)
                                     .padding(.vertical, 5)
                                     .padding(.horizontal, 8)
                                 
-                                Text(item.value ?? "")
+                                Text((isRevealed ? hidden : nil) ?? item.value ?? "")
                                     .font(.system(size: 11, weight: .regular))
                                     .foregroundStyle(Color.primary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, 5)
                                     .padding(.horizontal, 8)
                                     .fixedSize(horizontal: false, vertical: true)
+
+                                if hidden != nil {
+                                    Button {
+                                        if isRevealed {
+                                            viewModel.revealedKeys.remove(key)
+                                        } else {
+                                            viewModel.revealedKeys.insert(key)
+                                        }
+                                    } label: {
+                                        Image(systemName: isRevealed ? "eye.slash" : "eye")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Color.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.vertical, 5)
+                                    .padding(.horizontal, 8)
+                                    .help(isRevealed ? "Hide this value".localized : "Show this value".localized)
+                                }
+                            }
+                            .contextMenu {
+                                Button("Copy Value".localized) {
+                                    Pasteboard.copy(hidden ?? item.value ?? "")
+                                }
                             }
                             Divider()
                         }

@@ -6,8 +6,8 @@ Usage:
   snag-query devices  [--device NAME|ID] [--bundle ID] [--json]
   snag-query requests [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
                       [--status 4xx,503,pending,timeout] [--since 5m|ISO] [--search TEXT]
-                      [--limit N] [--json]
-  snag-query request  ID [--max-body BYTES] [--json]
+                      [--limit N] [--reveal] [--json]
+  snag-query request  ID [--max-body BYTES] [--reveal] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--json]
   snag-query mcp      serve the same queries as MCP tools over stdio
@@ -16,7 +16,8 @@ Lists are the last N matches, oldest first, by the time the device started each
 request. --bundle matches the app that sent each request. --json prints the
 app's reply as is. A request with no response 60 seconds after it started
 has status timeout. Every request carries a snag://request/<id> link that
-opens it in Snag.
+opens it in Snag. Tokens, passwords and cookies are masked in URLs, headers,
+bodies and cURL commands; --reveal returns them as captured.
 
 Environment:
   SNAG_QUERY_SOCKET  socket to query
@@ -156,9 +157,11 @@ def parser():
     for flag in ("--url", "--method", "--status", "--since", "--search"):
         requests.add_argument(flag)
     requests.add_argument("--limit", type=int)
+    requests.add_argument("--reveal", action="store_true")
     request = command("request")
     request.add_argument("id")
     request.add_argument("--max-body", type=int, dest="maxBodyBytes")
+    request.add_argument("--reveal", action="store_true")
     logs = command("logs")
     logs.add_argument("--device")
     for flag in ("--level", "--search", "--since"):
@@ -188,6 +191,11 @@ WINDOW = {
     "search": {"type": "string", "description": "Text to find, case-insensitive."},
     "limit": {"type": "integer", "description": "How many of the newest matches to return."},
 }
+REVEAL = {
+    "reveal": {"type": "boolean",
+               "description": "Return tokens, passwords and cookies as captured instead of masked. "
+                              "Set it only when the user asks to see a secret value."},
+}
 
 MCP_TOOLS = [
     {"name": "snag_status", "command": "status",
@@ -200,14 +208,16 @@ MCP_TOOLS = [
      "description": "Captured HTTP requests, newest last, without headers or bodies. "
                     "Search covers URLs, header names and values, and text bodies. "
                     "Each row has an id for snag_request and a snag:// link that opens it in Snag.",
-     "properties": {**SCOPE, **WINDOW,
+     "properties": {**SCOPE, **WINDOW, **REVEAL,
                     "url": {"type": "string", "description": "Text the URL contains."},
                     "method": {"type": "string", "description": "HTTP method, e.g. POST."},
                     "status": {"type": "string",
                                "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
     {"name": "snag_request", "command": "request",
-     "description": "One request in full: headers, bodies (text, or base64 for binary) and a cURL command.",
-     "properties": {"id": {"type": "string", "description": "The request id from snag_requests."},
+     "description": "One request in full: headers, bodies (text, or base64 for binary) and a cURL command. "
+                    "Tokens, passwords and cookies are masked unless reveal is true.",
+     "properties": {**REVEAL,
+                    "id": {"type": "string", "description": "The request id from snag_requests."},
                     "maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}},
      "required": ["id"]},
     {"name": "snag_logs", "command": "logs",

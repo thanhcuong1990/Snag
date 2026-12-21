@@ -195,6 +195,8 @@ enum QuerySnapshotBuilder {
 
     static func capture(for request: QueryRequest) -> QuerySnapshot {
         let curlId = request.command == .request ? request.id : nil
+        let rules = SecretVisibility.shared.rules
+        let curlRules = request.reveal ? nil : rules
         let controllers = SnagController.shared.projectControllers.flatMap(\.deviceControllers)
         let byId = Dictionary(grouping: controllers) { $0.deviceId ?? "" }
         var seen = Set<String>()
@@ -204,14 +206,16 @@ enum QuerySnapshotBuilder {
             return QuerySnapshot.Device(
                 id: id,
                 name: group.lazy.compactMap(\.deviceName).first ?? "",
-                packets: group.flatMap { packets(of: $0, curlFor: curlId) },
+                packets: group.flatMap { packets(of: $0, curlFor: curlId, secrets: curlRules) },
                 logs: request.command == .logs ? group.flatMap(\.logs) : [])
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return QuerySnapshot(takenAt: Date(), appVersion: version, devices: devices)
+        return QuerySnapshot(takenAt: Date(), appVersion: version, devices: devices, secrets: rules)
     }
 
-    private static func packets(of device: SnagDeviceController, curlFor id: String?) -> [QuerySnapshot.Packet] {
+    private static func packets(
+        of device: SnagDeviceController, curlFor id: String?, secrets: SecretRules?
+    ) -> [QuerySnapshot.Packet] {
         device.packets.compactMap { packet in
             guard let info = packet.requestInfo else { return nil }
             return QuerySnapshot.Packet(
@@ -220,7 +224,7 @@ enum QuerySnapshotBuilder {
                 app: packet.project?.projectName,
                 bundleId: packet.project?.bundleId,
                 info: info,
-                curl: packet.id == id ? packet.toCurlCommand() : nil)
+                curl: packet.id == id ? (secrets.map(info.masked) ?? info).toCurlCommand() : nil)
         }
     }
 }

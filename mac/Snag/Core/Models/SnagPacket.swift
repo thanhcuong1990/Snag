@@ -20,6 +20,7 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
     var isUnauthenticated: Bool = false
 
     var bodyTextCache: (source: SnagRequestInfo, texts: [String])?
+    var maskedInfoCache: (source: SnagRequestInfo, rules: SecretRules, masked: SnagRequestInfo)?
 
     enum CodingKeys: String, CodingKey {
         case packetId

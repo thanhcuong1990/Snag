@@ -50,7 +50,7 @@ final class RequestSharingTests: XCTestCase {
     private func brief(_ info: SnagRequestInfo, startedSecondsAgo: Double = 1) -> String {
         RequestBrief.markdown(
             info: info, id: "abc", startedAt: now.addingTimeInterval(-startedSecondsAgo), now: now,
-            app: "Shop", bundleId: "com.example.shop", device: "iPhone 18 Pro")
+            app: "Shop", bundleId: "com.example.shop", device: "iPhone 18 Pro", rules: SecretRules())
     }
 
     func testBriefHidesCredentialHeaderValues() {
@@ -65,7 +65,8 @@ final class RequestSharingTests: XCTestCase {
         XCTAssertFalse(text.contains("s3cret"))
         XCTAssertFalse(text.contains("t0ken"))
         XCTAssertFalse(text.contains("abc123"))
-        XCTAssertTrue(text.contains("Authorization: <redacted, 13 characters>"))
+        XCTAssertTrue(text.contains("Authorization: Bearer ••••••••"))
+        XCTAssertTrue(text.contains("Set-Cookie: sid=••••••••"))
         XCTAssertTrue(text.contains("Accept: application/json"))
         XCTAssertTrue(text.contains("- Status: 200\n"))
         XCTAssertTrue(text.contains("- Duration: 250 ms"))

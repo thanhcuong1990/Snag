@@ -1,0 +1,196 @@
+import Foundation
+
+/// Which header, query, form and JSON names hold secrets. Names compare lowercased with
+/// punctuation removed, so `X-Api-Key`, `api_key` and `apiKey` are the same name.
+struct SecretRules: Equatable, Sendable {
+
+    nonisolated static let exactNames: Set<String> = [
+        "authorization", "proxyauthorization", "cookie", "setcookie", "auth",
+        "session", "sessionid", "sid", "sig", "pwd", "pin", "otp",
+    ]
+    nonisolated static let nameFragments = [
+        "token", "secret", "password", "passwd", "passcode", "apikey", "signature", "privatekey",
+    ]
+
+    /// Names the user added, normalized.
+    let extraNames: Set<String>
+
+    nonisolated init(extraNames: [String] = []) {
+        self.extraNames = Set(extraNames.map(Self.normalize).filter { !$0.isEmpty })
+    }
+
+    nonisolated static func normalize(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+    }
+
+    nonisolated func isSecret(_ name: String) -> Bool {
+        let normalized = Self.normalize(name)
+        guard !normalized.isEmpty else { return false }
+        return Self.exactNames.contains(normalized) || extraNames.contains(normalized)
+            || Self.nameFragments.contains { normalized.contains($0) }
+    }
+}
+
+/// Replaces secret values in what Snag shows or hands out, keeping enough to tell values apart.
+enum SecretMasking {
+
+    nonisolated static let dots = "••••••••"
+    /// Bodies larger than this are shown as captured.
+    nonisolated static let maxBodyBytes = 2 * 1_048_576
+
+    /// `Bearer eyJhbGciOi…a1b2` becomes `Bearer ••••••••a1b2`. Short values keep no characters.
+    nonisolated static func maskValue(_ value: String) -> String {
+        guard !value.isEmpty else { return value }
+        var scheme = ""
+        var secret = Substring(value)
+        if let space = value.firstIndex(of: " ") {
+            let first = value[..<space]
+            if (1...20).contains(first.count), first.allSatisfy({ $0.isLetter || $0 == "-" }) {
+                scheme = first + " "
+                secret = value[value.index(after: space)...]
+            }
+        }
+        let tail = secret.count >= 16 ? String(secret.suffix(4)) : ""
+        return scheme + dots + tail
+    }
+
+    nonisolated static func maskHeaders(_ headers: [String: String]?, rules: SecretRules) -> [String: String]? {
+        headers?.reduce(into: [:]) { result, header in
+            result[header.key] = maskHeader(name: header.key, value: header.value, rules: rules)
+        }
+    }
+
+    nonisolated static func maskHeader(name: String, value: String, rules: SecretRules) -> String {
+        switch SecretRules.normalize(name) {
+        case "cookie", "setcookie": return maskCookies(value)
+        case "location", "referer", "contentlocation": return maskURL(value, rules: rules)
+        default: return rules.isSecret(name) ? maskValue(value) : value
+        }
+    }
+
+    private nonisolated static let cookieAttributes: Set<String> = [
+        "path", "domain", "expires", "maxage", "samesite", "priority",
+    ]
+    private nonisolated static let cookiePair = try! NSRegularExpression(
+        pattern: #"(^|[;,])(\s*)([^;,=\s]+)=([^;]*?)(?=;|$|,\s*[^;,=\s]+=)"#)
+
+    /// Masks every cookie value and keeps cookie names and attributes such as `Path` and `Expires`.
+    /// Handles several `Set-Cookie` values joined with commas.
+    nonisolated static func maskCookies(_ value: String) -> String {
+        replacing(cookiePair, in: value) { match, text in
+            let name = text.substring(with: match.range(at: 3))
+            guard !cookieAttributes.contains(SecretRules.normalize(name)) else { return nil }
+            let value = text.substring(with: match.range(at: 4))
+            return text.substring(with: match.range(at: 1)) + text.substring(with: match.range(at: 2))
+                + name + "=" + maskValue(value)
+        }
+    }
+
+    private nonisolated static let userInfoPassword = try! NSRegularExpression(
+        pattern: #"^([A-Za-z][A-Za-z0-9+.\-]*://[^/?#@:]*:)([^/?#@]+)@"#)
+
+    /// Masks a password in the user info and secret query or fragment parameters.
+    nonisolated static func maskURL(_ url: String, rules: SecretRules) -> String {
+        let withoutPassword = replacing(userInfoPassword, in: url) { match, text in
+            text.substring(with: match.range(at: 1)) + dots + "@"
+        }
+        guard let queryStart = withoutPassword.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
+            return withoutPassword
+        }
+        var result = String(withoutPassword[..<queryStart])
+        var rest = withoutPassword[queryStart...]
+        if rest.first == "?" {
+            let fragmentStart = rest.firstIndex(of: "#") ?? rest.endIndex
+            result += "?" + maskPairs(String(rest[rest.index(after: rest.startIndex)..<fragmentStart]), rules: rules)
+            rest = rest[fragmentStart...]
+        }
+        if rest.first == "#" {
+            result += "#" + maskPairs(String(rest.dropFirst()), rules: rules)
+        }
+        return result
+    }
+
+    /// Masks secret values in `a=1&token=x`, as in a query string or a form body.
+    nonisolated static func maskPairs(_ text: String, rules: SecretRules) -> String {
+        text.split(separator: "&", omittingEmptySubsequences: false).map { pair in
+            guard let equals = pair.firstIndex(of: "=") else { return String(pair) }
+            let name = String(pair[..<equals])
+            let decoded = name.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? name
+            guard rules.isSecret(decoded) else { return String(pair) }
+            return name + "=" + maskValue(String(pair[pair.index(after: equals)...]))
+        }.joined(separator: "&")
+    }
+
+    private nonisolated static let jsonMember = try! NSRegularExpression(
+        pattern: #""((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"#)
+
+    /// Masks string and number values of secret keys, keeping the text's layout.
+    nonisolated static func maskJSON(_ text: String, rules: SecretRules) -> String {
+        replacing(jsonMember, in: text) { match, source in
+            let key = source.substring(with: match.range(at: 1))
+            guard rules.isSecret(key) else { return nil }
+            let value = source.substring(with: match.range(at: 3))
+            let masked: String
+            if value.hasPrefix("\"") {
+                let inner = String(value.dropFirst().dropLast())
+                masked = inner.contains("\\") ? dots : maskValue(inner)
+            } else {
+                masked = dots
+            }
+            return "\"" + key + "\"" + source.substring(with: match.range(at: 2)) + "\"" + masked + "\""
+        }
+    }
+
+    /// The body with secrets masked when it is JSON or a URL-encoded form, else unchanged.
+    nonisolated static func maskBody(_ base64: String?, contentType: String?, rules: SecretRules) -> String? {
+        guard let base64, let data = Data(base64Encoded: base64), data.count <= maxBodyBytes,
+              let text = String(data: data, encoding: .utf8) else { return base64 }
+        let type = contentType?.lowercased() ?? ""
+        let masked: String
+        if type.contains("x-www-form-urlencoded") {
+            masked = maskPairs(text, rules: rules)
+        } else if type.contains("json") || text.first(where: { !$0.isWhitespace }).map({ $0 == "{" || $0 == "[" }) == true {
+            masked = maskJSON(text, rules: rules)
+        } else {
+            return base64
+        }
+        return masked == text ? base64 : Data(masked.utf8).base64EncodedString()
+    }
+
+    /// Rebuilds `text`, swapping each match for what `replacement` returns. Nil keeps the match.
+    private nonisolated static func replacing(
+        _ expression: NSRegularExpression, in text: String,
+        _ replacement: (NSTextCheckingResult, NSString) -> String?
+    ) -> String {
+        let source = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in expression.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            guard let swapped = replacement(match, source) else { continue }
+            result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            result += swapped
+            cursor = match.range.location + match.range.length
+        }
+        guard cursor > 0 else { return text }
+        return result + source.substring(from: cursor)
+    }
+}
+
+extension SnagRequestInfo {
+
+    /// A copy with secrets masked in the URL, headers and bodies. Byte counts stay those of the captured bodies.
+    nonisolated func masked(_ rules: SecretRules) -> SnagRequestInfo {
+        SnagRequestInfo(
+            url: url.map { SecretMasking.maskURL($0, rules: rules) },
+            requestHeaders: SecretMasking.maskHeaders(requestHeaders, rules: rules),
+            requestBody: SecretMasking.maskBody(requestBody, contentType: requestContentType, rules: rules),
+            requestMethod: requestMethod,
+            responseHeaders: SecretMasking.maskHeaders(responseHeaders, rules: rules),
+            responseData: SecretMasking.maskBody(responseData, contentType: responseContentType, rules: rules),
+            statusCode: statusCode,
+            startDate: startDate,
+            endDate: endDate,
+            requestBodyByteCount: requestBodyByteCount,
+            responseDataByteCount: responseDataByteCount)
+    }
+}

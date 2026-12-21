@@ -48,7 +48,7 @@ struct PacketsView: View {
                             }
                             .contextMenu {
                                 Button(NSLocalizedString("Copy cURL", comment: "Copy cURL context menu item")) {
-                                    if let curl = item.toCurlCommand() {
+                                    if let curl = item.displayInfo?.toCurlCommand() {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(curl, forType: .string)
                                     }

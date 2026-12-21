@@ -83,7 +83,9 @@ final class SnagRequestInfo: Codable, Sendable {
          responseData: String? = nil,
          statusCode: String? = nil,
          startDate: Date? = nil,
-         endDate: Date? = nil) {
+         endDate: Date? = nil,
+         requestBodyByteCount: Int? = nil,
+         responseDataByteCount: Int? = nil) {
         self.url = url
         self.requestHeaders = requestHeaders
         self.requestBody = requestBody
@@ -93,8 +95,8 @@ final class SnagRequestInfo: Codable, Sendable {
         self.statusCode = statusCode
         self.startDate = startDate
         self.endDate = endDate
-        self.requestBodyByteCount = Self.decodedByteCount(requestBody)
-        self.responseDataByteCount = Self.decodedByteCount(responseData)
+        self.requestBodyByteCount = requestBodyByteCount ?? Self.decodedByteCount(requestBody)
+        self.responseDataByteCount = responseDataByteCount ?? Self.decodedByteCount(responseData)
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
         self.lowercasedResponseHeaders = Self.lowercasedHeaders(responseHeaders)
     }

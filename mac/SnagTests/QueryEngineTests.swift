@@ -186,6 +186,24 @@ final class QueryEngineTests: XCTestCase {
         }
     }
 
+    func testRepliesMaskSecretsUnlessTheQueryAsksToReveal() throws {
+        let url = "https://x/1?access_token=abcdefghijklmnopqrstuvwxyz&page=2"
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
+            device("udid-1", name: "A", packets: [packet("a", url: url, status: "200")]),
+        ])
+        let rows = try XCTUnwrap(result(parse(#"{"command":"requests"}"#), snapshot) as? [[String: Any]])
+        XCTAssertEqual(rows.first?["url"] as? String, "https://x/1?access_token=••••••••wxyz&page=2")
+
+        let masked = try XCTUnwrap(result(parse(#"{"command":"request","id":"a"}"#), snapshot) as? [String: Any])
+        XCTAssertEqual((masked["requestHeaders"] as? [String: String])?["Authorization"], "Bearer ••••••••")
+
+        let revealed = try XCTUnwrap(
+            result(parse(#"{"command":"request","id":"a","reveal":true}"#), snapshot) as? [String: Any])
+        XCTAssertEqual((revealed["requestHeaders"] as? [String: String])?["Authorization"], "Bearer abc")
+        XCTAssertEqual((revealed["summary"] as? [String: Any])?["url"] as? String, url)
+        XCTAssertEqual(parseError(#"{"command":"request","id":"a","reveal":"yes"}"#)?.code, "bad_request")
+    }
+
     func testBodyTruncatesWithoutSplittingACharacterAndFallsBackToBase64() {
         let text = QueryBody(base64: Data("héllo".utf8).base64EncodedString(), limit: 2)
         XCTAssertEqual(text.encoding, "utf8")
@@ -215,5 +233,11 @@ final class QueryEngineTests: XCTestCase {
         let rows = try XCTUnwrap(try result(parse(#"{"command":"logs","level":"ERROR","search":"cart"}"#), snapshot)
             as? [[String: Any]])
         XCTAssertEqual(rows.compactMap { $0["message"] as? String }, ["cart sync failed"])
+    }
+}
+
+private extension QuerySnapshot {
+    init(takenAt: Date, appVersion: String?, devices: [Device]) {
+        self.init(takenAt: takenAt, appVersion: appVersion, devices: devices, secrets: SecretRules())
     }
 }

@@ -28,6 +28,8 @@ struct QuerySnapshot: Sendable {
     let takenAt: Date
     let appVersion: String?
     let devices: [Device]
+    /// Masks secrets in replies to queries that do not ask to reveal them.
+    let secrets: SecretRules
 }
 
 /// Answers a validated query from a snapshot, with no access to app state.
@@ -88,7 +90,7 @@ struct QueryEngine: Sendable {
         }
         let limit = request.limit ?? QueryRequest.defaultRequestLimit
         return Self.newest(matches, limit: limit, time: \.packet.time)
-            .map { RequestRow(packet: $0.packet, device: $0.device, now: snapshot.takenAt) }
+            .map { RequestRow(packet: $0.packet, device: $0.device, now: snapshot.takenAt, secrets: secrets(for: request)) }
     }
 
     /// The last `limit` items by time, oldest first, keeping arrival order for equal times.
@@ -98,6 +100,10 @@ struct QueryEngine: Sendable {
             return left == right ? lhs.offset < rhs.offset : left < right
         }
         return ordered.suffix(limit).map(\.element)
+    }
+
+    private func secrets(for request: QueryRequest) -> SecretRules? {
+        request.reveal ? nil : snapshot.secrets
     }
 
     private func matches(_ packet: QuerySnapshot.Packet, _ request: QueryRequest) -> Bool {
@@ -142,7 +148,9 @@ struct QueryEngine: Sendable {
         for device in snapshot.devices {
             if let packet = device.packets.last(where: { $0.id == id }) {
                 let limit = request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes
-                return RequestDetail(packet: packet, device: device, maxBodyBytes: limit, now: snapshot.takenAt)
+                return RequestDetail(
+                    packet: packet, device: device, maxBodyBytes: limit, now: snapshot.takenAt,
+                    secrets: secrets(for: request))
             }
         }
         throw .notFound("No captured request has id “\(id)”. Snag keeps the last 2,000 requests per device.")
@@ -242,14 +250,15 @@ private struct RequestRow: Encodable {
     let deviceId: String
     let link: String
 
-    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, now: Date) {
+    /// `secrets` nil shows the URL as captured.
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, now: Date, secrets: SecretRules?) {
         let info = packet.info
         id = packet.id
         link = RequestLink.url(for: packet.id).absoluteString
         time = packet.time.formatted(timestampStyle)
         receivedAt = packet.receivedAt.formatted(timestampStyle)
         method = info.requestMethod?.rawValue
-        url = info.url
+        url = secrets.flatMap { rules in info.url.map { SecretMasking.maskURL($0, rules: rules) } } ?? info.url
         status = QueryEngine.state(of: packet, at: now) ?? (info.statusCode ?? "")
         if let start = info.startDate, let end = info.endDate {
             durationMs = Int((end.timeIntervalSince(start) * 1_000).rounded())
@@ -274,12 +283,14 @@ private struct RequestDetail: Encodable {
     let responseBody: QueryBody?
     let curl: String?
 
-    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date) {
-        summary = RequestRow(packet: packet, device: device, now: now)
-        requestHeaders = packet.info.requestHeaders ?? [:]
-        responseHeaders = packet.info.responseHeaders ?? [:]
-        requestBody = packet.info.requestBody.map { QueryBody(base64: $0, limit: maxBodyBytes) }
-        responseBody = packet.info.responseData.map { QueryBody(base64: $0, limit: maxBodyBytes) }
+    /// `secrets` nil shows the request as captured.
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date, secrets: SecretRules?) {
+        summary = RequestRow(packet: packet, device: device, now: now, secrets: secrets)
+        let info = secrets.map(packet.info.masked) ?? packet.info
+        requestHeaders = info.requestHeaders ?? [:]
+        responseHeaders = info.responseHeaders ?? [:]
+        requestBody = info.requestBody.map { QueryBody(base64: $0, limit: maxBodyBytes) }
+        responseBody = info.responseData.map { QueryBody(base64: $0, limit: maxBodyBytes) }
         curl = packet.curl
     }
 }

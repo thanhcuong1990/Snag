@@ -19,6 +19,8 @@ struct QueryRequest: Equatable, Sendable {
     var id: String?
     var limit: Int?
     var maxBodyBytes: Int?
+    /// Return secrets as captured instead of masked.
+    var reveal = false
 
     static let defaultRequestLimit = 50
     static let defaultLogLimit = 100
@@ -50,7 +52,7 @@ struct QueryRequest: Equatable, Sendable {
         }
         let known: Set<String> = [
             "command", "device", "bundle", "url", "method", "status", "since",
-            "search", "level", "id", "limit", "maxBodyBytes",
+            "search", "level", "id", "limit", "maxBodyBytes", "reveal",
         ]
         if let unknown = fields.keys.filter({ !known.contains($0) }).sorted().first {
             throw .badRequest("Unknown query field “\(unknown)”.")
@@ -92,6 +94,12 @@ struct QueryRequest: Equatable, Sendable {
         request.id = try string("id")
         request.limit = try integer("limit", in: 1...maxLimit)
         request.maxBodyBytes = try integer("maxBodyBytes", in: 0...maxBodyBytesCeiling)
+        if let reveal = fields["reveal"] {
+            guard let flag = reveal as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                throw .badRequest("“reveal” must be true or false.")
+            }
+            request.reveal = flag.boolValue
+        }
         if let status = try string("status") {
             request.status = try parseStatus(status)
         }

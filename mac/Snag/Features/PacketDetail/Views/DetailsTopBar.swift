@@ -3,6 +3,7 @@ import SwiftUI
 struct DetailsTopBar: View {
     let packet: SnagPacket?
     @ObservedObject var languageManager = LanguageManager.shared
+    @ObservedObject var secrets = SecretVisibility.shared
     @Environment(\.colorScheme) var colorScheme
     
     var body: some View {
@@ -45,12 +46,22 @@ struct DetailsTopBar: View {
             }
 
             // URL
-            Text(packet?.requestInfo?.url ?? "")
+            Text(secrets.url(packet?.requestInfo?.url) ?? "")
                 .font(.system(size: 13, weight: .regular))
                 .lineLimit(1)
                 .foregroundStyle(Color(nsColor: ThemeColor.labelColor))
 
             Spacer()
+
+            Button(action: { secrets.isRevealed.toggle() }) {
+                HStack(spacing: 4) {
+                    Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
+                        .font(.system(size: 11))
+                    Text(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
+                        .font(.system(size: 11))
+                }
+            }
+            .help("Show or hide tokens, passwords and cookies in every request (⇧⌘E)".localized)
 
             if let packet {
                 Button(action: {
@@ -63,7 +74,7 @@ struct DetailsTopBar: View {
                             .font(.system(size: 11))
                     }
                 }
-                .help("Copy this request as Markdown, with credential headers hidden".localized)
+                .help("Copy this request as Markdown, with tokens, passwords and cookies hidden".localized)
 
                 Button(action: {
                     let draft = ComposerController.shared.newDraft(from: packet)

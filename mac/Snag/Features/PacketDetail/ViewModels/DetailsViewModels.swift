@@ -31,6 +31,7 @@ class OverviewViewModel: BaseViewModel {
              .sink { [weak self] packet in self?.didUpdatePacket(packet) }
              .store(in: &cancellables)
          NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectSavedPacket, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didChangeSecretVisibility, object: nil)
     }
 
     @objc func didSelectPacket() {
@@ -48,7 +49,7 @@ class OverviewViewModel: BaseViewModel {
         parseTask?.cancel()
 
         guard let packet = SnagController.shared.currentSelectedPacket,
-              let requestInfo = packet.requestInfo else {
+              let requestInfo = packet.displayInfo else {
             self.overviewRepresentation = nil
             self.isLoading = false
             self.onChange?()
@@ -93,6 +94,7 @@ class CurlViewModel: BaseViewModel {
              .sink { [weak self] packet in self?.didUpdatePacket(packet) }
              .store(in: &cancellables)
          NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectSavedPacket, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didChangeSecretVisibility, object: nil)
     }
 
     @objc func didSelectPacket() {
@@ -110,7 +112,7 @@ class CurlViewModel: BaseViewModel {
         parseTask?.cancel()
 
         guard let packet = SnagController.shared.currentSelectedPacket,
-              let requestInfo = packet.requestInfo else {
+              let requestInfo = packet.displayInfo else {
             self.curlRepresentation = nil
             self.isLoading = false
             self.isTruncated = false
@@ -150,7 +152,7 @@ class CurlViewModel: BaseViewModel {
     
     func copyCURLToClipboard() {
         guard let packet = SnagController.shared.currentSelectedPacket,
-              let requestInfo = packet.requestInfo else {
+              let requestInfo = packet.displayInfo else {
             return
         }
         
@@ -165,13 +167,18 @@ class CurlViewModel: BaseViewModel {
 class KeyValueViewModel: BaseViewModel {
     @Published var items: [KeyValue] = []
     @Published var keyValueRepresentation: KeyValueRepresentation?
-    
+    /// Captured values of the rows shown masked, by key.
+    @Published var hiddenValues: [String: String] = [:]
+    @Published var revealedKeys: Set<String> = []
+    private var shownPacketId: String?
+
     func register() {
         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectPacket, object: nil)
         SnagController.shared.packetUpdatedPublisher
             .sink { [weak self] packet in self?.didUpdatePacket(packet) }
             .store(in: &cancellables)
         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectSavedPacket, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didChangeSecretVisibility, object: nil)
     }
 
     @objc func didSelectPacket() {
@@ -189,46 +196,59 @@ class KeyValueViewModel: BaseViewModel {
 
     func update() { }
 
+    /// Shows `rows`, masking values `mask` changes unless secrets are revealed.
+    func show(_ rows: [KeyValue], packetId: String?, mask: (String, String) -> String) {
+        if packetId != shownPacketId {
+            shownPacketId = packetId
+            revealedKeys = []
+        }
+        let revealed = SecretVisibility.shared.isRevealed
+        var hidden: [String: String] = [:]
+        items = rows.map { row in
+            let key = row.key ?? ""
+            let value = row.value ?? ""
+            let shown = revealed ? value : mask(key, value)
+            if shown != value { hidden[key] = value }
+            return KeyValue(key: row.key, value: shown)
+        }
+        hiddenValues = hidden
+        keyValueRepresentation = rows.isEmpty ? nil : KeyValueRepresentation(keyValues: items)
+    }
+
+    func clear() {
+        show([], packetId: nil) { $1 }
+    }
+
     func copyToClipboard() { keyValueRepresentation?.copyToClipboard() }
 }
 
 class RequestHeadersViewModel: KeyValueViewModel {
     override func update() {
-        if let packet = SnagController.shared.currentSelectedPacket {
-            self.items = packet.requestInfo?.requestHeaders?.toKeyValueArray() ?? []
-            self.keyValueRepresentation = ContentRepresentationParser.keyValueRepresentation(dictionary: packet.requestInfo?.requestHeaders ?? [:])
-        } else {
-            self.items = []
-            self.keyValueRepresentation = nil
+        guard let packet = SnagController.shared.currentSelectedPacket else { return clear() }
+        let rules = SecretVisibility.shared.rules
+        show(packet.requestInfo?.requestHeaders?.toKeyValueArray() ?? [], packetId: packet.id) {
+            SecretMasking.maskHeader(name: $0, value: $1, rules: rules)
         }
     }
 }
 
 class RequestParametersViewModel: KeyValueViewModel {
     override func update() {
-        if let packet = SnagController.shared.currentSelectedPacket {
-            if let urlString = packet.requestInfo?.url, let url = URL(string: urlString) {
-                self.items = url.toKeyValueArray()
-                self.keyValueRepresentation = ContentRepresentationParser.keyValueRepresentation(url: url)
-            } else {
-                self.items = []
-                self.keyValueRepresentation = nil
-            }
-        } else {
-            self.items = []
-            self.keyValueRepresentation = nil
+        guard let packet = SnagController.shared.currentSelectedPacket,
+              let urlString = packet.requestInfo?.url, let url = URL(string: urlString) else { return clear() }
+        let rules = SecretVisibility.shared.rules
+        show(url.toKeyValueArray(), packetId: packet.id) { key, value in
+            rules.isSecret(key) ? SecretMasking.maskValue(value) : value
         }
     }
 }
 
 class ResponseHeadersViewModel: KeyValueViewModel {
     override func update() {
-        if let packet = SnagController.shared.currentSelectedPacket {
-            self.items = packet.requestInfo?.responseHeaders?.toKeyValueArray() ?? []
-            self.keyValueRepresentation = ContentRepresentationParser.keyValueRepresentation(dictionary: packet.requestInfo?.responseHeaders ?? [:])
-        } else {
-            self.items = []
-            self.keyValueRepresentation = nil
+        guard let packet = SnagController.shared.currentSelectedPacket else { return clear() }
+        let rules = SecretVisibility.shared.rules
+        show(packet.requestInfo?.responseHeaders?.toKeyValueArray() ?? [], packetId: packet.id) {
+            SecretMasking.maskHeader(name: $0, value: $1, rules: rules)
         }
     }
 }
@@ -316,6 +336,7 @@ class DataViewModel: BaseViewModel {
             .sink { [weak self] packet in self?.didUpdatePacket(packet) }
             .store(in: &cancellables)
         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectSavedPacket, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didChangeSecretVisibility, object: nil)
     }
 
     @objc func didSelectPacket() {
@@ -341,7 +362,7 @@ class DataViewModel: BaseViewModel {
 class RequestBodyViewModel: DataViewModel {
     override func update() {
         if let packet = SnagController.shared.currentSelectedPacket {
-            self.performUpdate(withBase64: packet.requestInfo?.requestBody, contentType: packet.requestInfo?.requestContentType)
+            self.performUpdate(withBase64: packet.displayInfo?.requestBody, contentType: packet.requestInfo?.requestContentType)
         } else {
             self.performUpdate(withBase64: nil)
         }
@@ -351,7 +372,7 @@ class RequestBodyViewModel: DataViewModel {
 class ResponseDataViewModel: DataViewModel {
     override func update() {
         if let packet = SnagController.shared.currentSelectedPacket {
-            self.performUpdate(withBase64: packet.requestInfo?.responseData, contentType: packet.requestInfo?.responseContentType)
+            self.performUpdate(withBase64: packet.displayInfo?.responseData, contentType: packet.requestInfo?.responseContentType)
         } else {
             self.performUpdate(withBase64: nil)
         }

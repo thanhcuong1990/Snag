@@ -1,7 +1,7 @@
 import Foundation
 
 /// A captured request as Markdown to paste into a chat with an assistant.
-/// Credential header values are replaced, and each body is cut to `maxBodyCharacters`.
+/// Secrets are masked by `rules`, and each body is cut to `maxBodyCharacters`.
 enum RequestBrief {
 
     nonisolated static let maxBodyCharacters = 8_000
@@ -13,8 +13,10 @@ enum RequestBrief {
         now: Date,
         app: String?,
         bundleId: String?,
-        device: String?
+        device: String?,
+        rules: SecretRules
     ) -> String {
+        let info = info.masked(rules)
         var lines: [String] = []
         let method = info.requestMethod?.rawValue ?? "REQUEST"
         lines.append("## \(method) \(info.url ?? "(no URL)")")
@@ -68,20 +70,9 @@ enum RequestBrief {
         lines.append("### \(title)")
         lines.append("")
         let text = headers.keys.sorted { $0.lowercased() < $1.lowercased() }
-            .map { name in "\(name): \(redacted(name: name, value: headers[name] ?? ""))" }
+            .map { name in "\(name): \(headers[name] ?? "")" }
             .joined(separator: "\n")
         lines.append(contentsOf: fenced(text, language: "http"))
-    }
-
-    private nonisolated static let credentialHeaders: Set<String> = [
-        "authorization", "proxy-authorization", "cookie", "set-cookie",
-    ]
-    private nonisolated static let credentialWords = ["token", "secret", "password", "api-key", "apikey", "session"]
-
-    nonisolated static func redacted(name: String, value: String) -> String {
-        let lower = name.lowercased()
-        let isCredential = credentialHeaders.contains(lower) || credentialWords.contains { lower.contains($0) }
-        return isCredential ? "<redacted, \(value.count) characters>" : value
     }
 
     private nonisolated static func appendBody(_ title: String, _ base64: String?, contentType: String?, to lines: inout [String]) {
@@ -134,10 +125,11 @@ enum RequestBrief {
 
 extension SnagPacket {
 
-    func brief(now: Date) -> String? {
+    @MainActor func brief(now: Date) -> String? {
         guard let info = requestInfo else { return nil }
         return RequestBrief.markdown(
             info: info, id: id, startedAt: startedAt, now: now,
-            app: project?.projectName, bundleId: project?.bundleId, device: device?.deviceName)
+            app: project?.projectName, bundleId: project?.bundleId, device: device?.deviceName,
+            rules: SecretVisibility.shared.rules)
     }
 }

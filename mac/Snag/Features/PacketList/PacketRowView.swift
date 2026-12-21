@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PacketRowView: View {
     @ObservedObject var packet: SnagPacket
+    @ObservedObject var secrets = SecretVisibility.shared
     let isSelected: Bool
     let isAlternate: Bool
     
@@ -181,7 +182,7 @@ struct PacketRowView: View {
                 .frame(width: 60, alignment: .leading)
             
             // URL
-            Text(packet.requestInfo?.url ?? "")
+            Text(secrets.url(packet.requestInfo?.url) ?? "")
                 .font(.system(size: 11, weight: .medium))
                 .padding(.leading, 8)
                 .foregroundStyle(isSelected ? Color.white : Color.urlTextColor)

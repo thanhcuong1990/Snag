@@ -120,6 +120,22 @@ class SnagMenu {
         onlyLocalItem.target = ViewMenuActions.shared
         viewMenu.addItem(onlyLocalItem)
 
+        viewMenu.addItem(NSMenuItem.separator())
+
+        let secretsItem = NSMenuItem(title: "Show Secrets".localized,
+                                     action: #selector(ViewMenuActions.toggleSecrets(_:)),
+                                     keyEquivalent: "e")
+        secretsItem.keyEquivalentModifierMask = [.command, .shift]
+        secretsItem.tag = ViewMenuActions.Tag.secrets.rawValue
+        secretsItem.target = ViewMenuActions.shared
+        viewMenu.addItem(secretsItem)
+
+        let secretNamesItem = NSMenuItem(title: "Secret Names…".localized,
+                                         action: #selector(ViewMenuActions.editSecretNames(_:)),
+                                         keyEquivalent: "")
+        secretNamesItem.target = ViewMenuActions.shared
+        viewMenu.addItem(secretNamesItem)
+
         // Capture Menu
         let captureMenuItem = NSMenuItem()
         mainMenu.addItem(captureMenuItem)

@@ -10,6 +10,7 @@ struct SnagNotifications {
     static let didSelectSavedPacket = NSNotification.Name("DidSelectSavedPacket") // New notification for saved packets
     static let didUpdateSavedPackets = NSNotification.Name("DidUpdateSavedPackets") // New notification for list updates
     static let didUpdateAppInfo = NSNotification.Name("DidUpdateAppInfo") // For bundleId propagation
+    static let didChangeSecretVisibility = NSNotification.Name("DidChangeSecretVisibility")
     // Composer
     static let didOpenDraft = NSNotification.Name("DidOpenDraft")
     static let didCloseDraft = NSNotification.Name("DidCloseDraft")
