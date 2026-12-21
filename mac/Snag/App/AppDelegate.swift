@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SnagMenu.setup()
 
         CaptureControl.shared.prepare()
+        QueryServer.shared.start()
 
         // Create and configure main window using helper extension
         window = NSWindow.createMainWindow(contentViewController: ViewController())
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
+        QueryServer.shared.stop()
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
         }

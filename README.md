@@ -88,6 +88,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
 - **Import** — paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postman Collection v2.1**, or **raw HTTP/1.1** wire format. Snag auto-detects the format.
 - **Export** — bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.
+- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, so a script or an AI agent can read captured traffic without the UI.
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
 
 ### 🔐 Device Connection
@@ -115,6 +116,27 @@ scripts/snag-capture stop
 - Commands reach the app through the `snag://capture/{start,stop,status}` URL scheme, and the app answers in `~/Library/Application Support/Snag/capture-status.json`. Set `SNAG_APP` to target a specific build (default `/Applications/Snag.app`); a running Snag older than this feature ignores the commands, and the CLI reports a timeout.
 
 A URL scheme is open to anything on the machine, a web page included, so Snag writes a token to `~/Library/Application Support/Snag/capture-token` (mode `0600`) on first launch and refuses any command that does not carry it. The CLI reads the file for you; only a caller that can read it can start a recording. The token is passed on the `open(1)` command line, so it appears briefly in the process list.
+
+### Query captured traffic from the command line
+
+`scripts/snag-query` reads what the running Snag has captured. It needs Python 3 (`python3`), which macOS installs with the Command Line Tools.
+
+```bash
+scripts/snag-query status                                  # is Snag up, and how much has it seen
+scripts/snag-query devices                                 # devices, and the apps on each
+scripts/snag-query requests --bundle com.example.app --status 4xx,5xx --since 10m
+scripts/snag-query requests --url /api/cart --method POST --search sku-123 --limit 20
+scripts/snag-query request <id> --max-body 4096            # headers, bodies and a cURL command
+scripts/snag-query logs --device <simulator UDID> --level error --since 5m
+```
+
+- Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
+- `--status` takes codes (`404`), classes (`4xx`) and `pending`, comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks in headers and text bodies.
+- `--device` matches a device id, or a device name exactly. `--bundle` matches the app that sent each request, which stays correct when two apps share a simulator.
+- `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB).
+- Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}` or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable.
+
+Queries are read-only. They go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 
 ### Build DMG + upload to GitHub Releases (local)
 

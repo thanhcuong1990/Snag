@@ -1,0 +1,347 @@
+import Foundation
+
+/// The captured traffic a query reads, copied off the main actor.
+struct QuerySnapshot: Sendable {
+
+    struct Device: Sendable {
+        let id: String
+        let name: String
+        /// Oldest first.
+        let packets: [Packet]
+        /// Oldest first.
+        let logs: [SnagLog]
+    }
+
+    struct Packet: Sendable {
+        let id: String
+        let receivedAt: Date
+        let app: String?
+        let bundleId: String?
+        let info: SnagRequestInfo
+        let curl: String?
+
+        /// When the device started the request, or when Snag received it if the device sent no start time.
+        var time: Date { info.startDate ?? receivedAt }
+    }
+
+    let appVersion: String?
+    let devices: [Device]
+}
+
+/// Answers a validated query from a snapshot, with no access to app state.
+struct QueryEngine: Sendable {
+
+    let snapshot: QuerySnapshot
+
+    func reply(to request: QueryRequest) throws(QueryError) -> Data {
+        switch request.command {
+        case .status:
+            return encode(StatusResult(
+                appVersion: snapshot.appVersion,
+                devices: snapshot.devices.count,
+                requests: snapshot.devices.reduce(0) { $0 + $1.packets.count }))
+        case .devices:
+            return encode(devices(matching: request).map(DeviceRow.init))
+        case .requests:
+            return encode(requests(matching: request))
+        case .request:
+            return encode(try detail(for: request))
+        case .logs:
+            return encode(logs(matching: request))
+        }
+    }
+
+    static func errorReply(_ error: QueryError) -> Data {
+        let body: [String: Any] = ["ok": false, "error": ["code": error.code, "message": error.localizedDescription]]
+        do {
+            return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        } catch {
+            preconditionFailure("A fixed error reply failed to encode: \(error)")
+        }
+    }
+
+    // MARK: - Devices
+
+    private func devices(matching request: QueryRequest) -> [QuerySnapshot.Device] {
+        snapshot.devices.filter { device in
+            if let wanted = request.device,
+               device.id.caseInsensitiveCompare(wanted) != .orderedSame, device.name != wanted {
+                return false
+            }
+            if request.command == .devices, let bundle = request.bundle,
+               !device.packets.contains(where: { $0.bundleId == bundle }) {
+                return false
+            }
+            return true
+        }
+    }
+
+    // MARK: - Requests
+
+    private func requests(matching request: QueryRequest) -> [RequestRow] {
+        let matches = devices(matching: request).flatMap { device in
+            device.packets.lazy
+                .filter { self.matches($0, request) }
+                .map { (packet: $0, device: device) }
+        }
+        let limit = request.limit ?? QueryRequest.defaultRequestLimit
+        return Self.newest(matches, limit: limit, time: \.packet.time)
+            .map { RequestRow(packet: $0.packet, device: $0.device) }
+    }
+
+    /// The last `limit` items by time, oldest first, keeping arrival order for equal times.
+    private static func newest<Item>(_ items: [Item], limit: Int, time: (Item) -> Date) -> [Item] {
+        let ordered = items.enumerated().sorted { lhs, rhs in
+            let left = time(lhs.element), right = time(rhs.element)
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }
+        return ordered.suffix(limit).map(\.element)
+    }
+
+    private func matches(_ packet: QuerySnapshot.Packet, _ request: QueryRequest) -> Bool {
+        let info = packet.info
+        if let since = request.since, packet.time < since { return false }
+        if let bundle = request.bundle, packet.bundleId != bundle { return false }
+        if let method = request.method, info.requestMethod?.rawValue != method { return false }
+        if let url = request.url, !(info.url ?? "").localizedCaseInsensitiveContains(url) { return false }
+        if !request.status.isEmpty, !request.status.contains(where: { Self.status(of: info, matches: $0) }) {
+            return false
+        }
+        if let search = request.search, !Self.contains(search, in: info) { return false }
+        return true
+    }
+
+    static func isPending(_ info: SnagRequestInfo) -> Bool {
+        let code = info.statusCode ?? ""
+        return (code.isEmpty || code == "---") && info.endDate == nil
+    }
+
+    private static func status(of info: SnagRequestInfo, matches filter: QueryRequest.StatusFilter) -> Bool {
+        switch filter {
+        case .pending: return isPending(info)
+        case .exact(let code): return info.statusCode == code
+        case .classOf(let digit): return info.statusCode?.count == 3 && info.statusCode?.first == digit
+        }
+    }
+
+    private static func contains(_ text: String, in info: SnagRequestInfo) -> Bool {
+        if (info.url ?? "").localizedCaseInsensitiveContains(text) { return true }
+        for headers in [info.requestHeaders, info.responseHeaders] {
+            for (name, value) in headers ?? [:]
+            where name.localizedCaseInsensitiveContains(text) || value.localizedCaseInsensitiveContains(text) {
+                return true
+            }
+        }
+        for encoded in [info.requestBody, info.responseData] {
+            guard let encoded, let data = Data(base64Encoded: encoded),
+                  let body = String(data: data, encoding: .utf8) else { continue }
+            if body.localizedCaseInsensitiveContains(text) { return true }
+        }
+        return false
+    }
+
+    // MARK: - One request
+
+    private func detail(for request: QueryRequest) throws(QueryError) -> RequestDetail {
+        guard let id = request.id else { throw .badRequest("“request” needs the request’s “id”.") }
+        for device in snapshot.devices {
+            if let packet = device.packets.last(where: { $0.id == id }) {
+                let limit = request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes
+                return RequestDetail(packet: packet, device: device, maxBodyBytes: limit)
+            }
+        }
+        throw .notFound("No captured request has id “\(id)”. Snag keeps the last 2,000 requests per device.")
+    }
+
+    // MARK: - Logs
+
+    private func logs(matching request: QueryRequest) -> [LogRow] {
+        let matches = devices(matching: request).flatMap { device in
+            device.logs.lazy.filter { log in
+                if let since = request.since, log.timestamp < since { return false }
+                if let level = request.level, log.level.caseInsensitiveCompare(level) != .orderedSame { return false }
+                if let search = request.search,
+                   !log.message.localizedCaseInsensitiveContains(search),
+                   !(log.tag ?? "").localizedCaseInsensitiveContains(search) {
+                    return false
+                }
+                return true
+            }.map { (log: $0, device: device) }
+        }
+        let limit = request.limit ?? QueryRequest.defaultLogLimit
+        return Self.newest(matches, limit: limit, time: \.log.timestamp)
+            .map { LogRow(log: $0.log, device: $0.device) }
+    }
+
+    // MARK: - Encoding
+
+    private struct Reply<Result: Encodable>: Encodable {
+        let ok = true
+        let result: Result
+    }
+
+    private func encode<Result: Encodable>(_ result: Result) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        do {
+            return try encoder.encode(Reply(result: result))
+        } catch {
+            preconditionFailure("Query results hold only strings and numbers, yet encoding failed: \(error)")
+        }
+    }
+}
+
+// MARK: - Results
+
+private let timestampStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+private struct StatusResult: Encodable {
+    let appVersion: String?
+    let devices: Int
+    let requests: Int
+}
+
+private struct DeviceRow: Encodable {
+    let id: String
+    let name: String
+    let apps: [App]
+    let requests: Int
+    let logs: Int
+
+    struct App: Encodable {
+        let bundleId: String
+        let name: String?
+        let requests: Int
+    }
+
+    init(_ device: QuerySnapshot.Device) {
+        id = device.id
+        name = device.name
+        var counts: [String: (name: String?, requests: Int)] = [:]
+        for packet in device.packets {
+            guard let bundleId = packet.bundleId else { continue }
+            counts[bundleId, default: (packet.app, 0)].requests += 1
+        }
+        apps = counts.keys.sorted().compactMap { key in
+            counts[key].map { App(bundleId: key, name: $0.name, requests: $0.requests) }
+        }
+        requests = device.packets.count
+        logs = device.logs.count
+    }
+}
+
+private struct RequestRow: Encodable {
+    let id: String
+    let time: String
+    let receivedAt: String
+    let method: String?
+    let url: String?
+    let status: String
+    let durationMs: Int?
+    let requestBytes: Int
+    let responseBytes: Int
+    let responseType: String?
+    let app: String?
+    let bundleId: String?
+    let device: String
+    let deviceId: String
+
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device) {
+        let info = packet.info
+        id = packet.id
+        time = packet.time.formatted(timestampStyle)
+        receivedAt = packet.receivedAt.formatted(timestampStyle)
+        method = info.requestMethod?.rawValue
+        url = info.url
+        status = QueryEngine.isPending(info) ? "pending" : (info.statusCode ?? "")
+        if let start = info.startDate, let end = info.endDate {
+            durationMs = Int((end.timeIntervalSince(start) * 1_000).rounded())
+        } else {
+            durationMs = nil
+        }
+        requestBytes = info.requestBodyByteCount
+        responseBytes = info.responseDataByteCount
+        responseType = info.responseContentType
+        app = packet.app
+        bundleId = packet.bundleId
+        self.device = device.name
+        deviceId = device.id
+    }
+}
+
+private struct RequestDetail: Encodable {
+    let summary: RequestRow
+    let requestHeaders: [String: String]
+    let responseHeaders: [String: String]
+    let requestBody: QueryBody?
+    let responseBody: QueryBody?
+    let curl: String?
+
+    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int) {
+        summary = RequestRow(packet: packet, device: device)
+        requestHeaders = packet.info.requestHeaders ?? [:]
+        responseHeaders = packet.info.responseHeaders ?? [:]
+        requestBody = packet.info.requestBody.map { QueryBody(base64: $0, limit: maxBodyBytes) }
+        responseBody = packet.info.responseData.map { QueryBody(base64: $0, limit: maxBodyBytes) }
+        curl = packet.curl
+    }
+}
+
+/// A body as text when it is UTF-8, else as base64, cut to the caller's byte limit.
+struct QueryBody: Encodable, Equatable {
+    let encoding: String
+    let content: String?
+    let byteCount: Int
+    let truncated: Bool
+    let error: String?
+
+    init(base64: String, limit: Int) {
+        guard let data = Data(base64Encoded: base64) else {
+            encoding = "none"
+            content = nil
+            byteCount = 0
+            truncated = false
+            error = "The device sent a body that is not valid base64."
+            return
+        }
+        byteCount = data.count
+        truncated = data.count > limit
+        error = nil
+        let kept = data.prefix(limit)
+        if let text = Self.utf8(kept, cut: truncated) {
+            encoding = "utf8"
+            content = text
+        } else {
+            encoding = "base64"
+            content = kept.base64EncodedString()
+        }
+    }
+
+    /// Decodes UTF-8, dropping up to three trailing bytes of a character split by the cut.
+    private static func utf8(_ data: Data, cut: Bool) -> String? {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        guard cut else { return nil }
+        for drop in 1...3 where data.count > drop {
+            if let text = String(data: data.dropLast(drop), encoding: .utf8) { return text }
+        }
+        return nil
+    }
+}
+
+private struct LogRow: Encodable {
+    let time: String
+    let level: String
+    let tag: String?
+    let message: String
+    let device: String
+    let deviceId: String
+
+    init(log: SnagLog, device: QuerySnapshot.Device) {
+        time = log.timestamp.formatted(timestampStyle)
+        level = log.level
+        tag = log.tag
+        message = log.message
+        self.device = device.name
+        deviceId = device.id
+    }
+}

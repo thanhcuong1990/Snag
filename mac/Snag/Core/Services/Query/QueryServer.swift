@@ -1,0 +1,223 @@
+import Darwin
+import Foundation
+import os
+
+/// Serves read-only queries on a `0600` Unix socket: one JSON line in, one JSON reply out.
+@MainActor
+final class QueryServer {
+
+    static let shared = QueryServer()
+
+    nonisolated static var socketURL: URL {
+        CaptureControl.supportDirectory.appendingPathComponent("query.sock")
+    }
+
+    nonisolated private static let maxQueryBytes = 64 * 1024
+    nonisolated private static let readTimeoutSeconds = 5
+    nonisolated private static let logger = Logger(subsystem: "com.snag", category: "query")
+
+    private var source: DispatchSourceRead?
+    private var socketInode: ino_t?
+    private let connectionQueue = DispatchQueue(label: "com.snag.query", attributes: .concurrent)
+
+    private init() {}
+
+    /// Ignores SIGPIPE for the process, so a client that hangs up fails one write instead of ending Snag.
+    func start() {
+        guard source == nil else { return }
+        signal(SIGPIPE, SIG_IGN)
+        do {
+            let fd = try Self.listen(at: Self.socketURL)
+            socketInode = try Self.inode(of: Self.socketURL)
+            source = Self.acceptSource(for: fd, on: connectionQueue)
+        } catch {
+            Self.logger.error("Query socket unavailable: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Closes the socket and removes its file unless a newer Snag has replaced it.
+    func stop() {
+        source?.cancel()
+        source = nil
+        let url = Self.socketURL
+        if let socketInode, (try? Self.inode(of: url)) == socketInode {
+            unlink(url.path)
+        }
+        socketInode = nil
+    }
+
+    nonisolated private static func acceptSource(for fd: Int32, on queue: DispatchQueue) -> DispatchSourceRead {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler {
+            let client = accept(fd, nil, nil)
+            guard client >= 0 else { return }
+            queue.async { serve(client) }
+        }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        return source
+    }
+
+    // MARK: - Socket setup
+
+    private struct SocketError: LocalizedError {
+        let errorDescription: String?
+        init(_ step: String, errno code: Int32 = errno) {
+            errorDescription = "\(step) failed: \(String(cString: strerror(code)))"
+        }
+        init(message: String) { errorDescription = message }
+    }
+
+    /// Binds under a private name, sets mode `0600`, then renames the socket into place.
+    nonisolated private static func listen(at url: URL) throws -> Int32 {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if isServing(url) {
+            throw SocketError(message: "Another Snag is already serving queries at \(url.path).")
+        }
+        let staging = url.deletingLastPathComponent()
+            .appendingPathComponent("query-\(getpid()).sock")
+        unlink(staging.path)
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw SocketError("socket") }
+        do {
+            var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+            let path = Array(staging.path.utf8CString)
+            let capacity = MemoryLayout.size(ofValue: address.sun_path)
+            guard path.count <= capacity else {
+                throw SocketError(message: "The socket path is longer than \(capacity - 1) bytes: \(url.path)")
+            }
+            withUnsafeMutableBytes(of: &address.sun_path) { raw in
+                path.withUnsafeBytes { raw.copyMemory(from: $0) }
+            }
+            let length = socklen_t(MemoryLayout<sockaddr_un>.size)
+            let bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, length) }
+            }
+            guard bound == 0 else { throw SocketError("bind") }
+            guard chmod(staging.path, 0o600) == 0 else { throw SocketError("chmod") }
+            guard rename(staging.path, url.path) == 0 else { throw SocketError("rename") }
+            guard Darwin.listen(fd, 16) == 0 else { throw SocketError("listen") }
+            return fd
+        } catch {
+            close(fd)
+            unlink(staging.path)
+            throw error
+        }
+    }
+
+    nonisolated private static func isServing(_ url: URL) -> Bool {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let path = Array(url.path.utf8CString)
+        guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else { return false }
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            path.withUnsafeBytes { raw.copyMemory(from: $0) }
+        }
+        let length = socklen_t(MemoryLayout<sockaddr_un>.size)
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, length) }
+        } == 0
+    }
+
+    nonisolated private static func inode(of url: URL) throws -> ino_t {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { throw SocketError("lstat") }
+        return info.st_ino
+    }
+
+    // MARK: - One connection
+
+    nonisolated private static func serve(_ client: Int32) {
+        defer { close(client) }
+        var timeout = timeval(tv_sec: readTimeoutSeconds, tv_usec: 0)
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+        let reply: Data
+        do {
+            let line = try readLine(client)
+            let request = try QueryRequest.parse(line, now: Date())
+            let snapshot = DispatchQueue.main.sync {
+                MainActor.assumeIsolated { QuerySnapshotBuilder.capture(for: request) }
+            }
+            reply = try QueryEngine(snapshot: snapshot).reply(to: request)
+        } catch {
+            reply = QueryEngine.errorReply(error)
+        }
+        write(reply + Data("\n".utf8), to: client)
+    }
+
+    nonisolated private static func readLine(_ client: Int32) throws(QueryError) -> Data {
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4_096)
+        while true {
+            let count = read(client, &buffer, buffer.count)
+            if count < 0 {
+                throw .badRequest("Reading the query failed: \(String(cString: strerror(errno))).")
+            }
+            if count == 0 { break }
+            data.append(contentsOf: buffer[0..<count])
+            if let newline = data.firstIndex(of: UInt8(ascii: "\n")) {
+                return data[..<newline]
+            }
+            if data.count > maxQueryBytes {
+                throw .badRequest("The query is larger than \(maxQueryBytes) bytes.")
+            }
+        }
+        guard !data.isEmpty else { throw .badRequest("The connection closed before sending a query.") }
+        return data
+    }
+
+    nonisolated private static func write(_ data: Data, to client: Int32) {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var offset = 0
+            while offset < raw.count {
+                let written = Darwin.write(client, base + offset, raw.count - offset)
+                if written <= 0 {
+                    logger.error("Writing a query reply failed: \(String(cString: strerror(errno)), privacy: .public)")
+                    return
+                }
+                offset += written
+            }
+        }
+    }
+}
+
+/// Copies the devices a query reads from the main actor.
+@MainActor
+enum QuerySnapshotBuilder {
+
+    static func capture(for request: QueryRequest) -> QuerySnapshot {
+        let curlId = request.command == .request ? request.id : nil
+        let devices = SnagController.shared.projectControllers.flatMap { project in
+            project.deviceControllers.map { device -> QuerySnapshot.Device in
+                QuerySnapshot.Device(
+                    id: device.deviceId ?? "",
+                    name: device.deviceName ?? "",
+                    packets: packets(of: device, curlFor: curlId),
+                    logs: request.command == .logs ? device.logs : [])
+            }
+        }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return QuerySnapshot(appVersion: version, devices: devices)
+    }
+
+    private static func packets(of device: SnagDeviceController, curlFor id: String?) -> [QuerySnapshot.Packet] {
+        device.packets.compactMap { packet in
+            guard let info = packet.requestInfo else { return nil }
+            return QuerySnapshot.Packet(
+                id: packet.id,
+                receivedAt: packet.discoveryDate,
+                app: packet.project?.projectName,
+                bundleId: packet.project?.bundleId,
+                info: info,
+                curl: packet.id == id ? packet.toCurlCommand() : nil)
+        }
+    }
+}

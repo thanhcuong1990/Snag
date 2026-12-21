@@ -1,0 +1,196 @@
+#!/usr/bin/env -S python3 -I
+"""snag-query: read the traffic and logs a running Snag has captured.
+
+Usage:
+  snag-query status   [--json]
+  snag-query devices  [--device NAME|ID] [--bundle ID] [--json]
+  snag-query requests [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
+                      [--status 4xx,503,pending] [--since 5m|ISO] [--search TEXT]
+                      [--limit N] [--json]
+  snag-query request  ID [--max-body BYTES] [--json]
+  snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
+                      [--since 5m|ISO] [--limit N] [--json]
+
+Lists are the last N matches, oldest first, by the time the device started each
+request. --bundle matches the app that sent each request. --json prints the
+app's reply as is.
+
+Environment:
+  SNAG_QUERY_SOCKET  socket to query
+                     (default ~/Library/Application Support/Snag/query.sock)
+
+Exit codes: 0 ok, 1 the app refused the query, 2 usage error, 3 Snag is not reachable.
+"""
+
+import argparse
+import json
+import os
+import socket
+import sys
+
+DEFAULT_SOCKET = os.path.expanduser("~/Library/Application Support/Snag/query.sock")
+TIMEOUT_SECONDS = 15
+
+
+class Unreachable(Exception):
+    pass
+
+
+def ask(query):
+    path = os.environ.get("SNAG_QUERY_SOCKET", DEFAULT_SOCKET)
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(TIMEOUT_SECONDS)
+    try:
+        client.connect(path)
+    except (FileNotFoundError, ConnectionRefusedError) as error:
+        raise Unreachable(f"Snag is not running, or this version has no query socket ({path}: {error.strerror}).")
+    except OSError as error:
+        raise Unreachable(f"cannot connect to {path}: {error}")
+    try:
+        client.sendall(json.dumps(query).encode() + b"\n")
+        chunks = []
+        while True:
+            chunk = client.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except socket.timeout:
+        raise Unreachable(f"Snag did not answer within {TIMEOUT_SECONDS}s.")
+    finally:
+        client.close()
+    raw = b"".join(chunks)
+    if not raw:
+        raise Unreachable("Snag closed the connection without a reply.")
+    return raw.decode(), json.loads(raw)
+
+
+def short_time(iso):
+    return iso[11:23] if len(iso) >= 23 else iso
+
+
+def print_status(result):
+    version = result.get("appVersion") or "(unknown version)"
+    print(f"Snag {version}: {result['devices']} device(s), {result['requests']} request(s)")
+
+
+def print_devices(rows):
+    if not rows:
+        print("no devices seen yet; open the app on the device and try again")
+        return
+    for row in rows:
+        print(f"{row['name'] or '(unnamed)'}  [{row['id']}]  {row['requests']} requests, {row['logs']} logs")
+        for app in row["apps"]:
+            print(f"    {app.get('name') or '(unnamed)'} ({app['bundleId']}): {app['requests']} requests")
+
+
+def print_requests(rows):
+    if not rows:
+        print("no matching requests")
+        return
+    for row in rows:
+        duration = f"{row['durationMs']}ms" if row.get("durationMs") is not None else "-"
+        print(f"{short_time(row['time'])}  {row['status']:>7}  {row.get('method') or '?':<6} "
+              f"{duration:>7}  {row.get('url') or ''}")
+        print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}")
+
+
+def print_body(label, body):
+    if body is None:
+        return
+    print(f"\n{label} ({body['byteCount']} bytes, {body['encoding']}"
+          f"{', truncated' if body['truncated'] else ''})")
+    if body.get("error"):
+        print(f"  {body['error']}")
+    elif body.get("content") is not None:
+        print(body["content"])
+
+
+def print_request(detail):
+    summary = detail["summary"]
+    print(f"{summary.get('method') or '?'} {summary.get('url') or ''}")
+    duration = f", {summary['durationMs']}ms" if summary.get("durationMs") is not None else ""
+    print(f"status {summary['status']}{duration}, {summary.get('bundleId') or '(no app id)'} on {summary['device']}")
+    print(f"started {summary['time']}, received {summary['receivedAt']}")
+    for label, headers in (("Request headers", detail["requestHeaders"]),
+                           ("Response headers", detail["responseHeaders"])):
+        print(f"\n{label}")
+        for name in sorted(headers, key=str.lower):
+            print(f"  {name}: {headers[name]}")
+    print_body("Request body", detail.get("requestBody"))
+    print_body("Response body", detail.get("responseBody"))
+    if detail.get("curl"):
+        print(f"\ncURL\n{detail['curl']}")
+
+
+def print_logs(rows):
+    if not rows:
+        print("no matching logs")
+        return
+    for row in rows:
+        tag = f" [{row['tag']}]" if row.get("tag") else ""
+        print(f"{short_time(row['time'])}  {row['level']:<7}{tag} {row['message']}")
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="snag-query", description=__doc__,
+                                   formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = root.add_subparsers(dest="command", required=True)
+
+    def command(name):
+        sub = commands.add_parser(name)
+        sub.add_argument("--json", action="store_true")
+        return sub
+
+    def scope(sub):
+        sub.add_argument("--device")
+        sub.add_argument("--bundle")
+
+    command("status")
+    scope(command("devices"))
+    requests = command("requests")
+    scope(requests)
+    for flag in ("--url", "--method", "--status", "--since", "--search"):
+        requests.add_argument(flag)
+    requests.add_argument("--limit", type=int)
+    request = command("request")
+    request.add_argument("id")
+    request.add_argument("--max-body", type=int, dest="maxBodyBytes")
+    logs = command("logs")
+    logs.add_argument("--device")
+    for flag in ("--level", "--search", "--since"):
+        logs.add_argument(flag)
+    logs.add_argument("--limit", type=int)
+    return root
+
+
+PRINTERS = {
+    "status": print_status,
+    "devices": print_devices,
+    "requests": print_requests,
+    "request": print_request,
+    "logs": print_logs,
+}
+
+
+def main():
+    args = vars(parser().parse_args())
+    as_json = args.pop("json")
+    query = {key: value for key, value in args.items() if value is not None}
+    try:
+        raw, reply = ask(query)
+    except Unreachable as error:
+        print(f"snag-query: {error}", file=sys.stderr)
+        return 3
+    if as_json:
+        print(raw.rstrip("\n"))
+    if not reply.get("ok"):
+        if not as_json:
+            print(f"snag-query: {reply['error']['message']}", file=sys.stderr)
+        return 1
+    if not as_json:
+        PRINTERS[args["command"]](reply["result"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
