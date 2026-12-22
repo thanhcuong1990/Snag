@@ -4,7 +4,7 @@ import Foundation
 struct QueryRequest: Equatable, Sendable {
 
     enum Command: String, CaseIterable, Sendable {
-        case status, devices, requests, request, logs, compare
+        case status, devices, requests, request, logs, compare, wait
     }
 
     var command: Command
@@ -21,6 +21,8 @@ struct QueryRequest: Equatable, Sendable {
     var other: String?
     var limit: Int?
     var maxBodyBytes: Int?
+    /// How long `wait` waits for a match.
+    var timeoutSeconds: Int?
     /// Return secrets as captured instead of masked.
     var reveal = false
 
@@ -29,6 +31,8 @@ struct QueryRequest: Equatable, Sendable {
     /// Differences listed in each section of a comparison.
     static let defaultCompareLimit = 100
     static let maxLimit = 2_000
+    static let defaultWaitSeconds = 30
+    static let maxWaitSeconds = 120
     static let defaultMaxBodyBytes = 64 * 1024
     static let maxBodyBytesCeiling = 10 * 1024 * 1024
 
@@ -57,14 +61,14 @@ struct QueryRequest: Equatable, Sendable {
         let reader = FieldReader(fields: fields)
         try reader.allow([
             "device", "bundle", "url", "method", "status", "since",
-            "search", "level", "id", "other", "limit", "maxBodyBytes", "reveal",
+            "search", "level", "id", "other", "limit", "maxBodyBytes", "reveal", "timeoutSeconds",
         ])
 
         guard let commandName = try reader.string("command") else {
             throw .badRequest("The query has no “command”.")
         }
         guard let command = Command(rawValue: commandName.lowercased()) else {
-            let names = (Command.allCases.map(\.rawValue) + MockQuery.commandNames).joined(separator: ", ")
+            let names = (Command.allCases.map(\.rawValue) + MockQuery.commandNames + [ResendQuery.commandName]).joined(separator: ", ")
             throw .badRequest("Unknown command “\(commandName)”. Use one of: \(names).")
         }
 
@@ -79,6 +83,7 @@ struct QueryRequest: Equatable, Sendable {
         request.other = try reader.string("other")
         request.limit = try reader.integer("limit", in: 1...maxLimit)
         request.maxBodyBytes = try reader.integer("maxBodyBytes", in: 0...maxBodyBytesCeiling)
+        request.timeoutSeconds = try reader.integer("timeoutSeconds", in: 1...maxWaitSeconds)
         request.reveal = try reader.bool("reveal") ?? false
         if let status = try reader.string("status") {
             request.status = try parseStatus(status)
@@ -94,6 +99,9 @@ struct QueryRequest: Equatable, Sendable {
         }
         if command == .compare, request.id == nil || request.other == nil {
             throw .badRequest("“compare” needs two request ids, “id” and “other”.")
+        }
+        if command == .wait, request.status.contains(where: { $0 == .pending || $0 == .timeout }) {
+            throw .badRequest("“wait” ends when a response arrives, so its “status” takes codes (404) and classes (4xx).")
         }
         return request
     }
@@ -135,10 +143,13 @@ struct QueryRequest: Equatable, Sendable {
 enum QueryError: Error, Equatable, LocalizedError {
     case badRequest(String)
     case notFound(String)
+    case notAllowed(String)
+    case timeout(String)
 
     var errorDescription: String? {
         switch self {
-        case .badRequest(let message), .notFound(let message): return message
+        case .badRequest(let message), .notFound(let message), .notAllowed(let message), .timeout(let message):
+            return message
         }
     }
 
@@ -146,6 +157,8 @@ enum QueryError: Error, Equatable, LocalizedError {
         switch self {
         case .badRequest: return "bad_request"
         case .notFound: return "not_found"
+        case .notAllowed: return "not_allowed"
+        case .timeout: return "timeout"
         }
     }
 }

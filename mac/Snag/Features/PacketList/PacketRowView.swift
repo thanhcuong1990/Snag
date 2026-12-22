@@ -71,14 +71,10 @@ struct PacketRowView: View {
                     .foregroundStyle(isSelected ? .white : Color.labelColor)
                     .truncationMode(.middle)
                 if info?.mockId != nil {
-                    Text("MOCK".localized)
-                        .font(.snag(.caption, .semibold))
-                        .fixedSize()
-                        .foregroundStyle(isSelected ? .white : Color.statusOrange)
-                        .padding(.horizontal, 4)
-                        .overlay(RoundedRectangle(cornerRadius: Radius.badge)
-                            .strokeBorder(isSelected ? .white : Color.statusOrange, lineWidth: 1))
-                        .help("Snag returned this response, not the server".localized)
+                    badge("MOCK".localized, .statusOrange, help: "Snag returned this response, not the server".localized)
+                }
+                if info?.resentFrom != nil {
+                    badge("RESENT".localized, .snagAccent, help: "A tool or script sent this from your Mac, not the app".localized)
                 }
             }
             Text(info?.error.map(secrets.text) ?? title.detail)
@@ -87,6 +83,16 @@ struct PacketRowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(url)
+    }
+
+    private func badge(_ text: String, _ color: Color, help: String) -> some View {
+        Text(text)
+            .font(.snag(.caption, .semibold))
+            .fixedSize()
+            .foregroundStyle(isSelected ? .white : color)
+            .padding(.horizontal, 4)
+            .overlay(RoundedRectangle(cornerRadius: Radius.badge).strokeBorder(isSelected ? .white : color, lineWidth: 1))
+            .help(help)
     }
 
     private var size: String {

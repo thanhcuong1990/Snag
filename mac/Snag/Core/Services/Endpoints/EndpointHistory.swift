@@ -19,8 +19,9 @@ struct EndpointHistory {
               let endpoint = Self.endpoint(of: packet) else { return nil }
         var earlier: [SnagPacket] = []
         for candidate in packets[..<index].reversed() where earlier.count < Self.limit - 1 {
-            // A mocked call says nothing about the server.
-            guard candidate.requestInfo?.mockId == nil, Self.endpoint(of: candidate) == endpoint else { continue }
+            // Neither a mock nor a call from the Mac says how the server treats the app.
+            guard candidate.requestInfo?.mockId == nil, candidate.requestInfo?.resentFrom == nil,
+                  Self.endpoint(of: candidate) == endpoint else { continue }
             earlier.append(candidate)
         }
         calls = earlier.reversed() + [packet]

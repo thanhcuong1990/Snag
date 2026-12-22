@@ -85,6 +85,37 @@ final class QueryEngineTests: XCTestCase {
         XCTAssertNotNil(parseError(#"{"command":"logs","since":"yesterday"}"#))
     }
 
+    // MARK: - Waiting
+
+    func testWaitTakesTheNewestFinishedMatchAndSkipsWhatWasThereBefore() throws {
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: nil, devices: [device("d", name: "iPhone", packets: [
+            packet("old", url: "https://a.com/cart", status: "200", receivedSecondsAgo: 40),
+            packet("mid", url: "https://a.com/cart", status: "500", receivedSecondsAgo: 8),
+            packet("new", url: "https://a.com/cart", status: "200", receivedSecondsAgo: 5),
+            packet("other", url: "https://a.com/home", status: "200", receivedSecondsAgo: 1),
+            packet("open", url: "https://a.com/cart", status: nil, ended: false, receivedSecondsAgo: 2),
+        ])], secrets: SecretRules())
+        let engine = QueryEngine(snapshot: snapshot)
+        let all = try parse(#"{"command":"wait","url":"/cart"}"#)
+        XCTAssertEqual(engine.finished(matching: all, except: ["old"]), "new")
+        XCTAssertNil(engine.finished(matching: all, except: engine.finishedIds()))
+        let resent = QuerySnapshot.Packet(
+            id: "resent", receivedAt: now, app: nil, bundleId: nil,
+            info: SnagRequestInfo(url: "https://a.com/cart", statusCode: "200", endDate: now, resentFrom: "old"), curl: nil)
+        XCTAssertNil(QueryEngine(snapshot: QuerySnapshot(
+            takenAt: now, appVersion: nil, devices: [device("d", name: "iPhone", packets: [resent])], secrets: SecretRules()))
+            .finished(matching: all, except: []), "only the app's own request answers a wait")
+        XCTAssertEqual(engine.pending(matching: all), ["open"])
+        let failed = try parse(#"{"command":"wait","url":"/cart","status":"5xx","since":"10s"}"#)
+        XCTAssertEqual(engine.finished(matching: failed, except: []), "mid")
+        XCTAssertNil(engine.finished(matching: try parse(#"{"command":"wait","url":"/cart","status":"5xx","since":"6s"}"#), except: []))
+    }
+
+    func testWaitRefusesAStatusThatNeedsNoResponse() {
+        XCTAssertNotNil(parseError(#"{"command":"wait","status":"pending"}"#))
+        XCTAssertNotNil(parseError(#"{"command":"wait","timeoutSeconds":500}"#))
+    }
+
     // MARK: - Requests
 
     func testFiltersByStatusClassPendingAndMethod() throws {

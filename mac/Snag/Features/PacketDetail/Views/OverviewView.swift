@@ -108,6 +108,7 @@ private struct OverviewFigures: View {
 
     private var durationNote: String? {
         if info.mockId != nil { return "Mocked by Snag".localized }
+        if info.resentFrom != nil { return "Sent from your Mac".localized }
         return history?.slowdown.map { slowdown in
             let times = slowdown.formatted(.number.precision(.fractionLength(slowdown < 10 ? 1 : 0)).locale(.measurement))
             return String(format: "%@× slower than usual".localized, times)

@@ -32,6 +32,21 @@ final class SettingsManager: ObservableObject {
         }
     }
     
+    /// Collect logs from connected apps while the Logs tab is closed.
+    @Published var keepsCollectingLogs: Bool {
+        didSet {
+            defaults.set(keepsCollectingLogs, forKey: SnagConstants.keepsCollectingLogsKey)
+            SnagController.shared.updateLogStreaming()
+        }
+    }
+
+    /// Let queries send captured requests again.
+    @Published var allowsResendQueries: Bool {
+        didSet {
+            defaults.set(allowsResendQueries, forKey: SnagConstants.allowsResendQueriesKey)
+        }
+    }
+
     /// Bundle ids of the apps, and sections, folded in the sidebar.
     @Published var collapsedSidebarItems: Set<String> {
         didSet {
@@ -44,6 +59,8 @@ final class SettingsManager: ObservableObject {
         self.addressFilter = defaults.string(forKey: SnagConstants.addressFilterPersistenceKey) ?? ""
         self.recentSearches = defaults.stringArray(forKey: SnagConstants.recentSearchesKey) ?? []
         self.showOnlyLocalDevices = defaults.bool(forKey: SnagConstants.showOnlyLocalDevicesKey)
+        self.keepsCollectingLogs = defaults.bool(forKey: SnagConstants.keepsCollectingLogsKey)
+        self.allowsResendQueries = defaults.bool(forKey: SnagConstants.allowsResendQueriesKey)
         self.collapsedSidebarItems = Set(defaults.stringArray(forKey: SnagConstants.collapsedSidebarItemsKey) ?? [])
     }
     

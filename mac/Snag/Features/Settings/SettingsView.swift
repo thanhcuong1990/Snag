@@ -36,6 +36,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.secondaryLabelColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            AIToolsSection()
         }
         .formStyle(.grouped)
         .frame(width: 460)

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""snag-query: read the traffic and logs a running Snag has captured, and mock responses.
+"""snag-query: read the traffic and logs a running Snag has captured, resend requests and mock responses.
 
 Usage:
   snag-query status   [--json]
@@ -11,6 +11,11 @@ Usage:
   snag-query compare  A B [--limit N] [--reveal] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
+  snag-query wait     [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
+                      [--status 4xx,503] [--since 10s|ISO] [--search TEXT]
+                      [--timeout SECONDS] [--max-body BYTES] [--reveal] [--json]
+  snag-query resend   ID [--method M] [--url URL] [--header 'Name: value']...
+                      [--body TEXT|@FILE] [--max-body BYTES] [--reveal] [--json]
   snag-query mock add (--from ID | --bundle ID --url PATTERN) [--device NAME|ID]
                       [--method M|ANY] [--status 503] [--delay MS]
                       [--header 'Name: value']... [--body TEXT|@FILE] [--json]
@@ -28,6 +33,19 @@ bodies, cURL commands and logs; --reveal returns them as captured.
 compare takes two request ids and lists what differs in the URL, headers and
 bodies, with a JSON path for each JSON value. --limit caps each section.
 
+wait returns the next request from an app that matches and has its response, in
+full, or fails after --timeout seconds (default 30, at most 120). Start it before the
+action in the app, or pass --since to count requests that already arrived.
+
+resend sends a captured request again from this Mac, with its captured tokens,
+and returns the result, which Snag also lists. The flags replace parts of it:
+an empty header value removes that header, and an empty --body the body. It goes
+only to the server the request was captured from, does not follow redirects,
+and is off until you allow it in Snag's Settings. It is a real request.
+
+logs makes connected apps send their logs for the next 30 minutes, so ask once
+before the action you want logs of.
+
 mock add makes one app on one device receive your response instead of the
 server's. --from copies a captured request's method, URL and response; the other
 flags override it. In a URL, * matches any text, and a pattern without ? ignores
@@ -38,7 +56,7 @@ Environment:
   SNAG_QUERY_SOCKET  socket to query
                      (default ~/Library/Application Support/Snag/query.sock)
 
-Exit codes: 0 ok, 1 the app refused the query, 2 usage error, 3 Snag is not reachable.
+Exit codes: 0 ok, 1 the app refused the query or a wait ran out, 2 usage error, 3 Snag is not reachable.
 """
 
 import argparse
@@ -46,19 +64,31 @@ import json
 import os
 import socket
 import sys
+import threading
 
 DEFAULT_SOCKET = os.path.expanduser("~/Library/Application Support/Snag/query.sock")
 TIMEOUT_SECONDS = 15
+WAIT_SECONDS = 30
+RESEND_SECONDS = 61
 
 
 class Unreachable(Exception):
     pass
 
 
+def reply_timeout(query):
+    """Snag answers wait and resend only once the request they are about is over."""
+    if query["command"] == "wait":
+        seconds = query.get("timeoutSeconds", WAIT_SECONDS)
+        return TIMEOUT_SECONDS + (seconds if isinstance(seconds, int) else 0)
+    return TIMEOUT_SECONDS + (RESEND_SECONDS if query["command"] == "resend" else 0)
+
+
 def ask(query):
+    timeout = reply_timeout(query)
     path = os.environ.get("SNAG_QUERY_SOCKET", DEFAULT_SOCKET)
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.settimeout(TIMEOUT_SECONDS)
+    client.settimeout(timeout)
     try:
         client.connect(path)
     except (FileNotFoundError, ConnectionRefusedError) as error:
@@ -74,7 +104,7 @@ def ask(query):
                 break
             chunks.append(chunk)
     except socket.timeout:
-        raise Unreachable(f"Snag did not answer within {TIMEOUT_SECONDS}s.")
+        raise Unreachable(f"Snag did not answer within {timeout}s.")
     finally:
         client.close()
     raw = b"".join(chunks)
@@ -89,7 +119,10 @@ def short_time(iso):
 
 def print_status(result):
     version = result.get("appVersion") or "(unknown version)"
-    print(f"Snag {version}: {result['devices']} device(s), {result['requests']} request(s)")
+    print(f"Snag {version}: {result['devices']} device(s), {result['requests']} request(s), "
+          f"{result['connectedApps']} app(s) connected")
+    print(f"logs {'on' if result['collectingLogs'] else 'off until asked for'}, "
+          f"resend {'allowed' if result['resendAllowed'] else 'not allowed'}")
 
 
 def print_devices(rows):
@@ -110,7 +143,7 @@ def print_requests(rows):
         duration = f"{row['durationMs']}ms" if row.get("durationMs") is not None else "-"
         print(f"{short_time(row['time'])}  {row['status']:>7}  {row.get('method') or '?':<6} "
               f"{duration:>7}  {row.get('url') or ''}")
-        mocked = "  (mocked)" if row.get("mockId") else ""
+        mocked = "  (mocked)" if row.get("mockId") else "  (resent)" if row.get("resentFrom") else ""
         print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}{mocked}")
         if row.get("error"):
             print(f"    error {row['error']}")
@@ -138,6 +171,8 @@ def print_request(detail):
     print(f"link {summary['link']}")
     if summary.get("mockId"):
         print(f"mocked by {summary['mockId']}: Snag returned this response, not the server")
+    if summary.get("resentFrom"):
+        print(f"resent from {summary['resentFrom']}: Snag sent this request, not the app")
     for label, headers in (("Request headers", detail["requestHeaders"]),
                            ("Response headers", detail["responseHeaders"])):
         print(f"\n{label}")
@@ -270,6 +305,20 @@ def parser():
         logs.add_argument(flag)
     logs.add_argument("--limit", type=int)
     logs.add_argument("--reveal", action="store_true")
+    wait = command("wait")
+    scope(wait)
+    for flag in ("--url", "--method", "--status", "--since", "--search"):
+        wait.add_argument(flag)
+    wait.add_argument("--timeout", type=int, dest="timeoutSeconds", metavar="SECONDS")
+    resend = command("resend")
+    resend.add_argument("id")
+    resend.add_argument("--method")
+    resend.add_argument("--url")
+    resend.add_argument("--header", type=header, action="append", dest="headers", metavar="'NAME: VALUE'")
+    resend.add_argument("--body", type=body_text, metavar="TEXT|@FILE")
+    for sub in (wait, resend):
+        sub.add_argument("--max-body", type=int, dest="maxBodyBytes")
+        sub.add_argument("--reveal", action="store_true")
     actions = commands.add_parser("mock").add_subparsers(dest="action", required=True)
     add = actions.add_parser("add")
     for flag in ("--from", "--bundle", "--device", "--url", "--method"):
@@ -294,6 +343,8 @@ PRINTERS = {
     "request": print_request,
     "compare": print_compare,
     "logs": print_logs,
+    "wait": print_request,
+    "resend": print_request,
     "mock": print_mocks,
 }
 
@@ -315,9 +366,15 @@ REVEAL = {
                               "Set it only when the user asks to see a secret value."},
 }
 
+FILTERS = {
+    "url": {"type": "string", "description": "Text the URL contains."},
+    "method": {"type": "string", "description": "HTTP method, e.g. POST."},
+}
+MAX_BODY = {"maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}}
+
 MCP_TOOLS = [
     {"name": "snag_status", "command": "status",
-     "description": "Whether Snag is running, with its version and how many devices and requests it holds.",
+     "description": "Whether Snag is running, how many apps are connected, and whether logs are being collected and resending is allowed.",
      "properties": {}},
     {"name": "snag_devices", "command": "devices",
      "description": "Devices Snag has seen, with the apps on each and their request and log counts.",
@@ -327,17 +384,14 @@ MCP_TOOLS = [
                     "A failed request has status ERR and an error with the reason. "
                     "Search covers URLs, errors, header names and values, and text bodies. "
                     "Each row has an id for snag_request and a snag:// link that opens it in Snag.",
-     "properties": {**SCOPE, **WINDOW, **REVEAL,
-                    "url": {"type": "string", "description": "Text the URL contains."},
-                    "method": {"type": "string", "description": "HTTP method, e.g. POST."},
+     "properties": {**SCOPE, **WINDOW, **REVEAL, **FILTERS,
                     "status": {"type": "string",
                                "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
     {"name": "snag_request", "command": "request",
      "description": "One request in full: headers, bodies (text, or base64 for binary) and a cURL command. "
                     "Tokens, passwords and cookies are masked unless reveal is true.",
-     "properties": {**REVEAL,
-                    "id": {"type": "string", "description": "The request id from snag_requests."},
-                    "maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}},
+     "properties": {**REVEAL, **MAX_BODY,
+                    "id": {"type": "string", "description": "The request id from snag_requests."}},
      "required": ["id"]},
     {"name": "snag_compare", "command": "compare",
      "description": "What differs between two captured requests, such as a working and a failing call: method, URL, "
@@ -349,10 +403,36 @@ MCP_TOOLS = [
                     "limit": {"type": "integer", "description": "Most differences to list in each section."}},
      "required": ["id", "other"]},
     {"name": "snag_logs", "command": "logs",
-     "description": "Logs the device streamed to Snag, newest last. Logs flow only while the Logs tab is open in Snag. "
+     "description": "Logs the device streamed to Snag, newest last. Asking makes connected apps send logs for the next 30 "
+                    "minutes, so ask once before the action you want logs of. "
                     "Tokens, passwords and cookies it recognizes are masked unless reveal is true.",
      "properties": {"device": SCOPE["device"], **WINDOW, **REVEAL,
                     "level": {"type": "string", "description": "Log level, e.g. error."}}},
+    {"name": "snag_wait", "command": "wait",
+     "description": "Wait for the app's next request that matches and has its response, and return it in full. Use it to check "
+                    "a change: start it, then do the action in the app. If the action already happened, pass since, "
+                    "e.g. 10s. A failed request counts too, unless status rules it out.",
+     "properties": {**SCOPE, **FILTERS, **REVEAL, **MAX_BODY,
+                    "search": WINDOW["search"],
+                    "since": {"type": "string",
+                              "description": "Also count requests that arrived since: 10s, 5m or an ISO 8601 time."},
+                    "status": {"type": "string", "description": "Comma-separated codes (404) or classes (4xx)."},
+                    "timeoutSeconds": {"type": "integer",
+                                       "description": f"Give up after this long, 1 to 120. Default {WAIT_SECONDS}."}}},
+    {"name": "snag_resend", "command": "resend", "changes": True, "openWorld": True,
+     "description": "Send a captured request again from the Mac, with its captured credentials, and return the result. It is "
+                    "a real request: one that is not a GET can change data, so ask the user before sending it unless they "
+                    "asked for it. Leave out what should stay as captured; never pass masked values back. It goes only to "
+                    "the server the request was captured from and does not follow redirects. The user must allow it once "
+                    "in Snag's Settings. Compare the result with the original using snag_compare.",
+     "properties": {**REVEAL, **MAX_BODY,
+                    "id": {"type": "string", "description": "The request id from snag_requests."},
+                    "method": FILTERS["method"],
+                    "url": {"type": "string", "description": "Full URL to use instead, on the same server."},
+                    "headers": {"type": "object", "additionalProperties": {"type": "string"},
+                                "description": "Headers to add or replace. An empty value removes the header."},
+                    "body": {"type": "string", "description": "Body to send instead, as text. Empty removes it."}},
+     "required": ["id"]},
     {"name": "snag_mocks", "command": "mocks",
      "description": "The mock responses Snag holds, on and off, without their bodies.",
      "properties": {}},
@@ -390,7 +470,8 @@ MCP_TOOLS = [
 
 def mcp_tool_list():
     return [{"name": tool["name"], "description": tool["description"],
-             "annotations": {"readOnlyHint": not tool.get("changes", False)},
+             "annotations": {"readOnlyHint": not tool.get("changes", False),
+                             "openWorldHint": tool.get("openWorld", False)},
              "inputSchema": {"type": "object", "properties": tool["properties"],
                              "required": tool.get("required", []), "additionalProperties": False}}
             for tool in MCP_TOOLS]
@@ -410,7 +491,10 @@ def mcp_call(params):
     if not reply.get("ok"):
         return {"content": [{"type": "text", "text": reply["error"]["message"]}], "isError": True}
     text = json.dumps(reply["result"], indent=2, ensure_ascii=False)
-    return {"content": [{"type": "text", "text": text}], "isError": False}
+    content = [{"type": "text", "text": text}]
+    if reply.get("note"):
+        content.append({"type": "text", "text": reply["note"]})
+    return {"content": content, "isError": False}
 
 
 def mcp_answer(message):
@@ -424,8 +508,9 @@ def mcp_answer(message):
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "snag", "version": "1"},
             "instructions": "The HTTP traffic and logs the Snag Mac app has captured from iOS and Android apps. "
-                            "Start with snag_requests, then snag_request for one id. The snag_mock tools change "
-                            "what an app receives; the others only read.",
+                            "Start with snag_requests, then snag_request for one id. To check a change, use snag_wait "
+                            "while the action runs in the app. The snag_mock tools change what an app receives, and "
+                            "snag_resend sends a real request; the others only read.",
         }}
     if method == "ping":
         return {"result": {}}
@@ -440,19 +525,31 @@ def mcp_answer(message):
 
 
 def serve_mcp():
+    """Answers each message on its own thread, so a wait does not hold up the call it waits for."""
+    writing = threading.Lock()
+
+    def respond(message):
+        send({"jsonrpc": "2.0", "id": message["id"], **mcp_answer(message)})
+
+    def send(answer):
+        with writing:
+            sys.stdout.write(json.dumps(answer) + "\n")
+            sys.stdout.flush()
+
     for line in sys.stdin:
         if not line.strip():
             continue
         try:
             message = json.loads(line)
         except json.JSONDecodeError as error:
-            answer = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {error}"}}
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {error}"}})
+            continue
+        if not isinstance(message, dict) or "id" not in message:
+            continue
+        if message.get("method") == "tools/call":
+            threading.Thread(target=respond, args=(message,)).start()
         else:
-            if not isinstance(message, dict) or "id" not in message:
-                continue
-            answer = {"jsonrpc": "2.0", "id": message["id"], **mcp_answer(message)}
-        sys.stdout.write(json.dumps(answer) + "\n")
-        sys.stdout.flush()
+            respond(message)
     return 0
 
 
@@ -464,6 +561,8 @@ def main():
     query = {key: value for key, value in args.items() if value is not None}
     if args["command"] == "mock":
         query = mock_query(query)
+    elif query.get("headers"):
+        query["headers"] = dict(query["headers"])
     try:
         raw, reply = ask(query)
     except Unreachable as error:
@@ -477,6 +576,8 @@ def main():
         return 1
     if not as_json:
         PRINTERS[args["command"]](reply["result"])
+        if reply.get("note"):
+            print(f"note: {reply['note']}", file=sys.stderr)
     return 0
 
 

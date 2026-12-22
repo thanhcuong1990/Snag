@@ -39,10 +39,15 @@ class SnagDeviceController: NSObject, ObservableObject {
     // Optimization: O(1) Lookup
     private var packetIds = Set<String>()
     
-    @Published var isLogsPaused: Bool = true {
-        didSet {
-            self.sendStreamingControl()
-        }
+    /// Set with the Pause button in the Logs tab.
+    @Published var isLogsPaused = false
+    /// Whether the app sends its logs. `SnagController.updateLogStreaming` decides.
+    private(set) var isStreamingLogs = false
+
+    func setStreamingLogs(_ isOn: Bool) {
+        guard isOn != isStreamingLogs else { return }
+        isStreamingLogs = isOn
+        sendStreamingControl()
     }
     
     @Published var isAuthenticated: Bool = true
@@ -130,8 +135,7 @@ class SnagDeviceController: NSObject, ObservableObject {
         }
         
         if let log = newPacket.log {
-            // Only collect logs if not paused
-            if !self.isLogsPaused {
+            if self.isStreamingLogs {
                 let category = log.getCategory(detectedAppTag: self.appInfo?.bundleId)
                 
                 switch category {
@@ -247,7 +251,7 @@ class SnagDeviceController: NSObject, ObservableObject {
     }
     
     private func sendStreamingControl() {
-        let control = SnagControl(type: "logStreamingControl", shouldStreamLogs: !self.isLogsPaused)
+        let control = SnagControl(type: "logStreamingControl", shouldStreamLogs: self.isStreamingLogs)
         self.sendControl(control)
     }
     

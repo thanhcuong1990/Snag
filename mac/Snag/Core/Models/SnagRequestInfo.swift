@@ -31,6 +31,8 @@ final class SnagRequestInfo: Codable, Sendable {
     let responseBodyTruncated: Bool?
     /// The mock rule that answered this request.
     let mockId: String?
+    /// The captured request this one repeats, when Snag sent it for a tool or script.
+    let resentFrom: String?
     /// Why the request failed. Nil when it did not, or when the app's SDK is older than 2.4.0.
     let error: String?
 
@@ -92,6 +94,7 @@ final class SnagRequestInfo: Codable, Sendable {
         case endDate
         case responseBodyTruncated
         case mockId
+        case resentFrom
         case error
     }
 
@@ -106,6 +109,7 @@ final class SnagRequestInfo: Codable, Sendable {
          endDate: Date? = nil,
          responseBodyTruncated: Bool? = nil,
          mockId: String? = nil,
+         resentFrom: String? = nil,
          error: String? = nil,
          requestBodyByteCount: Int? = nil,
          responseDataByteCount: Int? = nil) {
@@ -120,6 +124,7 @@ final class SnagRequestInfo: Codable, Sendable {
         self.endDate = endDate
         self.responseBodyTruncated = responseBodyTruncated
         self.mockId = mockId
+        self.resentFrom = resentFrom
         self.error = error
         self.requestBodyByteCount = requestBodyByteCount ?? Self.decodedByteCount(requestBody)
         self.responseDataByteCount = responseDataByteCount ?? Self.decodedByteCount(responseData)
@@ -148,6 +153,7 @@ final class SnagRequestInfo: Codable, Sendable {
             endDate: try container.decodeIfPresent(Date.self, forKey: .endDate),
             responseBodyTruncated: try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated),
             mockId: try container.decodeIfPresent(String.self, forKey: .mockId),
+            resentFrom: try container.decodeIfPresent(String.self, forKey: .resentFrom),
             error: try container.decodeIfPresent(String.self, forKey: .error)
         )
     }
@@ -165,6 +171,7 @@ final class SnagRequestInfo: Codable, Sendable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
         try container.encodeIfPresent(mockId, forKey: .mockId)
+        try container.encodeIfPresent(resentFrom, forKey: .resentFrom)
         try container.encodeIfPresent(error, forKey: .error)
     }
 }

@@ -116,7 +116,7 @@ enum SecretMasking {
         return result
     }
 
-    private nonisolated static let encodedDots = String(repeating: "%E2%80%A2", count: dots.count)
+    nonisolated static let encodedDots = String(repeating: "%E2%80%A2", count: dots.count)
 
     /// The URL as `URL` normalizes it, or nil when it is not one. Dots are encoded for parsing only:
     /// given a character it must encode, `URL` also encodes every `%` again.
@@ -260,6 +260,7 @@ extension SnagRequestInfo {
             endDate: endDate,
             responseBodyTruncated: responseBodyTruncated,
             mockId: mockId,
+            resentFrom: resentFrom,
             error: error.map { SecretMasking.maskText($0, rules: rules) },
             requestBodyByteCount: requestBodyByteCount,
             responseDataByteCount: responseDataByteCount)

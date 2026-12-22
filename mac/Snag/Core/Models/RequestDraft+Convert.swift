@@ -65,7 +65,7 @@ extension RequestDraftData {
         )
     }
 
-    private static func isJSONBody(_ base64: String?) -> Bool {
+    static func isJSONBody(_ base64: String?) -> Bool {
         guard let base64, let data = Data(base64Encoded: base64), !data.isEmpty,
               let object = try? JSONSerialization.jsonObject(with: data) else { return false }
         return object is [String: Any] || object is [Any]

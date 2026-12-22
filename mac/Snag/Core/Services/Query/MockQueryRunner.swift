@@ -29,12 +29,7 @@ struct MockQueryRunner {
                     return Client(target: target, supportsMocks: device.supportsMocks)
                 }
             },
-            packet: { id in
-                for device in controller.projectControllers.flatMap(\.deviceControllers) {
-                    if let packet = device.packets.last(where: { $0.id == id }) { return packet }
-                }
-                return nil
-            },
+            packet: { controller.packet(id: $0) },
             secrets: SecretVisibility.shared.rules)
     }
 

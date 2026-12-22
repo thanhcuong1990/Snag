@@ -6,6 +6,8 @@ enum SnagConstants {
     static let addressFilterPersistenceKey = "addressFilterPersistence"
     static let recentSearchesKey = "recentSearches"
     static let showOnlyLocalDevicesKey = "showOnlyLocalDevices"
+    static let keepsCollectingLogsKey = "keepsCollectingLogs"
+    static let allowsResendQueriesKey = "allowsResendQueries"
     static let collapsedSidebarItemsKey = "collapsedSidebarItems"
     static let detailsBesideListKey = "detailsBesideList"
     static let detailsBesideSplitRatioKey = "detailsBesideSplitRatio"

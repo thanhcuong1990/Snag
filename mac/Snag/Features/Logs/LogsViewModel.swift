@@ -34,6 +34,7 @@ class LogsViewModel: ObservableObject {
         }
         set {
             SnagController.shared.selectedProjectController?.selectedDeviceController?.isLogsPaused = newValue
+            SnagController.shared.updateLogStreaming()
         }
     }
     

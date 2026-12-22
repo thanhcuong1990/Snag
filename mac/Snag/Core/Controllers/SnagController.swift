@@ -25,7 +25,8 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
 
     @Published var route: MainContentRoute = .network {
         didSet {
-            updateLogStreamingState()
+            if route != .logs { projectControllers.flatMap(\.deviceControllers).forEach { $0.isLogsPaused = false } }
+            updateLogStreaming()
             markOpenDeviceSeen()
         }
     }
@@ -33,7 +34,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     @Published var selectedProjectController: SnagProjectController? {
         didSet {
             NotificationCenter.default.post(name: SnagNotifications.didSelectProject, object: nil)
-            updateLogStreamingState()
+            updateLogStreaming()
             markOpenDeviceSeen()
         }
     }
@@ -69,7 +70,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
 
     
     @objc private func handleDeviceSelection() {
-        self.updateLogStreamingState()
+        self.updateLogStreaming()
         self.markOpenDeviceSeen()
     }
 
@@ -79,21 +80,42 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         publisher.handleSystemWake()
     }
     
-    private func updateLogStreamingState() {
-        for project in self.projectControllers {
-            for device in project.deviceControllers {
-                let isSelected = (project == self.selectedProjectController) && (device == project.selectedDeviceController)
-                let shouldStream = isSelected && (self.route == .logs)
+    /// How long logs keep coming after a tool or script asks for them.
+    static let logCollectionTime: TimeInterval = 30 * 60
+    private var logsWantedUntil = Date.distantPast
+    private var logCollectionEnd: Task<Void, Never>?
 
-                // Update isLogsPaused state only if it differs from the desired state
-                // isLogsPaused needs to be false if streaming is desired
-                if device.isLogsPaused == shouldStream {
-                    device.isLogsPaused = !shouldStream
-                }
+    /// Whether apps send their logs while the Logs tab is closed.
+    var isCollectingLogs: Bool { SettingsManager.shared.keepsCollectingLogs || Date() < logsWantedUntil }
+
+    func collectLogsForAWhile() {
+        logsWantedUntil = Date().addingTimeInterval(Self.logCollectionTime)
+        updateLogStreaming()
+        logCollectionEnd?.cancel()
+        logCollectionEnd = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(Self.logCollectionTime))) != nil else { return }
+            self?.updateLogStreaming()
+        }
+    }
+
+    func updateLogStreaming() {
+        let collectsAll = isCollectingLogs
+        for project in projectControllers {
+            for device in project.deviceControllers {
+                let isOpen = route == .logs && project == selectedProjectController && device == project.selectedDeviceController
+                device.setStreamingLogs((isOpen || collectsAll) && !device.isLogsPaused)
             }
         }
     }
-    
+
+    /// A captured request, whichever app and device sent it.
+    func packet(id: String) -> SnagPacket? {
+        for device in projectControllers.flatMap(\.deviceControllers) {
+            if let packet = device.packets.last(where: { $0.id == id }) { return packet }
+        }
+        return nil
+    }
+
     /// The device whose requests are on screen.
     private var openDevice: SnagDeviceController? {
         route == .network ? selectedProjectController?.selectedDeviceController : nil
@@ -135,12 +157,13 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
         noteFailure(packet)
 
-        FixtureCaptureService.shared.record(packet)
+        // A fixture holds what the app received.
+        if packet.requestInfo?.resentFrom == nil { FixtureCaptureService.shared.record(packet) }
         TrafficHistory.shared.record(packet)
         
         // Ensure log streaming state is correct for new devices
         if packet.device != nil {
-            updateLogStreamingState()
+            updateLogStreaming()
         }
     }
     

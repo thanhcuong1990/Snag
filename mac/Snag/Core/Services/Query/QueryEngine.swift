@@ -30,6 +30,11 @@ struct QuerySnapshot: Sendable {
     let devices: [Device]
     /// Masks secrets in replies to queries that do not ask to reveal them.
     let secrets: SecretRules
+    var connectedApps = 0
+    var isCollectingLogs = false
+    var allowsResend = false
+    /// What a reader of the logs should know, such as that Snag only now began to collect them.
+    var logsNote: String?
 }
 
 /// Answers a validated query from a snapshot, with no access to app state.
@@ -43,7 +48,10 @@ struct QueryEngine: Sendable {
             return Self.encode(StatusResult(
                 appVersion: snapshot.appVersion,
                 devices: snapshot.devices.count,
-                requests: snapshot.devices.reduce(0) { $0 + $1.packets.count }))
+                requests: snapshot.devices.reduce(0) { $0 + $1.packets.count },
+                connectedApps: snapshot.connectedApps,
+                collectingLogs: snapshot.isCollectingLogs,
+                resendAllowed: snapshot.allowsResend))
         case .devices:
             return Self.encode(devices(matching: request).map(DeviceRow.init))
         case .requests:
@@ -51,9 +59,11 @@ struct QueryEngine: Sendable {
         case .request:
             return Self.encode(try detail(for: request))
         case .logs:
-            return Self.encode(logs(matching: request))
+            return Self.encode(logs(matching: request), note: snapshot.logsNote)
         case .compare:
             return Self.encode(try comparison(for: request))
+        case .wait:
+            throw .badRequest("“wait” is answered as requests arrive, not from a snapshot.")
         }
     }
 
@@ -93,6 +103,36 @@ struct QueryEngine: Sendable {
         let limit = request.limit ?? QueryRequest.defaultRequestLimit
         return Self.newest(matches, limit: limit, time: \.packet.time)
             .map { RequestRow(packet: $0.packet, device: $0.device, now: snapshot.takenAt, secrets: secrets(for: request)) }
+    }
+
+    // MARK: - Waiting
+
+    func finishedIds() -> Set<String> {
+        Set(snapshot.devices.flatMap(\.packets).filter { !$0.info.isAwaitingResponse }.map(\.id))
+    }
+
+    /// The newest match that has its response. `since` counts from when Snag first saw a request,
+    /// because the device's clock can differ from the clock of whoever is waiting.
+    func finished(matching request: QueryRequest, except seen: Set<String>) -> String? {
+        waited(matching: request) { !$0.info.isAwaitingResponse && !seen.contains($0.id) }
+            .max { $0.receivedAt < $1.receivedAt }?.id
+    }
+
+    func pending(matching request: QueryRequest) -> [String] {
+        var request = request
+        request.status = []
+        return waited(matching: request) { Self.state(of: $0, at: snapshot.takenAt) == "pending" }.map(\.id)
+    }
+
+    private func waited(
+        matching request: QueryRequest, where isWanted: (QuerySnapshot.Packet) -> Bool
+    ) -> [QuerySnapshot.Packet] {
+        var filter = request
+        filter.since = nil
+        // A resent request says nothing about what the app does.
+        return devices(matching: request).flatMap(\.packets).filter { packet in
+            packet.info.resentFrom == nil && isWanted(packet) && request.since.map { packet.receivedAt >= $0 } ?? true && matches(packet, filter)
+        }
     }
 
     /// The last `limit` items by time, oldest first, keeping arrival order for equal times.
@@ -203,13 +243,14 @@ struct QueryEngine: Sendable {
     private struct Reply<Result: Encodable>: Encodable {
         let ok = true
         let result: Result
+        let note: String?
     }
 
-    static func encode<Result: Encodable>(_ result: Result) -> Data {
+    static func encode<Result: Encodable>(_ result: Result, note: String? = nil) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         do {
-            return try encoder.encode(Reply(result: result))
+            return try encoder.encode(Reply(result: result, note: note))
         } catch {
             preconditionFailure("Query results hold only strings and numbers, yet encoding failed: \(error)")
         }
@@ -224,6 +265,9 @@ private struct StatusResult: Encodable {
     let appVersion: String?
     let devices: Int
     let requests: Int
+    let connectedApps: Int
+    let collectingLogs: Bool
+    let resendAllowed: Bool
 }
 
 private struct DeviceRow: Encodable {
@@ -268,6 +312,8 @@ private struct RequestRow: Encodable {
     let responseType: String?
     /// The mock rule that answered the request, when one did.
     let mockId: String?
+    /// The captured request this one repeats. Snag sent it, not the app.
+    let resentFrom: String?
     /// Why the request failed.
     let error: String?
     let app: String?
@@ -295,6 +341,7 @@ private struct RequestRow: Encodable {
         responseBytes = info.responseDataByteCount
         responseType = info.responseContentType
         mockId = info.mockId
+        resentFrom = info.resentFrom
         error = secrets.flatMap { rules in info.error.map { SecretMasking.maskText($0, rules: rules) } } ?? info.error
         app = packet.app
         bundleId = packet.bundleId

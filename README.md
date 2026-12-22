@@ -91,7 +91,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
 - **Import** — paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postman Collection v2.1**, or **raw HTTP/1.1** wire format. Snag auto-detects the format.
 - **Export** — bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.
-- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, and adds mock responses, so a script or an AI agent can work with captured traffic without the UI. `snag-query mcp` serves the same commands as MCP tools.
+- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, and waits for the next matching request, resends one and adds mock responses, so a script or an AI agent can work with captured traffic without the UI. `snag-query mcp` serves the same commands as MCP tools, and **Settings → Connect an AI tool** copies the setup for yours.
 - **Copy for AI** — copy a request as Markdown (status, timing, headers, pretty-printed body) ready to paste into a chat, with secrets masked.
 - **Secrets hidden by default** — tokens, passwords, cookies, API keys, session IDs and device IDs show as `Bearer ••••••••a1b2` in URLs, headers, the cURL tab and JSON or form bodies up to 2 MB. **Show Secrets** (⇧⌘E) reveals them until Snag quits; the eye next to a header or query value reveals that one value, and its **Copy Value** menu copies it as captured. Resend and Edit & Resend always use the captured values. Logs are free text, so Snag masks the forms it recognizes there: `name=value` and `name: value` pairs, cookies, URL passwords, Bearer and Basic credentials, and JWTs. Add your own names under **Settings** (⌘,).
 - **Compare two requests** — right-click one and choose **Select for Compare**, then right-click another and choose **Compare with…**, or ⌘-click a second row to compare it with the selected one. A window lists what differs in the URL, query, headers and bodies; JSON values show their path, such as `$.items[2].price`. A changed token is reported even while its value is hidden.
@@ -101,7 +101,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Request overview** — shows how long a request took and what it sent and received, next to the app's last 20 calls to the same endpoint. It says when a request was much slower than usual or when the endpoint last worked, and opens **Compare** with that call. Numeric and UUID path parts are ignored, so `/items/1` and `/items/2` count as one endpoint. GraphQL requests have no history, because every operation shares one URL.
 - **Failed requests** — a request that got no response shows as **Failed** with the reason, such as “Host not found” or “Could not connect to the server”. A response that broke off keeps its status and shows the reason above its headers. The reason also appears in **Copy for AI**, **Compare**, search and `snag-query`. Needs Snag SDK 2.4.0 or later in the app.
 - **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
-- **Settings** — appearance, language, where details appear, which devices to show, and extra secret names (⌘,).
+- **Settings** — appearance, language, where details appear, which devices to show, extra secret names, and how AI tools connect (⌘,).
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
 
 ### 🔐 Device Connection
@@ -132,7 +132,7 @@ A URL scheme is open to anything on the machine, a web page included, so Snag wr
 
 ### Query captured traffic from the command line
 
-`scripts/snag-query` reads what the running Snag has captured. It needs Python 3 (`python3`), which macOS installs with the Command Line Tools.
+`scripts/snag-query` reads what the running Snag has captured. The app includes a copy at `Snag.app/Contents/Resources/snag-query`. It needs Python 3 (`python3`), which macOS installs with the Command Line Tools.
 
 ```bash
 scripts/snag-query status                                  # is Snag up, and how much has it seen
@@ -143,6 +143,8 @@ scripts/snag-query request <id> --max-body 4096            # headers, bodies and
 scripts/snag-query request <id> --reveal                   # with tokens, passwords and cookies as captured
 scripts/snag-query compare <id> <other id>                 # what differs between two requests
 scripts/snag-query logs --device <simulator UDID> --level error --since 5m
+scripts/snag-query wait --url /api/cart --timeout 60       # the app's next request to it, in full, once it is answered
+scripts/snag-query resend <id> --header 'X-Debug: 1'       # send it again from the Mac and print the result
 scripts/snag-query mock add --from <id> --status 503       # answer that request with a 503 from now on
 scripts/snag-query mock add --bundle com.example.app --url '*/v1/cart' --body '{"items":[]}' --delay 2000
 scripts/snag-query mock list
@@ -153,17 +155,20 @@ scripts/snag-query mock off all                            # also: on, remove
 - `--status` takes codes (`404`), classes (`4xx`), `pending` and `timeout` (no response 60 seconds after the request started), comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks at the method, status, headers and text bodies up to 1 MB. Replies mask secrets as the window does, including your own secret names; `--reveal` returns them as captured.
 - `--device` matches a device id, or a device name exactly. `--bundle` matches the app that sent each request, which stays correct when two apps share a simulator.
 - `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB), and a `snag://request/<id>` link that opens the request in Snag.
-- Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}` or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable.
+- `wait` takes the filters of `requests` and returns the app's next match that has its response, in full. It gives up after `--timeout` seconds (default 30, at most 120) with exit code 1. Start it before the action in the app, or pass `--since 10s` to count requests that already arrived.
+- `resend` sends a captured request from your Mac with its captured tokens, prints the result, and lists it in Snag marked **RESENT**. `--method`, `--url`, `--header` and `--body` replace parts of it; an empty header value or body removes it. It is a real request that can change data, so it is off until you turn on **Settings → Let AI tools and scripts resend requests**. It goes only to the server the request was captured from, and does not follow redirects.
+- `logs` works with the Logs tab closed: each query makes connected apps send their logs for the next 30 minutes. Logs from before the first query are missing, and the reply says so in a `note`. **Settings → Collect logs while the Logs tab is closed** keeps them coming all the time.
+- Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}`, with an optional `note`, or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable.
 
 #### Use it from an AI agent (MCP)
 
-`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare`, `snag_logs`, `snag_mocks`, `snag_mock_add`, `snag_mock_set` and `snag_mock_remove`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`, and `statusCode`, `delayMs` and `headers` for a mock's `--status`, `--delay` and `--header`), so an agent sees secrets masked unless it asks for them. To add it to Claude Code:
+`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare`, `snag_logs`, `snag_wait`, `snag_resend`, `snag_mocks`, `snag_mock_add`, `snag_mock_set` and `snag_mock_remove`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`, and `statusCode`, `delayMs` and `headers` for a mock's `--status`, `--delay` and `--header`, and `timeoutSeconds` for `--timeout`), so an agent sees secrets masked unless it asks for them. **Settings → Connect an AI tool** in Snag copies the command for Claude Code or Codex, or the JSON for other tools. For Claude Code it is:
 
 ```bash
-claude mcp add snag -- /path/to/Snag/scripts/snag-query mcp
+claude mcp add --scope user snag -- /Applications/Snag.app/Contents/Resources/snag-query mcp
 ```
 
-Only the `mock` commands change anything: they decide what an app receives, and never touch captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
+Only the `mock` commands and `resend` change anything: mocks decide what an app receives, and `resend` sends a real request. None of them alters captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 
 ### Release a version
 

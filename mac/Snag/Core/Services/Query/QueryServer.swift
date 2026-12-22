@@ -141,29 +141,77 @@ final class QueryServer {
 
         let reply: Data
         do {
-            let line = try readLine(client)
-            if let mockQuery = try MockQuery.parse(line) {
-                let rows = DispatchQueue.main.sync {
-                    MainActor.assumeIsolated { () -> Result<[MockRow], QueryError> in
-                        do throws(QueryError) {
-                            return .success(try MockQueryRunner.live().run(mockQuery))
-                        } catch {
-                            return .failure(error)
-                        }
-                    }
-                }
-                reply = QueryEngine.encode(try rows.get())
-            } else {
-                let request = try QueryRequest.parse(line, now: Date())
-                let snapshot = DispatchQueue.main.sync {
-                    MainActor.assumeIsolated { QuerySnapshotBuilder.capture(for: request) }
-                }
-                reply = try QueryEngine(snapshot: snapshot).reply(to: request)
-            }
+            reply = try answer(readLine(client))
         } catch {
             reply = QueryEngine.errorReply(error)
         }
         write(reply + Data("\n".utf8), to: client)
+    }
+
+    nonisolated private static func answer(_ line: Data) throws(QueryError) -> Data {
+        if let mockQuery = try MockQuery.parse(line) {
+            return QueryEngine.encode(try onMain { () throws(QueryError) in try MockQueryRunner.live().run(mockQuery) })
+        }
+        if let resend = try ResendQuery.parse(line) {
+            return try answer(resend)
+        }
+        let request = try QueryRequest.parse(line, now: Date())
+        if request.command == .wait { return try wait(for: request) }
+        let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
+        return try QueryEngine(snapshot: snapshot).reply(to: request)
+    }
+
+    nonisolated private static func answer(_ resend: ResendQuery) throws(QueryError) -> Data {
+        let finished = DispatchSemaphore(value: 0)
+        let id = try onMain { () throws(QueryError) in
+            try RequestResender.start(resend) { finished.signal() }
+        }
+        // A request still running by then is returned as pending.
+        _ = finished.wait(timeout: .now() + RequestResender.timeout + 1)
+        return try detail(id: id, maxBodyBytes: resend.maxBodyBytes, reveal: resend.reveal)
+    }
+
+    nonisolated private static func wait(for request: QueryRequest) throws(QueryError) -> Data {
+        let seconds = request.timeoutSeconds ?? QueryRequest.defaultWaitSeconds
+        let deadline = DispatchTime.now() + .seconds(seconds)
+        let changed = DispatchSemaphore(value: 0)
+        let waiter = try onMain { () throws(QueryError) in RequestWaiter(for: request, changed: changed) }
+        defer { DispatchQueue.main.async { waiter.stop() } }
+        while true {
+            if let id = try onMain({ () throws(QueryError) in waiter.match() }) {
+                return try detail(id: id, maxBodyBytes: request.maxBodyBytes, reveal: request.reveal)
+            }
+            guard changed.wait(timeout: deadline) == .success else {
+                throw try onMain { () throws(QueryError) in waiter.timeoutError(seconds: seconds) }
+            }
+            // One look covers every request of a burst.
+            Thread.sleep(forTimeInterval: 0.05)
+            while changed.wait(timeout: .now()) == .success {}
+        }
+    }
+
+    nonisolated private static func detail(id: String, maxBodyBytes: Int?, reveal: Bool) throws(QueryError) -> Data {
+        var request = QueryRequest(command: .request)
+        request.id = id
+        request.maxBodyBytes = maxBodyBytes
+        request.reveal = reveal
+        let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
+        return try QueryEngine(snapshot: snapshot).reply(to: request)
+    }
+
+    nonisolated private static func onMain<Value: Sendable>(
+        _ body: @MainActor () throws(QueryError) -> Value
+    ) throws(QueryError) -> Value {
+        let result = DispatchQueue.main.sync {
+            MainActor.assumeIsolated { () -> Result<Value, QueryError> in
+                do throws(QueryError) {
+                    return .success(try body())
+                } catch {
+                    return .failure(error)
+                }
+            }
+        }
+        return try result.get()
     }
 
     nonisolated private static func readLine(_ client: Int32) throws(QueryError) -> Data {
@@ -208,6 +256,7 @@ final class QueryServer {
 enum QuerySnapshotBuilder {
 
     static func capture(for request: QueryRequest) -> QuerySnapshot {
+        let logsNote = request.command == .logs ? collectLogs(from: request.device) : nil
         let curlId = request.command == .request ? request.id : nil
         let rules = SecretVisibility.shared.rules
         let curlRules = request.reveal ? nil : rules
@@ -224,7 +273,28 @@ enum QuerySnapshotBuilder {
                 logs: [.logs, .devices].contains(request.command) ? group.flatMap(\.logs) : [])
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return QuerySnapshot(takenAt: Date(), appVersion: version, devices: devices, secrets: rules)
+        let controller = SnagController.shared
+        return QuerySnapshot(
+            takenAt: Date(), appVersion: version, devices: devices, secrets: rules,
+            connectedApps: controller.connectedClients.count,
+            isCollectingLogs: controller.isCollectingLogs,
+            allowsResend: SettingsManager.shared.allowsResendQueries,
+            logsNote: logsNote)
+    }
+
+    /// Keeps logs coming after a query for them, and says why some can be missing.
+    private static func collectLogs(from device: String?) -> String? {
+        let connected = SnagController.shared.projectControllers.flatMap(\.deviceControllers).filter { controller in
+            controller.isConnected && (device == nil || controller.deviceName == device
+                || controller.deviceId?.caseInsensitiveCompare(device ?? "") == .orderedSame)
+        }
+        let wereSilent = connected.contains { !$0.isStreamingLogs }
+        SnagController.shared.collectLogsForAWhile()
+        if connected.isEmpty { return "No matching app is connected to Snag, so no new logs can arrive." }
+        if connected.contains(where: \.isLogsPaused) { return "Logs are paused in Snag’s Logs tab." }
+        guard wereSilent else { return nil }
+        let minutes = Int(SnagController.logCollectionTime / 60)
+        return "Snag was not collecting logs until now, so earlier ones are missing. Repeat the action in the app and ask again. Snag keeps collecting for \(minutes) minutes after each query for logs."
     }
 
     private static func packets(
