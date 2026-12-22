@@ -1,48 +1,23 @@
 import SwiftUI
 
-/// Names and values, in sections that scroll together.
-struct KeyValueSections: View {
-    struct Section: Identifiable {
-        let title: String?
-        let viewModel: KeyValueViewModel
-
-        var id: ObjectIdentifier { ObjectIdentifier(viewModel) }
-    }
-
-    let sections: [Section]
+struct KeyValueList: View {
+    @ObservedObject var viewModel: KeyValueViewModel
     let isRaw: Bool
     let emptyTitle: String
 
     var body: some View {
-        let shown = sections.filter { !$0.viewModel.items.isEmpty }
-        if shown.isEmpty {
+        if viewModel.items.isEmpty {
             EmptyMessage(icon: "list.bullet.rectangle", title: emptyTitle)
-        } else if isRaw {
-            CodeTextView(text: shown.compactMap { $0.viewModel.keyValueRepresentation?.rawString }.joined(separator: "\n\n"))
+        } else if isRaw, let text = viewModel.keyValueRepresentation?.rawString {
+            CodeTextView(text: text)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { section in
-                        if let title = section.title { SectionTitle(title: title) }
-                        KeyValueRows(viewModel: section.viewModel)
-                    }
+                    KeyValueRows(viewModel: viewModel)
                 }
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
             }
         }
-    }
-}
-
-struct SectionTitle: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.snag(.label, .semibold))
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

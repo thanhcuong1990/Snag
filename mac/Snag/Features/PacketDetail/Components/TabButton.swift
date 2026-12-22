@@ -32,28 +32,58 @@ struct TabButton: View {
     }
 }
 
-/// Tabs in a row, or one menu when the pane is too narrow to show them all.
+/// Tabs in a row, in named groups, or one menu when the pane is too narrow to show them all.
 struct TabRow<Tab: Hashable>: View {
     struct Item {
         let tab: Tab
         let title: String
         var badge: String?
+        /// The name in the menu, which has no group names beside it.
+        var menuTitle: String?
     }
 
-    let items: [Item]
+    struct Group {
+        let title: String?
+        let items: [Item]
+    }
+
+    let groups: [Group]
     @Binding var selection: Tab
+
+    init(groups: [Group], selection: Binding<Tab>) {
+        self.groups = groups
+        _selection = selection
+    }
+
+    init(items: [Item], selection: Binding<Tab>) {
+        self.init(groups: [Group(title: nil, items: items)], selection: selection)
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) {
-                ForEach(items, id: \.tab) { item in
-                    TabButton(title: item.title, badge: item.badge, isSelected: selection == item.tab) {
-                        selection = item.tab
+                ForEach(groups.indices, id: \.self) { index in
+                    if index > 0 { Color.separator.frame(width: 1, height: 14) }
+                    if let title = groups[index].title {
+                        Text(title)
+                            .font(.snag(.label, .semibold))
+                            .fixedSize()
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    ForEach(groups[index].items, id: \.tab) { item in
+                        TabButton(title: item.title, badge: item.badge, isSelected: selection == item.tab) {
+                            selection = item.tab
+                        }
+                        .accessibilityLabel(item.menuTitle ?? item.title)
                     }
                 }
             }
             Picker("", selection: $selection) {
-                ForEach(items, id: \.tab) { Text($0.title).tag($0.tab) }
+                ForEach(groups.indices, id: \.self) { index in
+                    Section {
+                        ForEach(groups[index].items, id: \.tab) { Text($0.menuTitle ?? $0.title).tag($0.tab) }
+                    }
+                }
             }
             .pickerStyle(.menu)
             .labelsHidden()

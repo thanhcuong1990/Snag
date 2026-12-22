@@ -23,9 +23,11 @@ struct DraftResponseView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            TabRow(items: [
-                .init(tab: .body, title: "Response".localized),
-                .init(tab: .headers, title: "Headers".localized)
+            TabRow(groups: [
+                .init(title: "Response".localized, items: [
+                    .init(tab: .body, title: "Body".localized, menuTitle: "Response Body".localized),
+                    .init(tab: .headers, title: "Headers".localized, menuTitle: "Response Headers".localized)
+                ])
             ], selection: $selectedTab)
             Spacer(minLength: 0)
             Group {

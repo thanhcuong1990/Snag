@@ -5,7 +5,7 @@ struct DetailsView: View {
     @ObservedObject var languageManager = LanguageManager.shared
     @ObservedObject private var secrets = SecretVisibility.shared
 
-    @AppStorage(SnagConstants.detailTabKey) private var tab: DetailTab = .response
+    @AppStorage(SnagConstants.detailTabKey) private var tab: DetailTab = .responseBody
     @State private var isRaw = false
 
     // These outlive the open tab and follow the selection.
@@ -51,13 +51,20 @@ struct DetailsView: View {
 
     private var tabs: some View {
         HStack(spacing: 8) {
-            TabRow(items: [
-                .init(tab: .response, title: "Response".localized),
-                .init(tab: .headers, title: "Headers".localized),
-                .init(tab: .request, title: "Request".localized),
-                .init(tab: .query, title: "Query".localized, badge: query.items.isEmpty ? nil : "\(query.items.count)"),
-                .init(tab: .overview, title: "Overview".localized),
-                .init(tab: .curl, title: "cURL".localized)
+            TabRow(groups: [
+                .init(title: nil, items: [.init(tab: .overview, title: "Overview".localized)]),
+                .init(title: "Request".localized, items: [
+                    .init(tab: .requestBody, title: "Body".localized, menuTitle: "Request Body".localized),
+                    .init(tab: .requestHeaders, title: "Headers".localized, badge: count(requestHeaders),
+                          menuTitle: "Request Headers".localized),
+                    .init(tab: .query, title: "Query".localized, badge: count(query)),
+                    .init(tab: .curl, title: "cURL".localized)
+                ]),
+                .init(title: "Response".localized, items: [
+                    .init(tab: .responseBody, title: "Body".localized, menuTitle: "Response Body".localized),
+                    .init(tab: .responseHeaders, title: "Headers".localized, badge: count(responseHeaders),
+                          menuTitle: "Response Headers".localized)
+                ])
             ], selection: $tab)
             Spacer(minLength: 0)
             if let data = shownBody?.dataRepresentation {
@@ -78,22 +85,20 @@ struct DetailsView: View {
     @ViewBuilder
     private func content(_ packet: SnagPacket) -> some View {
         switch tab {
-        case .response:
+        case .responseBody:
             if info?.failedWithoutResponse == true {
                 FailedRequestView(error: info?.error.map(secrets.text))
             } else {
                 DataDetailView(viewModel: responseBody, isRaw: isRaw, emptyTitle: emptyResponse)
             }
-        case .headers:
-            KeyValueSections(sections: [
-                .init(title: "Response Headers".localized, viewModel: responseHeaders),
-                .init(title: "Request Headers".localized, viewModel: requestHeaders)
-            ], isRaw: isRaw, emptyTitle: "No headers".localized)
-        case .request:
+        case .responseHeaders:
+            KeyValueList(viewModel: responseHeaders, isRaw: isRaw, emptyTitle: "No headers".localized)
+        case .requestBody:
             DataDetailView(viewModel: requestBody, isRaw: isRaw, emptyTitle: "This request has no body".localized)
+        case .requestHeaders:
+            KeyValueList(viewModel: requestHeaders, isRaw: isRaw, emptyTitle: "No headers".localized)
         case .query:
-            KeyValueSections(sections: [.init(title: nil, viewModel: query)], isRaw: isRaw,
-                             emptyTitle: "This request has no query".localized)
+            KeyValueList(viewModel: query, isRaw: isRaw, emptyTitle: "This request has no query".localized)
         case .overview:
             OverviewView(packet: packet)
         case .curl:
@@ -103,7 +108,7 @@ struct DetailsView: View {
 
     /// Why the request failed, unless the open tab already says so.
     private var failure: String? {
-        guard let info, !(info.failedWithoutResponse && tab == .response) else { return nil }
+        guard let info, !(info.failedWithoutResponse && tab == .responseBody) else { return nil }
         return info.error.map(secrets.text) ?? (info.failedWithoutResponse ? "No response".localized : nil)
     }
 
@@ -116,38 +121,43 @@ struct DetailsView: View {
 
     private var shownBody: DataViewModel? {
         switch tab {
-        case .response: responseBody
-        case .request: requestBody
+        case .responseBody: responseBody
+        case .requestBody: requestBody
         default: nil
         }
     }
 
-    private var canShowRaw: Bool {
+    private var shownRows: KeyValueViewModel? {
         switch tab {
-        case .response, .request: shownBody?.dataRepresentation?.type == .json
-        case .headers: !responseHeaders.items.isEmpty || !requestHeaders.items.isEmpty
-        case .query: !query.items.isEmpty
-        case .overview, .curl: false
+        case .responseHeaders: responseHeaders
+        case .requestHeaders: requestHeaders
+        case .query: query
+        default: nil
         }
+    }
+
+    private func count(_ rows: KeyValueViewModel) -> String? {
+        rows.items.isEmpty ? nil : "\(rows.items.count)"
+    }
+
+    private var canShowRaw: Bool {
+        shownBody?.dataRepresentation?.type == .json || shownRows?.items.isEmpty == false
     }
 
     private var canCopy: Bool {
         switch tab {
-        case .response, .request: shownBody?.dataRepresentation != nil
-        case .headers, .query: canShowRaw
+        case .responseBody, .requestBody: shownBody?.dataRepresentation != nil
+        case .responseHeaders, .requestHeaders, .query: canShowRaw
         case .overview, .curl: info != nil
         }
     }
 
     private func copy() {
         switch tab {
-        case .response, .request:
+        case .responseBody, .requestBody:
             shownBody?.copyToClipboard()
-        case .headers:
-            Pasteboard.copy([responseHeaders, requestHeaders]
-                .compactMap { $0.keyValueRepresentation?.rawString }.joined(separator: "\n\n"))
-        case .query:
-            query.copyToClipboard()
+        case .responseHeaders, .requestHeaders, .query:
+            shownRows?.copyToClipboard()
         case .overview:
             guard let info = viewModelWrapper.packet?.displayInfo else { return }
             Pasteboard.copy(OverviewRepresentation.generateOverviewText(requestInfo: info))

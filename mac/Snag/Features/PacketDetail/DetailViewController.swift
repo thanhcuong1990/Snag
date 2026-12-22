@@ -2,7 +2,9 @@ import Cocoa
 import SwiftUI
 
 enum DetailTab: String {
-    case response, headers, request, query, overview, curl
+    case responseBody = "response", responseHeaders = "headers"
+    case requestBody = "request", requestHeaders, query, curl
+    case overview
 }
 
 class DetailViewController: BaseViewController {
