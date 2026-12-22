@@ -6,16 +6,18 @@ struct OverviewView: View {
     @ObservedObject private var languageManager = LanguageManager.shared
     @ObservedObject private var secrets = SecretVisibility.shared
     @State private var history: EndpointHistory?
+    @State private var updates = 0
 
     /// A packet object is updated in place, so its identity does not show that its response arrived.
     private struct Version: Equatable {
         let id: String?
         let status: String?
         let end: Date?
+        let updates: Int
     }
 
     private var version: Version {
-        Version(id: packet?.id, status: packet?.requestInfo?.statusCode, end: packet?.requestInfo?.endDate)
+        Version(id: packet?.id, status: packet?.requestInfo?.statusCode, end: packet?.requestInfo?.endDate, updates: updates)
     }
 
     var body: some View {
@@ -51,6 +53,9 @@ struct OverviewView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(Color(nsColor: ThemeColor.contentBarColor))
+        }
+        .onReceive(SnagController.shared.packetUpdatedPublisher) { updated in
+            if updated.id == packet?.id { updates += 1 }
         }
         .onChange(of: version, initial: true) {
             let device = SnagController.shared.selectedProjectController?.selectedDeviceController
