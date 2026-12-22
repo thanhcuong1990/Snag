@@ -18,67 +18,6 @@ class DetailViewModelWrapper: ObservableObject {
     }
 }
 
-class OverviewViewModel: BaseViewModel {
-    @Published var overviewRepresentation: ContentRepresentation?
-    @Published var isLoading: Bool = false
-    private var parseTask: Task<Void, Never>?
-
-    deinit { parseTask?.cancel() }
-
-    func register() {
-         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectPacket, object: nil)
-         SnagController.shared.packetUpdatedPublisher
-             .sink { [weak self] packet in self?.didUpdatePacket(packet) }
-             .store(in: &cancellables)
-         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectSavedPacket, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didChangeSecretVisibility, object: nil)
-    }
-
-    @objc func didSelectPacket() {
-        self.update()
-    }
-
-    func didUpdatePacket(_ packet: SnagPacket) {
-        if let selectedPacket = SnagController.shared.currentSelectedPacket,
-           packet.packetId == selectedPacket.packetId {
-            self.update()
-        }
-    }
-
-    func update() {
-        parseTask?.cancel()
-
-        guard let packet = SnagController.shared.currentSelectedPacket,
-              let requestInfo = packet.displayInfo else {
-            self.overviewRepresentation = nil
-            self.isLoading = false
-            self.onChange?()
-            return
-        }
-        
-        self.isLoading = true
-        
-        parseTask = Task {
-            if Task.isCancelled { return }
-            
-            // Move expensive generation to detached task
-            let overviewText = await Task.detached(priority: .userInitiated) {
-                return OverviewRepresentation.generateOverviewText(requestInfo: requestInfo)
-            }.value
-            
-            if !Task.isCancelled {
-                await MainActor.run {
-                    self.overviewRepresentation = OverviewRepresentation(overviewString: overviewText)
-                    self.isLoading = false
-                    self.onChange?()
-                }
-            }
-        }
-    }
-    
-    func copyTextToClipboard() { overviewRepresentation?.copyToClipboard() }
-}
-
 class CurlViewModel: BaseViewModel {
     @Published var curlRepresentation: ContentRepresentation?
     @Published var isLoading: Bool = false

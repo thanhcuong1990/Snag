@@ -17,6 +17,7 @@
 		C0FFEE0151A9000000000007 /* RequestSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000008 /* RequestSearchTests.swift */; };
 		C0FFEE0151A9000000000009 /* SecretMaskingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000000A /* SecretMaskingTests.swift */; };
 		C0FFEE0151A900000000000B /* RequestComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000000C /* RequestComparisonTests.swift */; };
+		C0FFEE0151A9000000000040 /* EndpointHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000041 /* EndpointHistoryTests.swift */; };
 		C0FFEE0151A900000000000D /* TrafficStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000000E /* TrafficStoreTests.swift */; };
 		C0FFEE0151A900000000000F /* MockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000010 /* MockTests.swift */; };
 		A5C0FE922F18BAC1001B195F /* FixtureCaptureFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */; };
@@ -59,6 +60,7 @@
 		C0FFEE0151A9000000000008 /* RequestSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestSearchTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000000A /* SecretMaskingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretMaskingTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000000C /* RequestComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestComparisonTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A9000000000041 /* EndpointHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndpointHistoryTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000000E /* TrafficStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrafficStoreTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000010 /* MockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTests.swift; sourceTree = "<group>"; };
 		A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureCaptureFilterTests.swift; sourceTree = "<group>"; };
@@ -175,6 +177,7 @@
 				C0FFEE0151A9000000000008 /* RequestSearchTests.swift */,
 				C0FFEE0151A900000000000A /* SecretMaskingTests.swift */,
 				C0FFEE0151A900000000000C /* RequestComparisonTests.swift */,
+				C0FFEE0151A9000000000041 /* EndpointHistoryTests.swift */,
 				C0FFEE0151A900000000000E /* TrafficStoreTests.swift */,
 				C0FFEE0151A9000000000010 /* MockTests.swift */,
 				A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */,
@@ -362,6 +365,7 @@
 				C0FFEE0151A9000000000007 /* RequestSearchTests.swift in Sources */,
 				C0FFEE0151A9000000000009 /* SecretMaskingTests.swift in Sources */,
 				C0FFEE0151A900000000000B /* RequestComparisonTests.swift in Sources */,
+				C0FFEE0151A9000000000040 /* EndpointHistoryTests.swift in Sources */,
 				C0FFEE0151A900000000000D /* TrafficStoreTests.swift in Sources */,
 				C0FFEE0151A900000000000F /* MockTests.swift in Sources */,
 				A5C0FE922F18BAC1001B195F /* FixtureCaptureFilterTests.swift in Sources */,

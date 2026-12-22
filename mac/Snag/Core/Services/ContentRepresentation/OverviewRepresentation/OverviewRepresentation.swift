@@ -1,6 +1,6 @@
-import Cocoa
+import Foundation
 
-class OverviewRepresentation: ContentRepresentation  {
+enum OverviewRepresentation {
 
     nonisolated private static let durationFormatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -10,21 +10,6 @@ class OverviewRepresentation: ContentRepresentation  {
         return f
     }()
 
-    @MainActor
-    init(overviewString: String) {
-        super.init()
-        self.rawString = overviewString
-    }
-
-    @MainActor
-    init(requestInfo: SnagRequestInfo?) {
-        super.init()
-
-        if let requestInfo {
-            self.rawString = Self.generateOverviewText(requestInfo: requestInfo)
-        }
-    }
-    
     nonisolated static func generateOverviewText(requestInfo: SnagRequestInfo) -> String {
         var overviewString = ""
         
@@ -72,16 +57,6 @@ class OverviewRepresentation: ContentRepresentation  {
     }
 
     nonisolated static func formatBytes(_ bytes: Int) -> String {
-        if bytes < 1024 {
-            return "\(bytes) B"
-        } else if bytes < 1024 * 1024 {
-            return String(format: "%.1f KB", Double(bytes) / 1024)
-        } else {
-            return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
-        }
-    }
-    
-    private func formatBytes(_ bytes: Int) -> String {
         if bytes < 1024 {
             return "\(bytes) B"
         } else if bytes < 1024 * 1024 {

@@ -53,12 +53,4 @@ class ContentRepresentationParser {
         
         return keyValueRepresentation
     }
-    
-    @MainActor
-    static func overviewRepresentation(requestInfo: SnagRequestInfo) -> ContentRepresentation {
-        
-        let overviewRepresentation = OverviewRepresentation(requestInfo: requestInfo)
-        
-        return overviewRepresentation
-    }
 }
