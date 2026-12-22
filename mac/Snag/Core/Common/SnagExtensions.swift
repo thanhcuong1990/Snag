@@ -52,14 +52,9 @@ extension URL {
 
 extension Dictionary where Key == String, Value == String {
     
+    /// Sorted by name, since a dictionary has no order of its own.
     func toKeyValueArray() -> [KeyValue] {
-        
-        var array = [KeyValue]()
-        
-        for key in self.keys {
-            array.append(KeyValue(key: key, value: self[key]))
-        }
-        
-        return array
+        sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+            .map { KeyValue(key: $0.key, value: $0.value) }
     }
 }

@@ -24,10 +24,10 @@ struct OverviewView: View {
             if let packet, let info = packet.requestInfo {
                 VStack(alignment: .leading, spacing: 0) {
                     OverviewFigures(packet: packet, info: info, history: history)
-                    Divider()
+                    Color.separator.frame(height: 1)
                     if let history, history.calls.count > 1 {
                         EndpointHistoryView(history: history)
-                        Divider()
+                        Color.separator.frame(height: 1)
                     }
                     OverviewDetails(packet: packet, info: info)
                 }

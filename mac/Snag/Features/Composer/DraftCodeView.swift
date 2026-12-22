@@ -26,7 +26,6 @@ struct DraftCodeView: View {
                 headerBar
                 Divider()
                 CodeTextView(text: snippet)
-                    .padding(.vertical, 4)
                 Divider()
                 statusFooter
             }

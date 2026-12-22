@@ -14,8 +14,6 @@ struct CurlView: View {
                     }
                 }
                 CurlHighlightedTextView(text: viewModel.curlRepresentation?.rawString ?? "")
-                    .padding(.vertical, 8)
-                    .padding(.leading, 8)
             }
         }
     }

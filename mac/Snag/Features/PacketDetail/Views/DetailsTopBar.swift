@@ -57,7 +57,7 @@ struct DetailsTopBar: View {
                 Text(title.name)
                     .font(.snag(.title, .semibold))
                     .truncationMode(.middle)
-                Text(title.detail)
+                Text(title.host)
                     .font(.snag(.label))
                     .foregroundStyle(Color.secondaryLabelColor)
                     .truncationMode(.tail)

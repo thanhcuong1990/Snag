@@ -133,11 +133,14 @@ struct DraftResponseView: View {
     private var headersView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach((draft.lastRun?.responseHeaders ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, value in
-                    KeyValueRow(name: name, value: value, copied: value) {}
+                let headers = (draft.lastRun?.responseHeaders ?? [:]).toKeyValueArray()
+                let nameWidth = NameColumn.width(for: headers.compactMap(\.key))
+                ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+                    KeyValueRow(name: header.key ?? "", value: header.value ?? "", copied: header.value ?? "",
+                                nameWidth: nameWidth, isCode: true) {}
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 4)
         }
     }
 }

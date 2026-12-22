@@ -62,9 +62,9 @@
       }
 
       body {
-        font-family: "SF Mono", "Monaco", "Menlo", "Consolas", monospace;
-        font-size: 11px;
-        line-height: 18px;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 12px;
+        line-height: 20px;
         background: var(--bg-color);
         color: var(--bracket-color);
         overflow: hidden;
@@ -104,7 +104,7 @@
       }
 
       .fold-row {
-        height: 18px;
+        height: 20px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -144,14 +144,14 @@
       }
 
       .line-numbers {
-        width: 32px;
-        padding: 8px 4px 8px 8px;
+        min-width: 36px;
+        padding: 8px 4px 8px 12px;
         text-align: right;
         color: var(--line-number-color);
       }
 
       .line-number {
-        height: 18px;
+        height: 20px;
       }
 
       .json-content {
@@ -162,7 +162,7 @@
       }
 
       .json-line {
-        height: 18px;
+        height: 20px;
         white-space: nowrap;
         position: relative;
         padding-left: 8px;
@@ -395,16 +395,16 @@
       }
 
       ::-webkit-scrollbar-track {
-        background: var(--bg-color);
+        background: transparent;
       }
 
       ::-webkit-scrollbar-thumb {
-        background: #c1c1c1;
+        background: rgba(128, 128, 128, 0.45);
         border-radius: 5px;
       }
 
       ::-webkit-scrollbar-thumb:hover {
-        background: #a8a8a8;
+        background: rgba(128, 128, 128, 0.7);
       }
 
       ::-webkit-scrollbar-corner {
@@ -698,11 +698,11 @@
 
           // Add indent guides
           for (var i = 0; i < depth; i++) {
-            var left = i * this.indentSize * 6.6 + 4; // 6.6px per character for 11px font
+            var left = i * this.indentSize;
             html +=
-              '<span class="indent-guide" style="left: ' +
+              '<span class="indent-guide" style="left: calc(' +
               left +
-              'px;"></span>';
+              'ch + 3px);"></span>';
           }
 
           // Add the actual indent spacing

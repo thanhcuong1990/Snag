@@ -9,16 +9,16 @@ final class RequestListTests: XCTestCase {
     func testMediaIsNamedByItsFileAndOtherRequestsByTheirPath() {
         let image = RequestTitle(url: "https://img.example.net/products/9ee8/OAK%20TABLE.png?w=512&h=379")
         XCTAssertEqual(image.name, "OAK TABLE.png")
-        XCTAssertEqual(image.detail, "img.example.net, w=512 h=379")
+        XCTAssertEqual(image.detail, "img.example.net, 2 params")
 
         let api = RequestTitle(url: "http://localhost:3000/v2/orders/?q=a%26b#top")
         XCTAssertEqual(api.name, "/v2/orders/")
-        XCTAssertEqual(api.detail, "localhost:3000, q=a&b")
+        XCTAssertEqual(api.detail, "localhost:3000, 1 param")
     }
 
     func testNameSurvivesURLsThatDoNotParse() {
         XCTAssertEqual(RequestTitle(url: "https://a.example.com?token=••••1b2").name, "/")
-        XCTAssertEqual(RequestTitle(url: "https://a.example.com?token=••••1b2").detail, "a.example.com, token=••••1b2")
+        XCTAssertEqual(RequestTitle(url: "https://a.example.com?token=••••1b2").detail, "a.example.com, 1 param")
         XCTAssertEqual(RequestTitle(url: "https://a.example.com/100%/x").name, "/100%/x")
         XCTAssertEqual(RequestTitle(url: "").name, "/")
     }

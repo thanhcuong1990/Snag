@@ -18,8 +18,9 @@ struct OverviewDetails: View {
             OverviewSectionTitle(title: "Details".localized)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
+            let nameWidth = NameColumn.width(for: rows.map(\.label))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                KeyValueRow(name: row.label, value: row.shown, copied: row.captured, nameWidth: 56) {}
+                KeyValueRow(name: row.label, value: row.shown, copied: row.captured, nameWidth: nameWidth) {}
             }
         }
         .padding(.vertical, 12)
@@ -36,14 +37,6 @@ struct OverviewDetails: View {
             if let parts = URLComponents(string: url), let host = parts.host {
                 add("Host".localized, parts.port.map { "\(host):\($0)" } ?? host)
                 add("Path".localized, parts.path.isEmpty ? "/" : parts.path)
-                for (index, item) in (parts.queryItems ?? []).enumerated() {
-                    let value = item.value ?? ""
-                    let isHidden = !secrets.isRevealed && secrets.rules.isSecret(item.name)
-                    rows.append(Row(
-                        label: index == 0 ? "Query".localized : "",
-                        shown: "\(item.name)=\(isHidden ? SecretMasking.maskValue(value) : value)",
-                        captured: value))
-                }
             } else {
                 rows.append(Row(label: "URL".localized, shown: secrets.url(url) ?? url, captured: url))
             }

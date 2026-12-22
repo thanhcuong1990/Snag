@@ -83,7 +83,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 
 - **Live capture** — packets stream into the viewer in real time as your device makes requests; sidebar groups by device and project.
 - **Sidebar at a glance** — see which apps are connected, how many requests each device made, and how many failed since you last looked. Fold apps, clear or remove devices from the right-click menu, and move with the arrow keys (⌥⌘1 focuses the sidebar).
-- **Request list** — each row names the endpoint or file first, with its host and query below. Failed requests are tinted, and a timing bar shows which requests ran at the same time.
+- **Request list** — each row names the endpoint or file first, with its host and number of query parameters below. Failed requests are tinted, and a timing bar shows which requests ran at the same time.
 - **Search & filter** — search matches the URL, method, status, header names and values, and text bodies up to 1 MB, ignoring case. `url:` limits a search to the URL; the host menu picks one server. **Errors**, **API** and **Media** filter the list and show how many requests match. To find one status, search for its code.
 - **Packet detail** — an overview, the request (body, headers, query, cURL) and the response (body, headers) in one row of tabs, with body preview for JSON, text, images and hex. Show the details below the list or to its right (⌥⌘2).
 - **Logs** — filter by level or tag, search, and click a long message to read all of it.

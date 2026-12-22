@@ -4,7 +4,6 @@ import AppKit
 struct ImageContentView: View {
     let data: Data?
     let image: NSImage?
-    @Environment(\.colorScheme) var colorScheme
     
     init(data: Data? = nil, image: NSImage? = nil) {
         self.data = data
@@ -24,27 +23,36 @@ struct ImageContentView: View {
         }()
         
         if let imageToDisplay = nsImage {
-            GeometryReader { geometry in
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Image(nsImage: imageToDisplay)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(
-                                maxWidth: geometry.size.width - 16,
-                                maxHeight: geometry.size.height - 16
-                            )
-                        Spacer()
-                    }
-                    Spacer()
-                }
-            }
-            .padding(8)
-            .background(DetailsTheme.backgroundColor)
+            Image(nsImage: imageToDisplay)
+                .resizable()
+                .scaledToFit()
+                .background(Checkerboard())
+                .overlay(Rectangle().strokeBorder(Color.separator, lineWidth: 1))
+                .frame(maxWidth: imageToDisplay.size.width, maxHeight: imageToDisplay.size.height)
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(DetailsTheme.backgroundColor)
         } else {
             EmptyMessage(icon: "photo", title: "Unable to load image".localized)
         }
+    }
+}
+
+/// Shows which parts of an image are transparent.
+private struct Checkerboard: View {
+    private static let side: CGFloat = 8
+
+    var body: some View {
+        Canvas { context, size in
+            var squares = Path()
+            for row in 0...Int(size.height / Self.side) {
+                for column in stride(from: row % 2, through: Int(size.width / Self.side), by: 2) {
+                    squares.addRect(CGRect(
+                        x: CGFloat(column) * Self.side, y: CGFloat(row) * Self.side, width: Self.side, height: Self.side))
+                }
+            }
+            context.fill(squares, with: .color(.secondaryLabelColor.opacity(0.15)))
+        }
+        .accessibilityHidden(true)
     }
 }
