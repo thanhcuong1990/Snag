@@ -207,7 +207,7 @@ enum QuerySnapshotBuilder {
                 id: id,
                 name: group.lazy.compactMap(\.deviceName).first ?? "",
                 packets: group.flatMap { packets(of: $0, curlFor: curlId, secrets: curlRules) },
-                logs: request.command == .logs ? group.flatMap(\.logs) : [])
+                logs: [.logs, .devices].contains(request.command) ? group.flatMap(\.logs) : [])
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         return QuerySnapshot(takenAt: Date(), appVersion: version, devices: devices, secrets: rules)
