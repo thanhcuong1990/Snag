@@ -24,7 +24,7 @@ struct RequestSearchTerm: Equatable, Sendable {
     }
 }
 
-/// Case-insensitive matching over a request's URL, method, status, headers and text bodies.
+/// Case-insensitive matching over a request's URL, method, status, error, headers and text bodies.
 enum RequestSearch {
 
     /// Bodies larger than this are not searched.
@@ -35,7 +35,8 @@ enum RequestSearch {
     ) -> Bool {
         if contains(info.url, term.text) { return true }
         guard term.scope == .everywhere else { return false }
-        if contains(info.requestMethod?.rawValue, term.text) || contains(info.statusCode, term.text) {
+        if contains(info.requestMethod?.rawValue, term.text) || contains(info.statusCode, term.text)
+            || contains(info.error, term.text) {
             return true
         }
         for headers in [info.requestHeaders, info.responseHeaders] {

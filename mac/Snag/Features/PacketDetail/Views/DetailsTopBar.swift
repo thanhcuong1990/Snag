@@ -7,10 +7,20 @@ struct DetailsTopBar: View {
     @Environment(\.colorScheme) var colorScheme
     
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(showsButtonTitles: true)
+            bar(showsButtonTitles: false)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func bar(showsButtonTitles: Bool) -> some View {
         HStack(spacing: 8) {
             // Method Badge
             Text(packet?.requestInfo?.requestMethod?.rawValue ?? "-")
                 .font(.system(size: 11, weight: .regular))
+                .fixedSize()
                 .foregroundStyle(Color.primary.opacity(0.8))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -19,12 +29,9 @@ struct DetailsTopBar: View {
             
             // Status Badge
             if let status = packet?.requestInfo?.statusCode, !status.isEmpty, status != "---" {
-                let statusCodeInt = Int(status) ?? 0
-                let statusText = shortStatusText(for: statusCodeInt)
-                let fullStatus = "\(status) \(statusText)"
-                
-                Text(fullStatus)
+                Text(Int(status).map { "\($0) \(shortStatusText(for: $0))" } ?? status)
                     .font(.system(size: 11, weight: .regular))
+                    .fixedSize()
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -35,6 +42,7 @@ struct DetailsTopBar: View {
                     if packet.hasTimedOut(now: context.date) {
                         Text("Timed out".localized)
                             .font(.system(size: 11, weight: .regular))
+                            .fixedSize()
                             .foregroundStyle(Color.white)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -49,17 +57,12 @@ struct DetailsTopBar: View {
             Text(secrets.url(packet?.requestInfo?.url) ?? "")
                 .font(.system(size: 13, weight: .regular))
                 .lineLimit(1)
+                .truncationMode(.middle)
                 .foregroundStyle(Color(nsColor: ThemeColor.labelColor))
-
-            Spacer()
+                .frame(minWidth: 120, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
 
             Button(action: { secrets.isRevealed.toggle() }) {
-                HStack(spacing: 4) {
-                    Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
-                        .font(.system(size: 11))
-                    Text(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
-                        .font(.system(size: 11))
-                }
+                buttonLabel(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized, icon: secrets.isRevealed ? "eye.slash" : "eye", showsTitle: showsButtonTitles)
             }
             .help("Show or hide tokens, passwords and cookies in every request (⇧⌘E)".localized)
 
@@ -67,12 +70,7 @@ struct DetailsTopBar: View {
                 Button(action: {
                     if let brief = packet.brief(now: Date()) { Pasteboard.copy(brief) }
                 }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 11))
-                        Text("Copy for AI".localized)
-                            .font(.system(size: 11))
-                    }
+                    buttonLabel("Copy for AI".localized, icon: "doc.on.clipboard", showsTitle: showsButtonTitles)
                 }
                 .help("Copy this request as Markdown, with tokens, passwords and cookies hidden".localized)
 
@@ -81,12 +79,7 @@ struct DetailsTopBar: View {
                     SnagController.shared.selectCompose()
                     RequestSender.shared.send(draft)
                 }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11))
-                        Text("Resend".localized)
-                            .font(.system(size: 11))
-                    }
+                    buttonLabel("Resend".localized, icon: "arrow.clockwise", showsTitle: showsButtonTitles)
                 }
                 .help("Send this request again as captured".localized)
 
@@ -94,20 +87,23 @@ struct DetailsTopBar: View {
                     _ = ComposerController.shared.newDraft(from: packet)
                     SnagController.shared.selectCompose()
                 }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "pencil.and.outline")
-                            .font(.system(size: 11))
-                        Text("Edit & Resend".localized)
-                            .font(.system(size: 11))
-                    }
+                    buttonLabel("Edit & Resend".localized, icon: "pencil.and.outline", showsTitle: showsButtonTitles)
                 }
                 .help("Open this request in the Composer".localized)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
-    
+
+    private func buttonLabel(_ title: String, icon: String, showsTitle: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            if showsTitle { Text(title).fixedSize() }
+        }
+        .font(.system(size: 11))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+
     private func statusColor(for code: String) -> Color {
         let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if normalizedCode == "ERR" { return Color(red: 239/255, green: 68/255, blue: 68/255) } // Red

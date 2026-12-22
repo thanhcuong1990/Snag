@@ -22,6 +22,7 @@ enum RequestBrief {
         lines.append("## \(method) \(info.url ?? "(no URL)")")
         lines.append("")
         lines.append("- Status: \(status(of: info, startedAt: startedAt, now: now))")
+        if let error = info.error { lines.append("- Error: \(error)") }
         if info.mockId != nil { lines.append("- Mocked: Snag returned this response, not the server") }
         lines.append("- Started: \(startedAt.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)))")
         if let start = info.startDate, let end = info.endDate {
@@ -47,7 +48,7 @@ enum RequestBrief {
         }
         if info.isAwaitingResponse { return "pending" }
         let code = info.statusCode ?? ""
-        return code == "ERR" ? "ERR (the request failed before a response arrived)" : code
+        return info.failedWithoutResponse ? "ERR (the request failed before a response arrived)" : code
     }
 
     private nonisolated static func source(app: String?, bundleId: String?, device: String?) -> String? {

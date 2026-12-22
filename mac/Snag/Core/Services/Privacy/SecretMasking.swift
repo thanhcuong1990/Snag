@@ -165,6 +165,9 @@ enum SecretMasking {
         pattern: #"(://[^/?#@:\s]*:)[^/?#@\s]+@"#)
     private nonisolated static let textCookies = try! NSRegularExpression(
         pattern: #"(?i)(?<![A-Z0-9_\-])((?:Set-)?Cookie\\?["']?[ \t]*[:=][ \t]*\\?["']?)([^"'\\\r\n]+)"#)
+    /// `textMember` reads `https://a.test/?token=x` as one member named `https`, so queries need their own pass.
+    private nonisolated static let textQueryMember = try! NSRegularExpression(
+        pattern: #"(?<=[?&#])([^=&#?\s"'\\<>]{1,128}+)=([^&#\s"'\\<>)]++)"#)
     private nonisolated static let textMember = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z0-9_\-])([A-Za-z_][A-Za-z0-9_\-]*+)(\\?["']?[ \t]*[:=][ \t]*(?:Optional\()?)"#
             + #"(\\"(?:(?!\\").)*+\\"|"(?:[^"\\]|\\.)*+"|'(?:[^'\\]|\\.)*+'"#
@@ -183,6 +186,11 @@ enum SecretMasking {
         }
         result = replacing(textCookies, in: result) { match, source in
             source.substring(with: match.range(at: 1)) + maskCookies(source.substring(with: match.range(at: 2)))
+        }
+        result = replacing(textQueryMember, in: result) { match, source in
+            let name = source.substring(with: match.range(at: 1))
+            guard rules.isSecret(name.removingPercentEncoding ?? name) else { return nil }
+            return name + "=" + maskValue(source.substring(with: match.range(at: 2)))
         }
         result = replacing(textMember, in: result) { match, source in
             guard rules.isSecret(source.substring(with: match.range(at: 1))) else { return nil }
@@ -227,7 +235,7 @@ enum SecretMasking {
 
 extension SnagRequestInfo {
 
-    /// A copy with secrets masked in the URL, headers and bodies. Byte counts stay those of the captured bodies.
+    /// A copy with secrets masked in the URL, headers, bodies and error. Byte counts stay those of the captured bodies.
     nonisolated func masked(_ rules: SecretRules) -> SnagRequestInfo {
         SnagRequestInfo(
             url: url.map { SecretMasking.maskURL($0, rules: rules) },
@@ -241,6 +249,7 @@ extension SnagRequestInfo {
             endDate: endDate,
             responseBodyTruncated: responseBodyTruncated,
             mockId: mockId,
+            error: error.map { SecretMasking.maskText($0, rules: rules) },
             requestBodyByteCount: requestBodyByteCount,
             responseDataByteCount: responseDataByteCount)
     }

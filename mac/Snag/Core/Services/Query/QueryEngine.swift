@@ -268,6 +268,8 @@ private struct RequestRow: Encodable {
     let responseType: String?
     /// The mock rule that answered the request, when one did.
     let mockId: String?
+    /// Why the request failed.
+    let error: String?
     let app: String?
     let bundleId: String?
     let device: String
@@ -293,6 +295,7 @@ private struct RequestRow: Encodable {
         responseBytes = info.responseDataByteCount
         responseType = info.responseContentType
         mockId = info.mockId
+        error = secrets.flatMap { rules in info.error.map { SecretMasking.maskText($0, rules: rules) } } ?? info.error
         app = packet.app
         bundleId = packet.bundleId
         self.device = device.name

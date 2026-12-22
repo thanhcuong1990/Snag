@@ -3,6 +3,7 @@ import SwiftUI
 struct DetailsView: View {
     @ObservedObject var viewModelWrapper: DetailViewModelWrapper
     @ObservedObject var languageManager = LanguageManager.shared
+    @ObservedObject private var secrets = SecretVisibility.shared
     @Environment(\.colorScheme) var colorScheme
     
     @AppStorage(SnagConstants.requestTabPersistenceKey) private var requestTab: DetailType = .overview
@@ -64,26 +65,17 @@ struct DetailsView: View {
             HStack(spacing: 8) {
                 Text("Request".localized)
                     .font(.system(size: 12, weight: .medium))
+                    .fixedSize()
                     .foregroundStyle(Color.primary)
                 
-                HStack(spacing: 2) {
-                    TabButton(title: "Overview".localized, isSelected: requestTab == .overview) {
-                        requestTab = .overview
-                    }
-                    TabButton(title: "Header".localized, isSelected: requestTab == .requestHeaders) {
-                        requestTab = .requestHeaders
-                    }
-                    TabButton(title: "Query".localized, isSelected: requestTab == .requestParameters) {
-                        requestTab = .requestParameters
-                    }
-                    TabButton(title: "Body".localized, isSelected: requestTab == .requestBody) {
-                        requestTab = .requestBody
-                    }
-                    TabButton(title: "cURL".localized, isSelected: requestTab == .curl) {
-                        requestTab = .curl
-                    }
-                }
-                
+                DetailTabs(tabs: [
+                    (.overview, "Overview".localized),
+                    (.requestHeaders, "Header".localized),
+                    (.requestParameters, "Query".localized),
+                    (.requestBody, "Body".localized),
+                    (.curl, "cURL".localized)
+                ], selection: $requestTab)
+
                 Spacer()
             }
             .padding(.horizontal, 8)
@@ -119,17 +111,14 @@ struct DetailsView: View {
             HStack(spacing: 8) {
                 Text("Response".localized)
                     .font(.system(size: 12, weight: .medium))
+                    .fixedSize()
                     .foregroundStyle(Color.primary)
                 
-                HStack(spacing: 2) {
-                    TabButton(title: "Header".localized, isSelected: responseTab == .responseHeaders) {
-                        responseTab = .responseHeaders
-                    }
-                    TabButton(title: "Body".localized, isSelected: responseTab == .responseBody) {
-                        responseTab = .responseBody
-                    }
-                }
-                
+                DetailTabs(tabs: [
+                    (.responseHeaders, "Header".localized),
+                    (.responseBody, "Body".localized)
+                ], selection: $responseTab)
+
                 Spacer()
             }
             .padding(.horizontal, 8)
@@ -139,19 +128,31 @@ struct DetailsView: View {
             
             // Content - Lazy loaded
             Group {
-                switch responseTab {
-                case .responseHeaders:
-                    KeyValueListView(viewModel: responseHeadersViewModel)
-                case .responseBody:
-                    DataDetailView(viewModel: responseDataViewModel)
-                default:
-                    EmptyView()
+                if let info = viewModelWrapper.packet?.requestInfo, info.failedWithoutResponse {
+                    FailedRequestView(error: info.error.map(secrets.text))
+                } else {
+                    responseContent
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity)
     }
+
+    private var responseContent: some View {
+        VStack(spacing: 0) {
+            if let error = viewModelWrapper.packet?.requestInfo?.error.map(secrets.text) {
+                ResponseErrorBanner(error: error)
+                Divider()
+            }
+            switch responseTab {
+            case .responseHeaders:
+                KeyValueListView(viewModel: responseHeadersViewModel)
+            case .responseBody:
+                DataDetailView(viewModel: responseDataViewModel)
+            default:
+                EmptyView()
+            }
+        }
+    }
 }
-
-

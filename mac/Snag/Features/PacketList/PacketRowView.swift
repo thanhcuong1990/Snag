@@ -5,6 +5,7 @@ struct PacketRowView: View {
     @ObservedObject var secrets = SecretVisibility.shared
     let isSelected: Bool
     let isAlternate: Bool
+    let columns: PacketColumns
     
     // MARK: - Static Formatters
     private static let timeFormatter: DateFormatter = {
@@ -169,17 +170,18 @@ struct PacketRowView: View {
                             .font(.system(size: 11, weight: .regular))
                     }
                     .foregroundStyle(statusColor)
+                    .help(packet.requestInfo?.error.map(secrets.text) ?? "")
                 }
             }
             .padding(.leading, 8)
-            .frame(width: 75, alignment: .leading)
+            .frame(width: PacketColumns.status, alignment: .leading)
             
             // Method
             Text(packet.requestInfo?.requestMethod?.rawValue ?? "")
                 .font(.system(size: 11, weight: .regular))
                 .padding(.leading, 8)
                 .foregroundStyle(methodColor)
-                .frame(width: 60, alignment: .leading)
+                .frame(width: PacketColumns.method, alignment: .leading)
             
             if packet.requestInfo?.mockId != nil {
                 Text("MOCK".localized)
@@ -199,6 +201,7 @@ struct PacketRowView: View {
                 .padding(.leading, 8)
                 .foregroundStyle(isSelected ? Color.white : Color.urlTextColor)
                 .lineLimit(1)
+                .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
             
             // Duration
@@ -206,31 +209,35 @@ struct PacketRowView: View {
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
                 .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
-                .frame(width: 70, alignment: .leading)
+                .frame(width: PacketColumns.duration, alignment: .leading)
                 .transaction { $0.animation = nil }
             
             // Req. Size
-            Text(requestSize)
-                .font(.system(size: 11).monospacedDigit())
-                .padding(.leading, 8)
-                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
-                .frame(width: 70, alignment: .leading)
+            if columns.showsRequestSize {
+                Text(requestSize)
+                    .font(.system(size: 11).monospacedDigit())
+                    .padding(.leading, 8)
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
+                    .frame(width: PacketColumns.size, alignment: .leading)
+            }
             
             // Size
-            Text(responseSize)
-                .font(.system(size: 11).monospacedDigit())
-                .padding(.leading, 8)
-                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
-                .frame(width: 70, alignment: .leading)
+            if columns.showsResponseSize {
+                Text(responseSize)
+                    .font(.system(size: 11).monospacedDigit())
+                    .padding(.leading, 8)
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
+                    .frame(width: PacketColumns.size, alignment: .leading)
+            }
             
             // Time
             Text(timeString)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8)
                 .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
-                .frame(width: 100, alignment: .leading)
+                .frame(width: PacketColumns.time, alignment: .leading)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, PacketColumns.horizontalPadding)
         .frame(height: 30)
         .background(
             ZStack {

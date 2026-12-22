@@ -31,6 +31,9 @@ class OverviewRepresentation: ContentRepresentation  {
         overviewString = overviewString + "Method: " + (requestInfo.requestMethod?.rawValue ?? "") + "\n"
         overviewString = overviewString + "URL: " + (requestInfo.url ?? "") + "\n"
         overviewString = overviewString + "Status: " + (requestInfo.statusCode ?? "") + "\n"
+        if let error = requestInfo.error {
+            overviewString = overviewString + "Error: " + error + "\n"
+        }
         
         if let start = requestInfo.startDate, let end = requestInfo.endDate {
             let ms = end.timeIntervalSince(start) * 1000

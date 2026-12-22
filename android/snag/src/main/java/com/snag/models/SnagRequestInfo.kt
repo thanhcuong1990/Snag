@@ -29,5 +29,8 @@ data class SnagRequestInfo(
     val responseBodyTruncated: Boolean? = null,
     /** The mock rule that answered this request. */
     @SerialName("mockId")
-    val mockId: String? = null
+    val mockId: String? = null,
+    /** Why the request failed. */
+    @SerialName("error")
+    val error: String? = null
 )

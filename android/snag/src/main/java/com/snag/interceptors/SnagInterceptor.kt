@@ -97,13 +97,17 @@ class SnagInterceptor private constructor() : Interceptor {
                     startDate = startDateSeconds,
                     endDate = System.currentTimeMillis() / 1000.0,
                     statusCode = "ERR",
-                    mockId = mock?.id
+                    mockId = mock?.id,
+                    error = describe(e)
                 ),
                 packetId = packetId
             )
             throw e
         }
     }
+
+    private fun describe(e: Exception): String =
+        listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
 
     private fun captureResponseBytes(response: Response, cap: Int): Pair<ByteArray?, Boolean> {
         val contentLength = response.body?.contentLength() ?: -1L

@@ -11,7 +11,7 @@ class SnagCarrier {
     var endDate: Date?
 
     var data: Data?
-    var failed = false
+    var error: String?
     var mockId: String?
 
     var isCompleted: Bool = false
@@ -158,7 +158,7 @@ class SnagCarrier {
         if let httpResponse = httpResponse {
             requestInfo.responseHeaders = httpResponse.allHeaderFields as? [String: String]
             requestInfo.statusCode = String(httpResponse.statusCode)
-        } else if self.failed {
+        } else if self.error != nil {
             requestInfo.statusCode = "ERR"
         } else {
             requestInfo.statusCode = "---"
@@ -177,6 +177,7 @@ class SnagCarrier {
         }
 
         requestInfo.mockId = self.mockId
+        requestInfo.error = self.error
         requestInfo.startDate = self.startDate
         requestInfo.endDate = self.endDate
 

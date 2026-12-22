@@ -256,10 +256,10 @@ extension SnagController: SnagSessionInjectorDelegate {
         }
     }
 
-    nonisolated func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, failed: Bool) {
+    nonisolated func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, error: String?) {
         enqueue { controller in
             let carrier = controller.carrier(with: dataTask)
-            carrier.failed = failed
+            carrier.error = error
             carrier.complete()
             controller.send(carrier: carrier)
             controller.carriersByTask.removeValue(forKey: ObjectIdentifier(dataTask))

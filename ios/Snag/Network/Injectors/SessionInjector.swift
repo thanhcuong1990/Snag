@@ -6,7 +6,7 @@ protocol SnagSessionInjectorDelegate: AnyObject, Sendable {
     func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask)
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveResponse dataTask: URLSessionTask, response: URLResponse)
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveData dataTask: URLSessionTask, data: Data)
-    func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, failed: Bool)
+    func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, error: String?)
 }
 
 final class SnagSessionInjector: NSObject, Sendable {
@@ -139,7 +139,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         let block: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] (instance, errorObj) in
             if let self = self,
                let task = instance.value(forKey: "task") as? URLSessionTask {
-                self.delegate?.sessionInjector(self, didFinish: task, failed: errorObj != nil)
+                self.delegate?.sessionInjector(self, didFinish: task, error: errorObj.map(SnagRequestError.describe))
             }
             
             original(instance, selector, errorObj)

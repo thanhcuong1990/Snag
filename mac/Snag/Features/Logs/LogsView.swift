@@ -9,88 +9,97 @@ struct LogsView: View {
     }
     
     var body: some View {
-        VStack(spacing: 0) {
+        GeometryReader { geometry in
+            content(width: geometry.size.width)
+        }
+        .onAppear {
+            viewModel.resume()
+        }
+    }
+
+    private func content(width: CGFloat) -> some View {
+        // Below this width the level filters move under the search field, so none is cut off.
+        let fitsOneRow = width >= 920
+        return VStack(spacing: 0) {
             // Filter Bar
-            GeometryReader { geo in
+            HStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(Color.secondary)
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color.secondary)
+                        .font(.system(size: 11))
+
+                    ZStack(alignment: .trailing) {
+                        TextField("Filter logs...".localized, text: $viewModel.filterTerm)
+                            .textFieldStyle(PlainTextFieldStyle())
                             .font(.system(size: 11))
-                        
-                        ZStack(alignment: .trailing) {
-                            TextField("Filter logs...".localized, text: $viewModel.filterTerm)
-                                .textFieldStyle(PlainTextFieldStyle())
-                                .font(.system(size: 11))
-                                .padding(.trailing, 16)
-                            
-                            if !viewModel.filterTerm.isEmpty {
-                                Button(action: {
-                                    viewModel.filterTerm = ""
-                                }) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(Color.secondary)
-                                        .font(.system(size: 11))
-                                }
-                                .buttonStyle(PlainButtonStyle())
+                            .padding(.trailing, 16)
+
+                        if !viewModel.filterTerm.isEmpty {
+                            Button(action: {
+                                viewModel.filterTerm = ""
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Color.secondary)
+                                    .font(.system(size: 11))
                             }
+                            .buttonStyle(PlainButtonStyle())
                         }
                     }
-                    .frame(width: geo.size.width * 0.5, alignment: .leading)
-                    
-                    Divider().frame(height: 14)
-                    
-                    HStack(spacing: 0) {
-                        Text("\(viewModel.items.count)")
-                            .foregroundStyle(Color.primary)
-                        Text(" records".localized)
-                            .foregroundStyle(Color.secondary)
-                    }
-                    .font(.system(size: 11))
-                    
-                    Divider().frame(height: 14)
-                    
-                    HStack(spacing: 2) {
-                        logLevelButton(.all)
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.3))
-                            .frame(width: 1, height: 14)
-                            .padding(.horizontal, 4)
-                        
-                        logLevelButton(.error)
-                        logLevelButton(.warning)
-                        logLevelButton(.info)
-                        logLevelButton(.debug)
-                    }
-                    
-                    Spacer()
-                    
-                    Button(action: { secrets.isRevealed.toggle() }) {
-                        Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
-                    }
-                    .help(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
-
-                    Button(action: {
-                        viewModel.togglePause()
-                    }) {
-                        Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
-                    }
-                    .help(viewModel.isPaused ? "Resume Auto-scroll".localized : "Pause Output".localized)
-                    
-                    Button(action: {
-                        viewModel.clearLogs()
-                    }) {
-                        Image(systemName: "trash")
-                    }
-                    .help("Clear Logs".localized)
                 }
-                .padding(.horizontal, Constants.padding)
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(width: fitsOneRow ? width * 0.5 : nil, alignment: .leading)
+
+                Divider().frame(height: 14)
+
+                HStack(spacing: 0) {
+                    Text("\(viewModel.items.count)")
+                        .foregroundStyle(Color.primary)
+                    Text(" records".localized)
+                        .foregroundStyle(Color.secondary)
+                }
+                .fixedSize()
+                .font(.system(size: 11))
+
+                if fitsOneRow {
+                    Divider().frame(height: 14)
+                    levelFilters
+                }
+
+                Spacer()
+
+                Button(action: { secrets.isRevealed.toggle() }) {
+                    Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
+                }
+                .help(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
+
+                Button(action: {
+                    viewModel.togglePause()
+                }) {
+                    Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
+                }
+                .help(viewModel.isPaused ? "Resume Auto-scroll".localized : "Pause Output".localized)
+
+                Button(action: {
+                    viewModel.clearLogs()
+                }) {
+                    Image(systemName: "trash")
+                }
+                .help("Clear Logs".localized)
             }
+            .padding(.horizontal, Constants.padding)
             .frame(height: 32)
             .padding(.vertical, 4)
             .background(Color(nsColor: .windowBackgroundColor))
-            
+
+            if !fitsOneRow {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    levelFilters
+                        .fixedSize()
+                        .padding(.horizontal, Constants.padding)
+                }
+                .frame(height: 28)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
+
             // Tag Filter Bar
             if !viewModel.tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -139,10 +148,23 @@ struct LogsView: View {
                 }
             }
         }
-        .onAppear {
-            viewModel.resume()
+    }
+
+    private var levelFilters: some View {
+        HStack(spacing: 2) {
+            logLevelButton(.all)
+            Rectangle()
+                .fill(Color.secondary.opacity(0.3))
+                .frame(width: 1, height: 14)
+                .padding(.horizontal, 4)
+
+            logLevelButton(.error)
+            logLevelButton(.warning)
+            logLevelButton(.info)
+            logLevelButton(.debug)
         }
     }
+
     private func logLevelButton(_ level: LogsViewModel.LogFilterLevel) -> some View {
         let isSelected = viewModel.selectedLogLevel == level
         return ZStack {

@@ -9,9 +9,13 @@ struct PacketsView: View {
     @FocusState private var isAddressFilterFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            PacketsToolBar(viewModelWrapper: viewModelWrapper, isAddressFilterFocused: $isAddressFilterFocused)
-            packetList
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                PacketsToolBar(
+                    viewModelWrapper: viewModelWrapper, isAddressFilterFocused: $isAddressFilterFocused,
+                    width: geometry.size.width)
+                packetList(columns: PacketColumns(width: geometry.size.width))
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusPacketSearch)) { _ in
             isAddressFilterFocused = true
@@ -20,14 +24,14 @@ struct PacketsView: View {
 
     // MARK: - Subviews
 
-    private var packetList: some View {
+    private func packetList(columns: PacketColumns) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Section(
                         header:
                             VStack(spacing: 0) {
-                                PacketsColumnHeaders(viewModelWrapper: viewModelWrapper)
+                                PacketsColumnHeaders(viewModelWrapper: viewModelWrapper, columns: columns)
                                 Divider()
                             }
                             .background(Color(nsColor: ThemeColor.packetListAndDetailBackgroundColor))
@@ -36,7 +40,8 @@ struct PacketsView: View {
                             PacketRowView(
                                 packet: item,
                                 isSelected: viewModelWrapper.selectedPacket === item,
-                                isAlternate: item.id.hashValue & 1 != 0
+                                isAlternate: item.id.hashValue & 1 != 0,
+                                columns: columns
                             )
                             .id(item.id)
                             .contentShape(Rectangle())

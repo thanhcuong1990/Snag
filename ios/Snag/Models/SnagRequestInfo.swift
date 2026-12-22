@@ -16,6 +16,9 @@ public struct SnagRequestInfo: Sendable {
     public var requestBodyTruncated: Bool?
     public var responseBodyTruncated: Bool?
 
+    /// Why the request failed, as the device reported it.
+    public var error: String?
+
     /// The mock rule that answered this request.
     public var mockId: String?
 
@@ -34,6 +37,7 @@ public struct SnagRequestInfo: Sendable {
         case requestBodyTruncated
         case responseBodyTruncated
         case mockId
+        case error
     }
 }
 
@@ -58,6 +62,7 @@ extension SnagRequestInfo: Codable {
         self.requestBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .requestBodyTruncated)
         self.responseBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated)
         self.mockId = try container.decodeIfPresent(String.self, forKey: .mockId)
+        self.error = try container.decodeIfPresent(String.self, forKey: .error)
     }
 
     public nonisolated func encode(to encoder: Encoder) throws {
@@ -74,6 +79,7 @@ extension SnagRequestInfo: Codable {
         try container.encodeIfPresent(requestBodyTruncated, forKey: .requestBodyTruncated)
         try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
         try container.encodeIfPresent(mockId, forKey: .mockId)
+        try container.encodeIfPresent(error, forKey: .error)
     }
 }
 

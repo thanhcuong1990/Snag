@@ -97,6 +97,17 @@ final class SecretMaskingTests: XCTestCase {
         }
     }
 
+    func testLogTextMasksSecretsInsideURLs() {
+        for (text, expected) in [
+            ("GET https://a.test/cart?page=2&token=abc123 200", "GET https://a.test/cart?page=2&token=•••••••• 200"),
+            ("failed (https://a.test/?token=abc123)", "failed (https://a.test/?token=••••••••)"),
+            (#"url="/cart?token=abc123&page=2""#, #"url="/cart?token=••••••••&page=2""#),
+            ("open app://login#access_token=abc123", "open app://login#access_token=••••••••"),
+        ] {
+            XCTAssertEqual(SecretMasking.maskText(text, rules: rules), expected)
+        }
+    }
+
     func testLogTextLeavesOrdinaryMessagesAlone() {
         for text in [
             "token: nil", "has token=null", "Basic authentication failed", "loaded page 2 at 10:42:01",
@@ -108,7 +119,8 @@ final class SecretMaskingTests: XCTestCase {
 
     func testLogTextStaysFastOnLongUnbrokenRuns() {
         let start = ContinuousClock.now
-        for text in [String(repeating: "a", count: 500_000), String(repeating: "token-", count: 80_000)] {
+        for text in [String(repeating: "a", count: 500_000), String(repeating: "token-", count: 80_000),
+                     String(repeating: "?a", count: 250_000)] {
             XCTAssertEqual(SecretMasking.maskText(text, rules: rules), text)
         }
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))

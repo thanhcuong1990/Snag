@@ -4,33 +4,37 @@ struct PacketsToolBar: View {
     @ObservedObject var viewModelWrapper: PacketsViewModelWrapper
     @ObservedObject var languageManager = LanguageManager.shared
     @FocusState.Binding var isAddressFilterFocused: Bool
+    let width: CGFloat
     
     @ObservedObject private var searchViewModel = SearchViewModel.shared
     
     var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    filterInputs
-                        .frame(width: geo.size.width * 0.5, alignment: .leading)
-                    
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        categoryFilters.fixedSize()
-                    }
-                    .padding(.leading, 30)
-                    
-                    MocksButton()
-                    trashButton
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                filterInputs
+                    .frame(width: fitsOneRow ? width * 0.5 : nil, alignment: .leading)
+
+                if fitsOneRow {
+                    categoryRow
+                        .padding(.leading, 30)
+                } else {
+                    Spacer(minLength: 12)
                 }
-                .frame(height: 32)
-                
-                if !domains.isEmpty {
-                    domainRow
-                }
+
+                MocksButton()
+                trashButton
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .frame(height: 32)
+
+            if !fitsOneRow {
+                categoryRow
+                    .frame(height: 28)
+            }
+
+            if !domains.isEmpty {
+                domainRow
+            }
         }
-        .frame(height: domains.isEmpty ? 32 : 60)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .background(Color.controlBackgroundColor)
@@ -48,6 +52,15 @@ struct PacketsToolBar: View {
         }
     }
     
+    /// Below this width the filters move under the search field, so none is cut off.
+    private var fitsOneRow: Bool { width >= 920 }
+
+    private var categoryRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            categoryFilters.fixedSize()
+        }
+    }
+
     private var domainRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -152,6 +165,7 @@ struct PacketsToolBar: View {
                 Text(" requests".localized)
                     .foregroundStyle(Color.secondary)
             }
+            .fixedSize()
             .font(.system(size: 11))
         }
     }

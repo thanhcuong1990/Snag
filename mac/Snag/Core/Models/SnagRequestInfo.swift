@@ -31,6 +31,8 @@ final class SnagRequestInfo: Codable, Sendable {
     let responseBodyTruncated: Bool?
     /// The mock rule that answered this request.
     let mockId: String?
+    /// Why the request failed. Nil when it did not, or when the app's SDK is older than 2.4.0.
+    let error: String?
 
     let requestBodyByteCount: Int
     let responseDataByteCount: Int
@@ -75,6 +77,9 @@ final class SnagRequestInfo: Codable, Sendable {
         requestHeader("content-type")
     }
 
+    /// The app got no response at all.
+    nonisolated var failedWithoutResponse: Bool { statusCode == "ERR" }
+
     enum CodingKeys: String, CodingKey {
         case url
         case requestHeaders
@@ -87,6 +92,7 @@ final class SnagRequestInfo: Codable, Sendable {
         case endDate
         case responseBodyTruncated
         case mockId
+        case error
     }
 
     init(url: String? = nil,
@@ -100,6 +106,7 @@ final class SnagRequestInfo: Codable, Sendable {
          endDate: Date? = nil,
          responseBodyTruncated: Bool? = nil,
          mockId: String? = nil,
+         error: String? = nil,
          requestBodyByteCount: Int? = nil,
          responseDataByteCount: Int? = nil) {
         self.url = url
@@ -113,6 +120,7 @@ final class SnagRequestInfo: Codable, Sendable {
         self.endDate = endDate
         self.responseBodyTruncated = responseBodyTruncated
         self.mockId = mockId
+        self.error = error
         self.requestBodyByteCount = requestBodyByteCount ?? Self.decodedByteCount(requestBody)
         self.responseDataByteCount = responseDataByteCount ?? Self.decodedByteCount(responseData)
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
@@ -139,7 +147,8 @@ final class SnagRequestInfo: Codable, Sendable {
             startDate: try container.decodeIfPresent(Date.self, forKey: .startDate),
             endDate: try container.decodeIfPresent(Date.self, forKey: .endDate),
             responseBodyTruncated: try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated),
-            mockId: try container.decodeIfPresent(String.self, forKey: .mockId)
+            mockId: try container.decodeIfPresent(String.self, forKey: .mockId),
+            error: try container.decodeIfPresent(String.self, forKey: .error)
         )
     }
 
@@ -156,5 +165,6 @@ final class SnagRequestInfo: Codable, Sendable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
         try container.encodeIfPresent(mockId, forKey: .mockId)
+        try container.encodeIfPresent(error, forKey: .error)
     }
 }

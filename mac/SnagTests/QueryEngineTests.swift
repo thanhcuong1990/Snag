@@ -204,6 +204,24 @@ final class QueryEngineTests: XCTestCase {
         XCTAssertEqual(parseError(#"{"command":"request","id":"a","reveal":"yes"}"#)?.code, "bad_request")
     }
 
+    func testFailedRequestReportsItsReasonWithSecretsMasked() throws {
+        let sent = Data(#"{"statusCode":"ERR","error":"Host not found (https://x.test/?token=abc123)"}"#.utf8)
+        let info = try JSONDecoder().decode(SnagRequestInfo.self, from: sent)
+        let failed = QuerySnapshot.Packet(
+            id: "a", receivedAt: now, app: nil, bundleId: "com.example.shop", info: info, curl: nil)
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.4.0", devices: [
+            device("udid-1", name: "iPhone 18 Pro", packets: [failed]),
+        ])
+        func reason(_ json: String) throws -> String {
+            let rows = try XCTUnwrap(result(parse(json), snapshot) as? [[String: Any]])
+            return try XCTUnwrap(rows.first?["error"] as? String)
+        }
+        let shown = try reason(#"{"command":"requests","search":"host not found"}"#)
+        XCTAssertTrue(shown.hasPrefix("Host not found"))
+        XCTAssertFalse(shown.contains("abc123"))
+        XCTAssertTrue(try reason(#"{"command":"requests","reveal":true}"#).contains("abc123"))
+    }
+
     func testBodyTruncatesWithoutSplittingACharacterAndFallsBackToBase64() {
         let text = QueryBody(base64: Data("héllo".utf8).base64EncodedString(), limit: 2)
         XCTAssertEqual(text.encoding, "utf8")

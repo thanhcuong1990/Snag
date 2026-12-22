@@ -89,6 +89,7 @@ private struct Differ: Sendable {
             difference("server", left.server, right.server) { url in rules.map { SecretMasking.maskURL(url, rules: $0) } ?? url },
             difference("path", left.path, right.path),
             difference("status", status(a), status(b)),
+            difference("error", a.error, b.error) { text in rules.map { SecretMasking.maskText(text, rules: $0) } ?? text },
         ].compactMap { $0 }
     }
 
