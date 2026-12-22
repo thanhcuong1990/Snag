@@ -274,7 +274,7 @@ class LogsViewModel: ObservableObject {
     }
     
     func clearLogs() {
-        SnagController.shared.selectedProjectController?.selectedDeviceController?.clear()
+        SnagController.shared.selectedProjectController?.selectedDeviceController?.clearLogs()
         self.tagAnalysisCache = nil
         self.items = []
     }

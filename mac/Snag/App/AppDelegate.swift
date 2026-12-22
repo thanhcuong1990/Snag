@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SnagMenu.setup()
 
         CaptureControl.shared.prepare()
+        TrafficHistory.shared.start()
         QueryServer.shared.start()
 
         // Create and configure main window using helper extension
@@ -79,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ aNotification: Notification) {
         QueryServer.shared.stop()
+        TrafficHistory.shared.flush()
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
         }

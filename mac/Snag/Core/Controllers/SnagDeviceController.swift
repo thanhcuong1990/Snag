@@ -162,16 +162,31 @@ class SnagDeviceController: NSObject, ObservableObject {
         return true
     }
     
+    /// Adds requests an earlier run captured, before the ones this run has.
+    func restore(_ restored: [SnagPacket]) {
+        let missing = restored.filter { packet in packet.packetId.map { !packetIds.contains($0) } ?? false }
+        let room = max(0, maxPackets - packets.count)
+        let kept = missing.suffix(room)
+        packets.insert(contentsOf: kept, at: 0)
+        packetIds.formUnion(kept.compactMap(\.packetId))
+    }
+
+    /// Also deletes this app's requests from the history on disk.
     func clear() {
+        if let clientKey { TrafficHistory.shared.forget(clientKey: clientKey) }
         self.packets.removeAll()
         self.packetIds.removeAll()
+        clearLogs()
+        self.select(packet: nil)
+    }
+
+    func clearLogs() {
         self.rnLogs.removeAll()
         self.appLogs.removeAll()
         self.systemLogs.removeAll()
         self.otherLogs.removeAll()
         self._cachedLogs.removeAll()
         self._logsDirty = false
-        self.select(packet: nil)
     }
     
     private func handleControl(_ control: SnagControl) {

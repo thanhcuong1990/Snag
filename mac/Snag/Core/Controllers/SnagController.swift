@@ -97,6 +97,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
 
         FixtureCaptureService.shared.record(packet)
+        TrafficHistory.shared.record(packet)
         
         // Ensure log streaming state is correct for new devices
         if packet.device != nil {
@@ -198,6 +199,29 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     }
     
     
+    /// Brings back requests an earlier run kept, oldest first, creating their apps and devices as needed.
+    func restore(_ records: [TrafficRecord]) {
+        let byClient = Dictionary(grouping: records, by: \.clientKey)
+        let latestFirst = byClient.sorted { lhs, rhs in
+            (lhs.value.last?.receivedAt ?? .distantPast) > (rhs.value.last?.receivedAt ?? .distantPast)
+        }
+        for (clientKey, records) in latestFirst {
+            let packets = records.map { $0.makePacket() }
+            if knownDevice(clientKey: clientKey) == nil, let newest = packets.last {
+                addPacket(newPacket: newest)
+            }
+            knownDevice(clientKey: clientKey)?.device.restore(packets)
+        }
+        NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
+    }
+
+    /// Removes every request and log from the window and from the history on disk.
+    func clearAllTraffic() async throws {
+        projectControllers.flatMap(\.deviceControllers).forEach { $0.clear() }
+        try await TrafficHistory.shared.eraseAll()
+        NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
+    }
+
     func checkInitialSelection() {
         if self.selectedProjectController?.selectedDeviceController?.packets.count == 1 {
             self.selectedProjectController?.selectedDeviceController?.notifyPacketSelection()
@@ -224,7 +248,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .notFound(let id):
-                "Snag has no captured request with id \(id). It keeps the last 2,000 requests per device, and nothing survives a restart."
+                "Snag has no captured request with id \(id). It keeps the last 2,000 requests per app. Turn on Capture › Keep Traffic After Quit to open links to requests from earlier runs."
             }
         }
     }

@@ -88,3 +88,5 @@ android/.gemini_security/DRAFT_SECURITY_REPORT.md
 android/.gemini_security/SECURITY_ANALYSIS_TODO.md
 # Claude Code: ignore personal/local settings but track shared hooks, commands, settings
 .claude/settings.local.json
+# Written by swift test
+/default.profraw

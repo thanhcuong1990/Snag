@@ -183,6 +183,9 @@ class SnagMenu {
         revealItem.target = actions
         captureMenu.addItem(revealItem)
 
+        captureMenu.addItem(NSMenuItem.separator())
+        HistoryMenuActions.shared.addItems(to: captureMenu)
+
         // Window Menu
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)

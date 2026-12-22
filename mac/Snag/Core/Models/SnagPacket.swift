@@ -36,6 +36,15 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
         self.discoveryDate = Date()
     }
     
+    init(id: String, requestInfo: SnagRequestInfo, project: SnagProjectModel, device: SnagDeviceModel, receivedAt: Date) {
+        self.packetId = id
+        self.id = id
+        self.requestInfo = requestInfo
+        self.project = project
+        self.device = device
+        self.discoveryDate = receivedAt
+    }
+
     required init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let pId = try container.decodeIfPresent(String.self, forKey: .packetId)
