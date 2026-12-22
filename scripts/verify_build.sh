@@ -47,7 +47,8 @@ show_failure() {
     if [ "$(grep -c "error:" "$log")" -gt 0 ]; then
         grep "error:" "$log" | head -20
     else
-        grep -A 40 "Stack dump" "$log" | cut -c1-600 | head -80 || true
+        # The numbered lines of a crash report name the function being compiled.
+        grep -E "^[0-9]+\.[[:space:]]" "$log" | cut -c1-600 | tail -20 || true
         tail -20 "$log" | cut -c1-3000
     fi
 }
