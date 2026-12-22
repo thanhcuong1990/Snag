@@ -7,14 +7,16 @@ final class SecretMaskingTests: XCTestCase {
     private let longToken = "eyJhbGciOiJIUzI1NiJ9.payload.a1b2"
 
     func testNamesMatchAcrossSpellingsWithoutCatchingLookalikes() {
-        for name in ["Authorization", "X-Api-Key", "apiKey", "access_token", "refreshToken", "Set-Cookie", "client_secret"] {
+        for name in ["Authorization", "X-Api-Key", "apiKey", "access_token", "refreshToken", "Set-Cookie", "client_secret",
+                     "x-session-id", "session_id", "device-id", "X-Device-Id", "deviceId"] {
             XCTAssertTrue(rules.isSecret(name), name)
         }
-        for name in ["Access-Control-Allow-Credentials", "Content-Type", "author", "keyword", ""] {
+        for name in ["Access-Control-Allow-Credentials", "Content-Type", "author", "keyword", "device-name", "xsid", "X-Request-Id", "x-", ""] {
             XCTAssertFalse(rules.isSecret(name), name)
         }
-        XCTAssertFalse(rules.isSecret("X-Device-Id"))
-        XCTAssertTrue(SecretRules(extraNames: ["x_device_id", " "]).isSecret("X-Device-Id"))
+        XCTAssertFalse(rules.isSecret("X-Customer-Id"))
+        XCTAssertTrue(SecretRules(extraNames: ["x_customer_id", " "]).isSecret("X-Customer-Id"))
+        XCTAssertTrue(SecretRules(extraNames: ["x_customer_id"]).isSecret("customerId"))
     }
 
     func testValueKeepsSchemeAndOnlyALongValuesLastCharacters() {

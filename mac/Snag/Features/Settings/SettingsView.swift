@@ -25,13 +25,13 @@ struct SettingsView: View {
                 Toggle("Only show devices on this Mac".localized, isOn: $settings.showOnlyLocalDevices)
             }
             Section {
-                TextField("Also hide values named".localized, text: $secretNames, prompt: Text(verbatim: "x-device-id, otp_code"))
+                TextField("Also hide values named".localized, text: $secretNames, prompt: Text(verbatim: "customer_id, otp_code"))
                     .focused($isEditingNames)
                     .onSubmit(saveSecretNames)
                     .onChange(of: isEditingNames) { _, isEditing in if !isEditing { saveSecretNames() } }
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in saveSecretNames() }
             } footer: {
-                Text("Separate names with commas. Snag already hides Authorization, Cookie, and names containing token, secret, password or api key, in headers, query strings, forms and JSON.".localized)
+                Text("Separate names with commas. Snag already hides Authorization, Cookie, session and device IDs, and names containing token, secret, password or api key, in headers, query strings, forms and JSON.".localized)
                     .font(.snag(.label))
                     .foregroundStyle(Color.secondaryLabelColor)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,12 +1,12 @@
 import Foundation
 
-/// Which header, query, form and JSON names hold secrets. Names compare lowercased with
-/// punctuation removed, so `X-Api-Key`, `api_key` and `apiKey` are the same name.
+/// Which header, query, form and JSON names hold secrets. Names compare lowercased, without
+/// punctuation or a leading `X-`, so `X-Session-Id`, `session_id` and `sessionId` are the same name.
 struct SecretRules: Equatable, Sendable {
 
     nonisolated static let exactNames: Set<String> = [
         "authorization", "proxyauthorization", "cookie", "setcookie", "auth",
-        "session", "sessionid", "sid", "sig", "pwd", "pin", "otp",
+        "session", "sessionid", "deviceid", "sid", "sig", "pwd", "pin", "otp",
     ]
     nonisolated static let nameFragments = [
         "token", "secret", "password", "passwd", "passcode", "apikey", "signature", "privatekey",
@@ -20,7 +20,9 @@ struct SecretRules: Equatable, Sendable {
     }
 
     nonisolated static func normalize(_ name: String) -> String {
-        String(String.UnicodeScalarView(name.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+        var name = Substring(name.lowercased())
+        if name.hasPrefix("x-") || name.hasPrefix("x_") { name = name.dropFirst(2) }
+        return String(String.UnicodeScalarView(name.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
     }
 
     nonisolated func isSecret(_ name: String) -> Bool {
