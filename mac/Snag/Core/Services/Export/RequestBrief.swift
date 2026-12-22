@@ -22,6 +22,7 @@ enum RequestBrief {
         lines.append("## \(method) \(info.url ?? "(no URL)")")
         lines.append("")
         lines.append("- Status: \(status(of: info, startedAt: startedAt, now: now))")
+        if info.mockId != nil { lines.append("- Mocked: Snag returned this response, not the server") }
         lines.append("- Started: \(startedAt.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)))")
         if let start = info.startDate, let end = info.endDate {
             lines.append("- Duration: \(Int((end.timeIntervalSince(start) * 1_000).rounded())) ms")

@@ -29,6 +29,8 @@ class SnagDeviceController: NSObject, ObservableObject {
     }
     
     @Published var appInfo: SnagAppInfo?
+    /// Nil until the app connects to this run of Snag.
+    @Published private(set) var supportsMocks: Bool?
     @Published var hostName: String?
     @Published var ipAddress: String?
     @Published var hostMachine: String?
@@ -191,6 +193,9 @@ class SnagDeviceController: NSObject, ObservableObject {
     
     private func handleControl(_ control: SnagControl) {
         switch control.type {
+        case "hello":
+            self.supportsMocks = control.appInfo?.supportsMocks ?? false
+            if let clientKey { MockStore.shared.appConnected(clientKey: clientKey) }
         case "appInfoResponse":
             if self.appInfo != control.appInfo {
                 self.appInfo = control.appInfo

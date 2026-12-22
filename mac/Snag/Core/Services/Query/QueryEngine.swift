@@ -40,20 +40,20 @@ struct QueryEngine: Sendable {
     func reply(to request: QueryRequest) throws(QueryError) -> Data {
         switch request.command {
         case .status:
-            return encode(StatusResult(
+            return Self.encode(StatusResult(
                 appVersion: snapshot.appVersion,
                 devices: snapshot.devices.count,
                 requests: snapshot.devices.reduce(0) { $0 + $1.packets.count }))
         case .devices:
-            return encode(devices(matching: request).map(DeviceRow.init))
+            return Self.encode(devices(matching: request).map(DeviceRow.init))
         case .requests:
-            return encode(requests(matching: request))
+            return Self.encode(requests(matching: request))
         case .request:
-            return encode(try detail(for: request))
+            return Self.encode(try detail(for: request))
         case .logs:
-            return encode(logs(matching: request))
+            return Self.encode(logs(matching: request))
         case .compare:
-            return encode(try comparison(for: request))
+            return Self.encode(try comparison(for: request))
         }
     }
 
@@ -205,7 +205,7 @@ struct QueryEngine: Sendable {
         let result: Result
     }
 
-    private func encode<Result: Encodable>(_ result: Result) -> Data {
+    static func encode<Result: Encodable>(_ result: Result) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         do {
@@ -266,6 +266,8 @@ private struct RequestRow: Encodable {
     let requestBytes: Int
     let responseBytes: Int
     let responseType: String?
+    /// The mock rule that answered the request, when one did.
+    let mockId: String?
     let app: String?
     let bundleId: String?
     let device: String
@@ -290,6 +292,7 @@ private struct RequestRow: Encodable {
         requestBytes = info.requestBodyByteCount
         responseBytes = info.responseDataByteCount
         responseType = info.responseContentType
+        mockId = info.mockId
         app = packet.app
         bundleId = packet.bundleId
         self.device = device.name

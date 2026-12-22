@@ -14,4 +14,7 @@ struct SnagControl: Codable {
     // Legacy / Other
     var appInfo: SnagAppInfo?
     var shouldStreamLogs: Bool?
+
+    /// Every mock rule that is on for the app; replaces the ones sent before.
+    var mockRules: [MockRuleMessage]?
 }

@@ -33,6 +33,10 @@ public class SnagConfiguration {
 
     public var maxBodyCaptureBytes: Int = 1_048_576
 
+    /// Lets the desktop app answer this app's requests with mock responses.
+    /// Starts as `SnagMocksEnabled` in Info.plist, or true without that key.
+    public var allowsMocks: Bool
+
     /// A new configuration with this app's project and device details.
     public static var defaultConfiguration: SnagConfiguration {
         SnagConfiguration()
@@ -40,6 +44,8 @@ public class SnagConfiguration {
 
     /// The desktop app's Bonjour service plus this app's project and device details.
     public init() {
+        allowsMocks = Bundle.main.object(forInfoDictionaryKey: "SnagMocksEnabled") as? Bool ?? true
+
         var project = SnagProject()
         project.name = SnagUtility.projectName()
         project.bundleId = SnagUtility.bundleId()
@@ -69,7 +75,8 @@ public class SnagConfiguration {
             serviceDomain: netserviceDomain,
             isSecurityEnabled: isSecurityEnabled,
             maxBodyCaptureBytes: maxBodyCaptureBytes,
-            enableInternalLogging: enableInternalLogging
+            enableInternalLogging: enableInternalLogging,
+            allowsMocks: allowsMocks
         )
     }
 }
@@ -84,4 +91,5 @@ struct SnagSettings: Sendable {
     let isSecurityEnabled: Bool
     let maxBodyCaptureBytes: Int
     let enableInternalLogging: Bool
+    let allowsMocks: Bool
 }

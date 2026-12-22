@@ -12,6 +12,7 @@ class SnagCarrier {
 
     var data: Data?
     var failed = false
+    var mockId: String?
 
     var isCompleted: Bool = false
     var hasSentInitialPacket: Bool = false
@@ -175,6 +176,7 @@ class SnagCarrier {
             requestInfo.responseBodyTruncated = nil
         }
 
+        requestInfo.mockId = self.mockId
         requestInfo.startDate = self.startDate
         requestInfo.endDate = self.endDate
 

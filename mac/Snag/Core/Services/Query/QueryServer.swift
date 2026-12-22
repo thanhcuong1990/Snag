@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import os
 
-/// Serves read-only queries on a `0600` Unix socket: one JSON line in, one JSON reply out.
+/// Serves queries on a `0600` Unix socket: one JSON line in, one JSON reply out.
 @MainActor
 final class QueryServer {
 
@@ -12,7 +12,8 @@ final class QueryServer {
         CaptureControl.supportDirectory.appendingPathComponent("query.sock")
     }
 
-    nonisolated private static let maxQueryBytes = 64 * 1024
+    /// Leaves room for a mock body with every byte escaped.
+    nonisolated private static let maxQueryBytes = 6 * MockRule.maxBodyBytes
     nonisolated private static let readTimeoutSeconds = 5
     nonisolated private static let logger = Logger(subsystem: "com.snag", category: "query")
 
@@ -141,11 +142,24 @@ final class QueryServer {
         let reply: Data
         do {
             let line = try readLine(client)
-            let request = try QueryRequest.parse(line, now: Date())
-            let snapshot = DispatchQueue.main.sync {
-                MainActor.assumeIsolated { QuerySnapshotBuilder.capture(for: request) }
+            if let mockQuery = try MockQuery.parse(line) {
+                let rows = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated { () -> Result<[MockRow], QueryError> in
+                        do throws(QueryError) {
+                            return .success(try MockQueryRunner.live().run(mockQuery))
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
+                }
+                reply = QueryEngine.encode(try rows.get())
+            } else {
+                let request = try QueryRequest.parse(line, now: Date())
+                let snapshot = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated { QuerySnapshotBuilder.capture(for: request) }
+                }
+                reply = try QueryEngine(snapshot: snapshot).reply(to: request)
             }
-            reply = try QueryEngine(snapshot: snapshot).reply(to: request)
         } catch {
             reply = QueryEngine.errorReply(error)
         }
@@ -161,10 +175,10 @@ final class QueryServer {
                 throw .badRequest("Reading the query failed: \(String(cString: strerror(errno))).")
             }
             if count == 0 { break }
-            data.append(contentsOf: buffer[0..<count])
-            if let newline = data.firstIndex(of: UInt8(ascii: "\n")) {
-                return data[..<newline]
+            if let newline = buffer[0..<count].firstIndex(of: UInt8(ascii: "\n")) {
+                return data + buffer[0..<newline]
             }
+            data.append(contentsOf: buffer[0..<count])
             if data.count > maxQueryBytes {
                 throw .badRequest("The query is larger than \(maxQueryBytes) bytes.")
             }

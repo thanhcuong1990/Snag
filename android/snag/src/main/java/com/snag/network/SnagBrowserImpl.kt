@@ -6,8 +6,10 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import com.snag.core.SnagAppMetadataProvider
 import com.snag.core.SnagConfiguration
+import com.snag.core.SnagMockTable
 import com.snag.discovery.DiscoveryManager
 import com.snag.models.SnagDevice
+import com.snag.models.SnagMockRule
 import com.snag.models.SnagPacket
 import com.snag.models.SnagProject
 import com.snag.models.SnagRequestInfo
@@ -50,13 +52,17 @@ internal class SnagBrowserImpl(
         context = context,
         scope = snagScope,
         json = json,
-        onPacketReceived = { serviceName, packet ->
+        onPacketReceived = { serviceName, connection, packet ->
             if (handleHandshakePacket(serviceName = serviceName, packet = packet)) {
                 // Handled
+            } else if (packet.control?.type == "mockRules") {
+                handleMockRules(packet.control.mockRules, serviceName, connection)
             } else {
                 packetListeners.forEach { it.onPacketReceived(packet) }
             }
-        }
+        },
+        // The rules last until their connection closes, so an app never stays mocked after the desktop app is gone.
+        onDisconnected = { connection -> SnagMockTable.removeAll(connection) }
     ).apply {
         setConfig(config)
     }
@@ -139,7 +145,11 @@ internal class SnagBrowserImpl(
     private fun sendHelloPacket(serviceName: String) {
         val proj = project ?: return
         val dev = device ?: return
-        val helloControl = com.snag.models.SnagControl(type = "hello", deviceId = dev.deviceId)
+        val helloControl = com.snag.models.SnagControl(
+            type = "hello",
+            deviceId = dev.deviceId,
+            appInfo = SnagAppMetadataProvider.appInfo(context, allowsMocks = config.allowsMocks)
+        )
         val packet = SnagPacket(control = helloControl, device = dev, project = proj)
         connectionManager.send(packet, preferredServiceName = normalizeServiceName(serviceName))
     }
@@ -239,6 +249,12 @@ internal class SnagBrowserImpl(
         }
         
         return false
+    }
+
+    private fun handleMockRules(rules: List<SnagMockRule>?, serviceName: String, connection: Any) {
+        if (!config.allowsMocks || rules == null) return
+        if (!serviceAuthModes.containsKey(normalizeServiceName(serviceName))) return
+        SnagMockTable.set(rules, connection)
     }
 
     private fun sendEncryptedIfRequired(packet: SnagPacket) {

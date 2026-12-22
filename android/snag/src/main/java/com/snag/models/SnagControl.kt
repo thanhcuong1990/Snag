@@ -11,6 +11,9 @@ data class SnagControl(
     val appInfo: SnagAppInfo? = null,
     @SerialName("shouldStreamLogs")
     val shouldStreamLogs: Boolean? = null,
+    /** Every rule the desktop app has on for this app; replaces the ones it sent before. */
+    @SerialName("mockRules")
+    val mockRules: List<SnagMockRule>? = null,
     
     // Handshake
     @SerialName("deviceId")

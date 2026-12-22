@@ -179,13 +179,7 @@ actor TrafficStore {
     private func open() throws -> SQLiteDatabase {
         if let database { return database }
         guard !isClosed else { throw SQLiteError(message: "The history was turned off.") }
-        var folder = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        var resources = URLResourceValues()
-        resources.isExcludedFromBackup = true
-        try folder.setResourceValues(resources)
-
+        try PrivateFolder.create(url.deletingLastPathComponent())
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
                 throw SQLiteError(message: "Cannot create \(url.path)")

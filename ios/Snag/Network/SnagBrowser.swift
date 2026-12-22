@@ -17,6 +17,7 @@ actor SnagBrowser {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private var settings: SnagSettings
+    private let appInfo: SnagAppInfo
     private weak var delegate: (any SnagBrowserDelegate)?
 
     private var browser: NWBrowser?
@@ -43,8 +44,9 @@ actor SnagBrowser {
         return decoder
     }()
 
-    init(settings: SnagSettings, queue: DispatchSerialQueue) {
+    init(settings: SnagSettings, appInfo: SnagAppInfo, queue: DispatchSerialQueue) {
         self.settings = settings
+        self.appInfo = appInfo
         self.queue = queue
     }
 
@@ -214,7 +216,7 @@ actor SnagBrowser {
     private func sendHello(on connection: NWConnection) {
         let device = settings.device
         var helloPacket = SnagPacket()
-        helloPacket.control = SnagControl(type: "hello", deviceId: device?.id)
+        helloPacket.control = SnagControl(type: "hello", appInfo: appInfo, deviceId: device?.id)
         helloPacket.device = device
         helloPacket.project = settings.project
 
@@ -242,6 +244,7 @@ actor SnagBrowser {
 
     private func removeConnection(_ connection: NWConnection) {
         connections.removeAll { $0 === connection }
+        SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
     }
 
     private func scheduleReconnect(endpoint: NWEndpoint) {
@@ -263,6 +266,7 @@ actor SnagBrowser {
         for connection in connections {
             connection.stateUpdateHandler = nil
             connection.cancel()
+            SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
         }
         connections.removeAll()
         pendingPackets.clear()
@@ -381,6 +385,11 @@ actor SnagBrowser {
                 return
             }
 
+            if packet.control?.type == "mockRules" {
+                handleMockRules(packet.control?.mockRules, from: connection)
+                return
+            }
+
             delegate?.browserDidReceive(packet)
         } catch {
             Snag.internalErrorLog("SnagBrowser: Parse error: \(error)")
@@ -407,6 +416,15 @@ actor SnagBrowser {
         Snag.internalDebugLog("SnagBrowser: Auth Success! Mode: \(mode)")
 
         flushPendingPackets()
+    }
+
+    // MARK: - Mocks
+
+    /// The rules last until this connection closes, so an app never stays mocked after the desktop app is gone.
+    private func handleMockRules(_ rules: [SnagMockRule]?, from connection: NWConnection) {
+        guard settings.allowsMocks, let rules, connectionAuthModes[ObjectIdentifier(connection)] != nil,
+              connections.contains(where: { $0 === connection }) else { return }
+        SnagMockTable.shared.set(rules, from: ObjectIdentifier(connection))
     }
 
     // MARK: - Sending

@@ -184,6 +184,15 @@ class SnagMenu {
         captureMenu.addItem(revealItem)
 
         captureMenu.addItem(NSMenuItem.separator())
+
+        let mocksItem = NSMenuItem(title: "Mocks…".localized,
+                                   action: #selector(MocksWindowController.show(_:)),
+                                   keyEquivalent: "m")
+        mocksItem.withModifierMask([.command, .shift])
+        mocksItem.target = MocksWindowController.shared
+        captureMenu.addItem(mocksItem)
+
+        captureMenu.addItem(NSMenuItem.separator())
         HistoryMenuActions.shared.addItems(to: captureMenu)
 
         // Window Menu

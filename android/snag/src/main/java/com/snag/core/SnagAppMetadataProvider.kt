@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.util.Base64
 import androidx.core.graphics.createBitmap
+import com.snag.models.SnagAppInfo
 import com.snag.models.SnagDevice
 import com.snag.models.SnagProject
 import java.io.ByteArrayOutputStream
@@ -200,6 +201,12 @@ object SnagAppMetadataProvider {
     private fun appIconCacheFile(context: Context): File {
         return File(context.cacheDir, "snag_app_icon.b64")
     }
+
+    internal fun appInfo(context: Context, allowsMocks: Boolean) = SnagAppInfo(
+        bundleId = context.packageName,
+        isReactNative = isReactNative(),
+        supportsMocks = allowsMocks
+    )
 
     fun isReactNative(): Boolean {
         return try {

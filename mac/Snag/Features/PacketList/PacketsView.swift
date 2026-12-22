@@ -70,6 +70,10 @@ struct PacketsView: View {
 
                                 compareItems(for: item)
 
+                                if !viewModelWrapper.isSavedMode {
+                                    Button("Mock Response…".localized) { MocksWindowController.shared.mock(item) }
+                                }
+
                                 Button("Edit & Resend".localized) {
                                     _ = ComposerController.shared.newDraft(from: item)
                                     SnagController.shared.selectCompose()

@@ -181,6 +181,18 @@ struct PacketRowView: View {
                 .foregroundStyle(methodColor)
                 .frame(width: 60, alignment: .leading)
             
+            if packet.requestInfo?.mockId != nil {
+                Text("MOCK".localized)
+                    .font(.system(size: 9, weight: .bold))
+                    .fixedSize()
+                    .foregroundStyle(isSelected ? Color.white : Color.statusOrange)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(isSelected ? Color.white : Color.statusOrange, lineWidth: 1))
+                    .padding(.leading, 8)
+                    .help("Snag returned this response, not the server".localized)
+            }
+
             // URL
             Text(secrets.url(packet.requestInfo?.url) ?? "")
                 .font(.system(size: 11, weight: .medium))

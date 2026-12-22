@@ -88,11 +88,12 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
 - **Import** — paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postman Collection v2.1**, or **raw HTTP/1.1** wire format. Snag auto-detects the format.
 - **Export** — bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.
-- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, so a script or an AI agent can read captured traffic without the UI. `snag-query mcp` serves the same queries as MCP tools.
+- **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, and adds mock responses, so a script or an AI agent can work with captured traffic without the UI. `snag-query mcp` serves the same commands as MCP tools.
 - **Copy for AI** — copy a request as Markdown (status, timing, headers, pretty-printed body) ready to paste into a chat, with secrets masked.
 - **Secrets hidden by default** — tokens, passwords, cookies and API keys show as `Bearer ••••••••a1b2` in URLs, headers, the cURL tab and JSON or form bodies up to 2 MB. **Show Secrets** (⇧⌘E) reveals them until Snag quits; the eye next to a header or query value reveals that one value, and its **Copy Value** menu copies it as captured. Resend and Edit & Resend always use the captured values. Logs are free text, so Snag masks the forms it recognizes there: `name=value` and `name: value` pairs, cookies, URL passwords, Bearer and Basic credentials, and JWTs. Add your own names under **View → Secret Names…**.
 - **Compare two requests** — right-click one and choose **Select for Compare**, then right-click another and choose **Compare with…**, or ⌘-click a second row to compare it with the selected one. A window lists what differs in the URL, query, headers and bodies; JSON values show their path, such as `$.items[2].price`. A changed token is reported even while its value is hidden.
 - **Keep traffic after quit** — off by default. **Capture → Keep Traffic After Quit** stores captured requests on your Mac, so they and their `snag://` links are still there after a restart. They are stored as captured, tokens included, in `~/Library/Application Support/Snag/History`, which only your user account can read and backups skip. Snag deletes them after 1, 7 or 30 days, and keeps at most 2,000 requests per app and 200 MB. Clearing an app's requests also deletes its stored ones, **Capture → Clear All Traffic…** deletes everything, and turning the setting off deletes the file. Logs are not stored.
+- **Mock responses** — right-click a request and choose **Mock Response…** to return a status, body or delay of your choice, so you can test error, empty and slow states without the backend. The app gets it on its next request, and the request is marked **MOCK** in the list. A mock applies to one app on one device. The masks button in the toolbar shows how many are on, and **Capture → Mocks…** lists them. Mocks stop when Snag quits or disconnects, and start turned off the next time. They need a Snag SDK newer than 2.2.0 and work with `URLSession` (default, ephemeral and shared sessions) and OkHttp clients that have the Snag interceptor. Snag stores them, bodies included, in `~/Library/Application Support/Snag/Mocks`, which only your user account can read and backups skip.
 - **Request links** — `snag://request/<id>` opens a captured request in Snag. Copy one from a request's menu; `snag-query` prints one for every request.
 - **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
@@ -136,6 +137,10 @@ scripts/snag-query request <id> --max-body 4096            # headers, bodies and
 scripts/snag-query request <id> --reveal                   # with tokens, passwords and cookies as captured
 scripts/snag-query compare <id> <other id>                 # what differs between two requests
 scripts/snag-query logs --device <simulator UDID> --level error --since 5m
+scripts/snag-query mock add --from <id> --status 503       # answer that request with a 503 from now on
+scripts/snag-query mock add --bundle com.example.app --url '*/v1/cart' --body '{"items":[]}' --delay 2000
+scripts/snag-query mock list
+scripts/snag-query mock off all                            # also: on, remove
 ```
 
 - Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
@@ -146,13 +151,13 @@ scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 
 #### Use it from an AI agent (MCP)
 
-`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare` and `snag_logs`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`), so an agent sees secrets masked unless it asks for them. To add it to Claude Code:
+`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare`, `snag_logs`, `snag_mocks`, `snag_mock_add`, `snag_mock_set` and `snag_mock_remove`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`, and `statusCode`, `delayMs` and `headers` for a mock's `--status`, `--delay` and `--header`), so an agent sees secrets masked unless it asks for them. To add it to Claude Code:
 
 ```bash
 claude mcp add snag -- /path/to/Snag/scripts/snag-query mcp
 ```
 
-Queries are read-only. They go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
+Only the `mock` commands change anything: they decide what an app receives, and never touch captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 
 ### Build DMG + upload to GitHub Releases (local)
 
@@ -255,6 +260,10 @@ config.isSecurityEnabled = true
 Snag.start(configuration: config)
 ```
 
+### Mock responses
+
+Snag for Mac can answer this app's requests with mock responses. To refuse them, set `SnagMocksEnabled` to `false` in `Info.plist`, or `config.allowsMocks = false` before a manual start.
+
 ### Logging
 
 Snag automatically captures logs from your application and displays them in the desktop viewer.
@@ -326,6 +335,14 @@ By default, Snag only runs in debug builds or simulators, and security is enable
 <!-- Disable Smart Security -->
 <meta-data
     android:name="com.snag.SECURITY_ENABLED"
+    android:value="false" />
+```
+
+Snag for Mac can answer this app's requests with mock responses. To refuse them:
+
+```xml
+<meta-data
+    android:name="com.snag.MOCKS_ENABLED"
     android:value="false" />
 ```
 

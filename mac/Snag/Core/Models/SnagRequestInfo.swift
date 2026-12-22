@@ -27,6 +27,11 @@ final class SnagRequestInfo: Codable, Sendable {
     let startDate: Date?
     let endDate: Date?
 
+    /// True when the device captured only the start of the response body.
+    let responseBodyTruncated: Bool?
+    /// The mock rule that answered this request.
+    let mockId: String?
+
     let requestBodyByteCount: Int
     let responseDataByteCount: Int
 
@@ -59,6 +64,13 @@ final class SnagRequestInfo: Codable, Sendable {
         responseHeader("content-type")
     }
 
+    /// Whether the device sent less of the response body than the app received.
+    var isResponseBodyIncomplete: Bool {
+        if responseBodyTruncated == true { return true }
+        guard responseDataByteCount == 0, requestMethod != .head else { return false }
+        return (responseHeader("content-length").flatMap { Int($0) } ?? 0) > 0
+    }
+
     var requestContentType: String? {
         requestHeader("content-type")
     }
@@ -73,6 +85,8 @@ final class SnagRequestInfo: Codable, Sendable {
         case statusCode
         case startDate
         case endDate
+        case responseBodyTruncated
+        case mockId
     }
 
     init(url: String? = nil,
@@ -84,6 +98,8 @@ final class SnagRequestInfo: Codable, Sendable {
          statusCode: String? = nil,
          startDate: Date? = nil,
          endDate: Date? = nil,
+         responseBodyTruncated: Bool? = nil,
+         mockId: String? = nil,
          requestBodyByteCount: Int? = nil,
          responseDataByteCount: Int? = nil) {
         self.url = url
@@ -95,6 +111,8 @@ final class SnagRequestInfo: Codable, Sendable {
         self.statusCode = statusCode
         self.startDate = startDate
         self.endDate = endDate
+        self.responseBodyTruncated = responseBodyTruncated
+        self.mockId = mockId
         self.requestBodyByteCount = requestBodyByteCount ?? Self.decodedByteCount(requestBody)
         self.responseDataByteCount = responseDataByteCount ?? Self.decodedByteCount(responseData)
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
@@ -119,7 +137,9 @@ final class SnagRequestInfo: Codable, Sendable {
             responseData: try container.decodeIfPresent(String.self, forKey: .responseData),
             statusCode: statusCode,
             startDate: try container.decodeIfPresent(Date.self, forKey: .startDate),
-            endDate: try container.decodeIfPresent(Date.self, forKey: .endDate)
+            endDate: try container.decodeIfPresent(Date.self, forKey: .endDate),
+            responseBodyTruncated: try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated),
+            mockId: try container.decodeIfPresent(String.self, forKey: .mockId)
         )
     }
 
@@ -134,5 +154,7 @@ final class SnagRequestInfo: Codable, Sendable {
         try container.encodeIfPresent(statusCode, forKey: .statusCode)
         try container.encodeIfPresent(startDate, forKey: .startDate)
         try container.encodeIfPresent(endDate, forKey: .endDate)
+        try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
+        try container.encodeIfPresent(mockId, forKey: .mockId)
     }
 }

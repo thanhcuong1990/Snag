@@ -31,7 +31,9 @@ internal class ConnectionManager(
     context: Context,
     private val scope: CoroutineScope,
     private val json: Json,
-    private val onPacketReceived: (serviceName: String, packet: SnagPacket) -> Unit
+    private val onPacketReceived: (serviceName: String, connection: Any, packet: SnagPacket) -> Unit,
+    /** Called after the last packet of `connection` was delivered. */
+    private val onDisconnected: (connection: Any) -> Unit
 ) {
     private val socketConnections = ConcurrentHashMap<String, ConcurrentHashMap<String, Socket>>()
     private val pendingBuffers = LinkedBlockingQueue<PendingBuffer>(MAX_OFFLINE_BUFFER)
@@ -304,10 +306,11 @@ internal class ConnectionManager(
             onBufferOverflow = BufferOverflow.DROP_OLDEST
         )
 
-        val consumer = scope.launch(Dispatchers.Main) {
+        scope.launch(Dispatchers.Main) {
             for (packet in inboundChannel) {
-                onPacketReceived(serviceName, packet)
+                onPacketReceived(serviceName, socket, packet)
             }
+            onDisconnected(socket)
         }
 
         scope.launch(Dispatchers.IO) {

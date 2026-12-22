@@ -5,6 +5,7 @@ import Foundation
 actor SnagController {
 
     nonisolated let isInternalLoggingEnabled: Bool
+    private nonisolated let allowsMocks: Bool
 
     private nonisolated let queue: DispatchSerialQueue
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -17,21 +18,25 @@ actor SnagController {
     private let carrierIdleTimeout: TimeInterval = 600
     private var lastCarrierGC = Date()
 
-    private let appInfo = SnagAppInfo(
-        bundleId: Bundle.main.bundleIdentifier,
-        isReactNative: NSClassFromString("RCTBridge") != nil
-    )
+    private let appInfo: SnagAppInfo
 
     init(settings: SnagSettings) {
         let queue = DispatchSerialQueue(label: "com.snag.injectController")
         self.queue = queue
         self.settings = settings
         self.isInternalLoggingEnabled = settings.enableInternalLogging
-        self.browser = SnagBrowser(settings: settings, queue: queue)
+        self.appInfo = SnagAppInfo(
+            bundleId: Bundle.main.bundleIdentifier,
+            isReactNative: NSClassFromString("RCTBridge") != nil,
+            supportsMocks: settings.allowsMocks
+        )
+        self.browser = SnagBrowser(settings: settings, appInfo: appInfo, queue: queue)
+        self.allowsMocks = settings.allowsMocks
     }
 
     /// Starts capturing requests and looking for the desktop app. Call once.
     nonisolated func start() {
+        if allowsMocks { SnagMockURLProtocol.install() }
         let injector = SnagSessionInjector(delegate: self)
         injector.install()
         enqueue { controller in
@@ -52,6 +57,22 @@ actor SnagController {
                 log: log
             )
             controller.browser.send(packet: packet)
+        }
+    }
+
+    /// Marks the request as answered by a mock rule. Callable from any thread.
+    nonisolated func didMock(_ task: URLSessionTask, ruleId: String) {
+        enqueue { $0.carrier(with: task).mockId = ruleId }
+    }
+
+    /// Records a mock's response. URLSession does not report it to the injector reliably.
+    nonisolated func didRespond(to task: URLSessionTask, with response: HTTPURLResponse, body: Data) {
+        enqueue { controller in
+            let carrier = controller.carrier(with: task)
+            carrier.shouldSkipBody = false
+            carrier.data = nil
+            carrier.append(data: body)
+            carrier.response = response
         }
     }
 
@@ -229,7 +250,9 @@ extension SnagController: SnagSessionInjectorDelegate {
 
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didReceiveData dataTask: URLSessionTask, data: Data) {
         enqueue { controller in
-            controller.carrier(with: dataTask).append(data: data)
+            let carrier = controller.carrier(with: dataTask)
+            guard carrier.mockId == nil else { return }
+            carrier.append(data: data)
         }
     }
 

@@ -239,6 +239,8 @@ extension SnagRequestInfo {
             statusCode: statusCode,
             startDate: startDate,
             endDate: endDate,
+            responseBodyTruncated: responseBodyTruncated,
+            mockId: mockId,
             requestBodyByteCount: requestBodyByteCount,
             responseDataByteCount: responseDataByteCount)
     }

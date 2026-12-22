@@ -26,5 +26,8 @@ data class SnagRequestInfo(
     @SerialName("requestBodyTruncated")
     val requestBodyTruncated: Boolean? = null,
     @SerialName("responseBodyTruncated")
-    val responseBodyTruncated: Boolean? = null
+    val responseBodyTruncated: Boolean? = null,
+    /** The mock rule that answered this request. */
+    @SerialName("mockId")
+    val mockId: String? = null
 )

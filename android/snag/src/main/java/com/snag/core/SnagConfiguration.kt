@@ -12,7 +12,9 @@ data class SnagConfiguration(
     val enableInternalLogging: Boolean = false,
     val isSecurityEnabled: Boolean = true,
     val securityListener: SnagSecurityListener? = null,
-    val maxBodyCaptureBytes: Int = 1_048_576
+    val maxBodyCaptureBytes: Int = 1_048_576,
+    /** Lets the desktop app answer this app's requests with mock responses. */
+    val allowsMocks: Boolean = true
 ) {
     companion object {
         fun getDefault(context: Context): SnagConfiguration {
@@ -39,10 +41,13 @@ data class SnagConfiguration(
 
             val securityEnabled = metaData?.getBoolean("com.snag.SECURITY_ENABLED", true) ?: true
 
+            val allowsMocks = metaData?.getBoolean("com.snag.MOCKS_ENABLED", true) ?: true
+
             return SnagConfiguration(
                 projectName = context.applicationInfo.loadLabel(context.packageManager).toString(),
                 debugHost = if (isEmulator) "10.0.2.2" else null,
-                isSecurityEnabled = securityEnabled
+                isSecurityEnabled = securityEnabled,
+                allowsMocks = allowsMocks
             )
         }
     }

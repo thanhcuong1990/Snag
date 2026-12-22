@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""snag-query: read the traffic and logs a running Snag has captured.
+"""snag-query: read the traffic and logs a running Snag has captured, and mock responses.
 
 Usage:
   snag-query status   [--json]
@@ -11,6 +11,11 @@ Usage:
   snag-query compare  A B [--limit N] [--reveal] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
+  snag-query mock add (--from ID | --bundle ID --url PATTERN) [--device NAME|ID]
+                      [--method M|ANY] [--status 503] [--delay MS]
+                      [--header 'Name: value']... [--body TEXT|@FILE] [--json]
+  snag-query mock list [--json]
+  snag-query mock on|off|remove (ID|all) [--json]
   snag-query mcp      serve the same queries as MCP tools over stdio
 
 Lists are the last N matches, oldest first, by the time the device started each
@@ -22,6 +27,12 @@ bodies, cURL commands and logs; --reveal returns them as captured.
 
 compare takes two request ids and lists what differs in the URL, headers and
 bodies, with a JSON path for each JSON value. --limit caps each section.
+
+mock add makes one app on one device receive your response instead of the
+server's. --from copies a captured request's method, URL and response; the other
+flags override it. In a URL, * matches any text, and a pattern without ? ignores
+the query. Adding the same method and URL again replaces the mock. Mocks turn
+off when Snag quits, and a mocked request is listed with (mocked).
 
 Environment:
   SNAG_QUERY_SOCKET  socket to query
@@ -99,7 +110,8 @@ def print_requests(rows):
         duration = f"{row['durationMs']}ms" if row.get("durationMs") is not None else "-"
         print(f"{short_time(row['time'])}  {row['status']:>7}  {row.get('method') or '?':<6} "
               f"{duration:>7}  {row.get('url') or ''}")
-        print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}")
+        mocked = "  (mocked)" if row.get("mockId") else ""
+        print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}{mocked}")
 
 
 def print_body(label, body):
@@ -120,6 +132,8 @@ def print_request(detail):
     print(f"status {summary['status']}{duration}, {summary.get('bundleId') or '(no app id)'} on {summary['device']}")
     print(f"started {summary['time']}, received {summary['receivedAt']}")
     print(f"link {summary['link']}")
+    if summary.get("mockId"):
+        print(f"mocked by {summary['mockId']}: Snag returned this response, not the server")
     for label, headers in (("Request headers", detail["requestHeaders"]),
                            ("Response headers", detail["responseHeaders"])):
         print(f"\n{label}")
@@ -173,6 +187,48 @@ def print_logs(rows):
         print(f"{short_time(row['time'])}  {row['level']:<7}{tag} {row['message']}")
 
 
+def print_mocks(rows):
+    if not rows:
+        print("no mocks")
+        return
+    for row in rows:
+        delay = f" after {row['delayMs']}ms" if row["delayMs"] else ""
+        print(f"{'on ' if row['on'] else 'off'}  {row['method']:<6} {row['url']}")
+        print(f"     returns {row['statusCode']}{delay}, {row['bodyBytes']} bytes")
+        waiting = "" if row["appSeen"] else "; applies once the app connects"
+        print(f"     id {row['id']}  {row['bundleId']} on {row.get('device') or row['deviceId']}{waiting}")
+
+
+def header(text):
+    name, colon, value = text.partition(":")
+    if not colon or not name.strip():
+        raise argparse.ArgumentTypeError(f"write it as 'Name: value', not {text!r}")
+    return name.strip(), value.strip()
+
+
+def body_text(text):
+    if not text.startswith("@"):
+        return text
+    try:
+        with open(text[1:], encoding="utf-8") as file:
+            return file.read()
+    except (OSError, UnicodeDecodeError) as error:
+        raise argparse.ArgumentTypeError(f"cannot read {text[1:]}: {error}")
+
+
+def mock_query(args):
+    action = args.pop("action")
+    if action == "list":
+        return {"command": "mocks"}
+    if action == "remove":
+        return {"command": "mock_remove", "id": args["id"]}
+    if action in ("on", "off"):
+        return {"command": "mock_set", "id": args["id"], "on": action == "on"}
+    if args.get("headers"):
+        args["headers"] = dict(args["headers"])
+    return {**args, "command": "mock_add"}
+
+
 def parser():
     root = argparse.ArgumentParser(prog="snag-query", description=__doc__,
                                    formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -210,6 +266,19 @@ def parser():
         logs.add_argument(flag)
     logs.add_argument("--limit", type=int)
     logs.add_argument("--reveal", action="store_true")
+    actions = commands.add_parser("mock").add_subparsers(dest="action", required=True)
+    add = actions.add_parser("add")
+    for flag in ("--from", "--bundle", "--device", "--url", "--method"):
+        add.add_argument(flag)
+    add.add_argument("--status", type=int, dest="statusCode", metavar="CODE")
+    add.add_argument("--delay", type=int, dest="delayMs", metavar="MS")
+    add.add_argument("--header", type=header, action="append", dest="headers", metavar="'NAME: VALUE'")
+    add.add_argument("--body", type=body_text, metavar="TEXT|@FILE")
+    for name in ("on", "off", "remove"):
+        actions.add_parser(name).add_argument("id", metavar="ID|all")
+    actions.add_parser("list")
+    for action in actions.choices.values():
+        action.add_argument("--json", action="store_true")
     commands.add_parser("mcp")
     return root
 
@@ -221,6 +290,7 @@ PRINTERS = {
     "request": print_request,
     "compare": print_compare,
     "logs": print_logs,
+    "mock": print_mocks,
 }
 
 
@@ -278,11 +348,44 @@ MCP_TOOLS = [
                     "Tokens, passwords and cookies it recognizes are masked unless reveal is true.",
      "properties": {"device": SCOPE["device"], **WINDOW, **REVEAL,
                     "level": {"type": "string", "description": "Log level, e.g. error."}}},
+    {"name": "snag_mocks", "command": "mocks",
+     "description": "The mock responses Snag holds, on and off, without their bodies.",
+     "properties": {}},
+    {"name": "snag_mock_add", "command": "mock_add", "changes": True,
+     "description": "Make one app on one device receive a response you choose instead of the server's, to test error, "
+                    "empty and slow states. Pass from to copy a captured request's method, URL and response, and "
+                    "override what you need, e.g. from and statusCode 503. Without from, pass bundle and url. It takes "
+                    "effect at once, and replaces a mock with the same method and URL. Then repeat the request in the "
+                    "app and check snag_requests: a mocked request has a mockId. "
+                    "Remove or turn off the mock when the test is done.",
+     "properties": {
+         "from": {"type": "string", "description": "Id of a captured request to copy, from snag_requests."},
+         "bundle": {"type": "string", "description": "Bundle id of the app to mock."},
+         "device": {"type": "string", "description": "Device name or id; needed when the app is on more than one."},
+         "url": {"type": "string",
+                 "description": "Full URL to match. * matches any text, e.g. */v1/cart. "
+                                "Without a ? the query is ignored."},
+         "method": {"type": "string", "description": "HTTP method, or ANY."},
+         "statusCode": {"type": "integer", "description": "Status to return, 200 to 599."},
+         "delayMs": {"type": "integer", "description": "Wait this long before responding, up to 120000."},
+         "headers": {"type": "object", "additionalProperties": {"type": "string"},
+                     "description": "Response headers. Content-Type is set from the body when missing."},
+         "body": {"type": "string", "description": "Response body as text, e.g. a JSON document."}}},
+    {"name": "snag_mock_set", "command": "mock_set", "changes": True,
+     "description": "Turn a mock on or off without deleting it.",
+     "properties": {"id": {"type": "string", "description": "The mock's id from snag_mocks, or all."},
+                    "on": {"type": "boolean", "description": "Whether the app receives the mock."}},
+     "required": ["id", "on"]},
+    {"name": "snag_mock_remove", "command": "mock_remove", "changes": True,
+     "description": "Delete a mock. The app gets the server's response again.",
+     "properties": {"id": {"type": "string", "description": "The mock's id from snag_mocks, or all."}},
+     "required": ["id"]},
 ]
 
 
 def mcp_tool_list():
     return [{"name": tool["name"], "description": tool["description"],
+             "annotations": {"readOnlyHint": not tool.get("changes", False)},
              "inputSchema": {"type": "object", "properties": tool["properties"],
                              "required": tool.get("required", []), "additionalProperties": False}}
             for tool in MCP_TOOLS]
@@ -315,8 +418,9 @@ def mcp_answer(message):
             "protocolVersion": version,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "snag", "version": "1"},
-            "instructions": "Read-only access to the HTTP traffic and logs the Snag Mac app has captured "
-                            "from iOS and Android apps. Start with snag_requests, then snag_request for one id.",
+            "instructions": "The HTTP traffic and logs the Snag Mac app has captured from iOS and Android apps. "
+                            "Start with snag_requests, then snag_request for one id. The snag_mock tools change "
+                            "what an app receives; the others only read.",
         }}
     if method == "ping":
         return {"result": {}}
@@ -353,6 +457,8 @@ def main():
         return serve_mcp()
     as_json = args.pop("json")
     query = {key: value for key, value in args.items() if value is not None}
+    if args["command"] == "mock":
+        query = mock_query(query)
     try:
         raw, reply = ask(query)
     except Unreachable as error:

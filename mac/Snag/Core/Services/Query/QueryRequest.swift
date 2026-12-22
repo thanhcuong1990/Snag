@@ -54,61 +54,36 @@ struct QueryRequest: Equatable, Sendable {
         guard let fields = object as? [String: Any] else {
             throw .badRequest("The query must be a JSON object.")
         }
-        let known: Set<String> = [
-            "command", "device", "bundle", "url", "method", "status", "since",
+        let reader = FieldReader(fields: fields)
+        try reader.allow([
+            "device", "bundle", "url", "method", "status", "since",
             "search", "level", "id", "other", "limit", "maxBodyBytes", "reveal",
-        ]
-        if let unknown = fields.keys.filter({ !known.contains($0) }).sorted().first {
-            throw .badRequest("Unknown query field “\(unknown)”.")
-        }
+        ])
 
-        func string(_ key: String) throws(QueryError) -> String? {
-            guard let value = fields[key] else { return nil }
-            guard let text = value as? String else { throw .badRequest("“\(key)” must be a string.") }
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
-        func integer(_ key: String, in range: ClosedRange<Int>) throws(QueryError) -> Int? {
-            guard let value = fields[key] else { return nil }
-            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-                  let int = Int(exactly: number.doubleValue) else {
-                throw .badRequest("“\(key)” must be a whole number.")
-            }
-            guard range.contains(int) else {
-                throw .badRequest("“\(key)” must be between \(range.lowerBound) and \(range.upperBound).")
-            }
-            return int
-        }
-
-        guard let commandName = try string("command") else {
+        guard let commandName = try reader.string("command") else {
             throw .badRequest("The query has no “command”.")
         }
         guard let command = Command(rawValue: commandName.lowercased()) else {
-            let names = Command.allCases.map(\.rawValue).joined(separator: ", ")
+            let names = (Command.allCases.map(\.rawValue) + MockQuery.commandNames).joined(separator: ", ")
             throw .badRequest("Unknown command “\(commandName)”. Use one of: \(names).")
         }
 
         var request = QueryRequest(command: command)
-        request.device = try string("device")
-        request.bundle = try string("bundle")
-        request.url = try string("url")
-        request.method = try string("method")?.uppercased()
-        request.search = try string("search")
-        request.level = try string("level")
-        request.id = try string("id")
-        request.other = try string("other")
-        request.limit = try integer("limit", in: 1...maxLimit)
-        request.maxBodyBytes = try integer("maxBodyBytes", in: 0...maxBodyBytesCeiling)
-        if let reveal = fields["reveal"] {
-            guard let flag = reveal as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
-                throw .badRequest("“reveal” must be true or false.")
-            }
-            request.reveal = flag.boolValue
-        }
-        if let status = try string("status") {
+        request.device = try reader.string("device")
+        request.bundle = try reader.string("bundle")
+        request.url = try reader.string("url")
+        request.method = try reader.string("method")?.uppercased()
+        request.search = try reader.string("search")
+        request.level = try reader.string("level")
+        request.id = try reader.string("id")
+        request.other = try reader.string("other")
+        request.limit = try reader.integer("limit", in: 1...maxLimit)
+        request.maxBodyBytes = try reader.integer("maxBodyBytes", in: 0...maxBodyBytesCeiling)
+        request.reveal = try reader.bool("reveal") ?? false
+        if let status = try reader.string("status") {
             request.status = try parseStatus(status)
         }
-        if let since = try string("since") {
+        if let since = try reader.string("since") {
             request.since = try parseSince(since, now: now)
         }
         if command == .logs, request.bundle != nil {

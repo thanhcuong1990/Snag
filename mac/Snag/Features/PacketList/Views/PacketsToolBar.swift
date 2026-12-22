@@ -14,10 +14,12 @@ struct PacketsToolBar: View {
                     filterInputs
                         .frame(width: geo.size.width * 0.5, alignment: .leading)
                     
-                    categoryFilters.padding(.leading, 30)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        categoryFilters.fixedSize()
+                    }
+                    .padding(.leading, 30)
                     
-                    Spacer()
-                    
+                    MocksButton()
                     trashButton
                 }
                 .frame(height: 32)

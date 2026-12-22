@@ -16,6 +16,9 @@ public struct SnagRequestInfo: Sendable {
     public var requestBodyTruncated: Bool?
     public var responseBodyTruncated: Bool?
 
+    /// The mock rule that answered this request.
+    public var mockId: String?
+
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -30,6 +33,7 @@ public struct SnagRequestInfo: Sendable {
         case endDate
         case requestBodyTruncated
         case responseBodyTruncated
+        case mockId
     }
 }
 
@@ -53,6 +57,7 @@ extension SnagRequestInfo: Codable {
         self.endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
         self.requestBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .requestBodyTruncated)
         self.responseBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated)
+        self.mockId = try container.decodeIfPresent(String.self, forKey: .mockId)
     }
 
     public nonisolated func encode(to encoder: Encoder) throws {
@@ -68,6 +73,7 @@ extension SnagRequestInfo: Codable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encodeIfPresent(requestBodyTruncated, forKey: .requestBodyTruncated)
         try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
+        try container.encodeIfPresent(mockId, forKey: .mockId)
     }
 }
 

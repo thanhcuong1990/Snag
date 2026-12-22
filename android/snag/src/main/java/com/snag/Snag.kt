@@ -2,6 +2,7 @@ package com.snag
 
 import android.content.Context
 import com.snag.core.SnagConfiguration
+import com.snag.core.SnagMockTable
 import com.snag.core.log.SnagLogcatManager
 import com.snag.core.log.SnagInternalLogger
 import com.snag.core.SnagAppMetadataProvider
@@ -22,6 +23,7 @@ object Snag {
     private lateinit var device: SnagDevice
     private lateinit var project: SnagProject
     private var startScope: CoroutineScope? = null
+    private var allowsMocks = false
 
     @JvmStatic
     @JvmOverloads
@@ -34,6 +36,7 @@ object Snag {
             this.appContext = appCtx
             SnagInternalLogger.setEnabled(config.enableInternalLogging)
             SnagInterceptor.configure(config.maxBodyCaptureBytes)
+            allowsMocks = config.allowsMocks
             com.snag.core.SnagLocalNetworkPermission.requestWhenNeeded(appCtx)
 
             val browser = SnagBrowserImpl(
@@ -103,6 +106,7 @@ object Snag {
             (SnagBrowser.getInstance() as? SnagBrowserImpl)?.shutdown()
         } catch (_: Exception) { }
         SnagBrowser.shutdown()
+        SnagMockTable.clear()
 
         try {
             SnagInterceptor.shutdownIfStarted()
@@ -195,12 +199,7 @@ object Snag {
         val ctx = appContext ?: return
         if (!::device.isInitialized || !::project.isInitialized) return
 
-        val bundleId = ctx.packageName ?: "unknown"
-        
-        val appInfo = SnagAppInfo(
-            bundleId = bundleId,
-            isReactNative = SnagAppMetadataProvider.isReactNative()
-        )
+        val appInfo = SnagAppMetadataProvider.appInfo(ctx, allowsMocks = allowsMocks)
         try {
             SnagBrowser.getInstance().sendPacket(SnagPacket(
                 control = SnagControl(type = "appInfoResponse", appInfo = appInfo),
