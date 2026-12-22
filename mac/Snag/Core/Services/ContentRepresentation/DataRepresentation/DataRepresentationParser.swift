@@ -50,18 +50,10 @@ class DataRepresentationParser {
             }
         }
         
-        if let jsonObject = try? JSONSerialization.jsonObject(with: data, options: .mutableContainers) {
-            
-            if let jsonData = try? JSONSerialization.data(withJSONObject: jsonObject, options: .prettyPrinted) {
-                
-                if let jsonString = String(data: jsonData, encoding: .utf8) {
-                    
-                    let jsonData = DataJSONRepresentation(data: data)
-                    jsonData.rawString = jsonString.replacingOccurrences(of: "\\/", with: "/")
-                    return jsonData
-                }
-            }
-            
+        if let text = JSONText.pretty(data) {
+            let json = DataJSONRepresentation(data: data)
+            json.rawString = text
+            return json
         } else if let image = NSImage(data: data) {
             // Normalize image size to its pixel dimensions.
             if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
@@ -128,11 +120,7 @@ class DataRepresentationParser {
             }
             
             // Check for JSON first
-            if let jsonObject = try? JSONSerialization.jsonObject(with: data, options: .mutableContainers),
-               let jsonData = try? JSONSerialization.data(withJSONObject: jsonObject, options: .prettyPrinted),
-               let str = String(data: jsonData, encoding: .utf8) {
-                return .json(str.replacingOccurrences(of: "\\/", with: "/"))
-            }
+            if let text = JSONText.pretty(data) { return .json(text) }
             
             // Check for Images
             if let image = NSImage(data: data),

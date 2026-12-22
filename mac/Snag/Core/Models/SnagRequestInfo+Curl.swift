@@ -3,7 +3,7 @@ import Foundation
 extension SnagRequestInfo {
     func toCurlCommand(pretty: Bool = false, limitBody: Bool = true) -> String? {
         guard let urlString = self.url,
-              let url = URL(string: urlString) else {
+              let url = SecretMasking.normalizedURL(urlString) else {
             return nil
         }
         
@@ -51,7 +51,7 @@ extension SnagRequestInfo {
         
         // URL
         // Wrap URL in quotes to handle special characters
-        parts.append("\"\(url.absoluteString)\"")
+        parts.append("\"\(url)\"")
         
         if pretty {
             return parts.joined(separator: " \\\n\t")

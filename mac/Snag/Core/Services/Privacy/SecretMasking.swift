@@ -116,6 +116,15 @@ enum SecretMasking {
         return result
     }
 
+    private nonisolated static let encodedDots = String(repeating: "%E2%80%A2", count: dots.count)
+
+    /// The URL as `URL` normalizes it, or nil when it is not one. Dots are encoded for parsing only:
+    /// given a character it must encode, `URL` also encodes every `%` again.
+    nonisolated static func normalizedURL(_ url: String) -> String? {
+        URL(string: url.replacingOccurrences(of: dots, with: encodedDots))?
+            .absoluteString.replacingOccurrences(of: encodedDots, with: dots)
+    }
+
     /// Masks secret values in `a=1&token=x`, as in a query string or a form body.
     nonisolated static func maskPairs(_ text: String, rules: SecretRules) -> String {
         text.split(separator: "&", omittingEmptySubsequences: false).map { pair in
