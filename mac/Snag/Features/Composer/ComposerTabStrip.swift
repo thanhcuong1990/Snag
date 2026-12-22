@@ -19,12 +19,12 @@ struct ComposerTabStrip: View {
 
                     Button(action: { _ = composer.newBlankDraft() }) {
                         Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.secondary)
-                            .padding(.horizontal, 10)
+                            .font(.snag(.label, .medium))
+                            .foregroundStyle(Color.secondaryLabelColor)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(.plain)
                     .help("New Draft".localized)
                 }
                 .padding(.horizontal, 4)
@@ -39,22 +39,22 @@ struct ComposerTabStrip: View {
             HStack(spacing: 0) {
                 Button(action: { showImport = true }) {
                     Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.secondary)
+                        .font(.snag(.label, .medium))
+                        .foregroundStyle(Color.secondaryLabelColor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(.plain)
                 .help("Import…".localized)
 
                 Button(action: { showExport = true }) {
                     Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.secondary)
+                        .font(.snag(.label, .medium))
+                        .foregroundStyle(Color.secondaryLabelColor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(.plain)
                 .help("Export…".localized)
                 .disabled(store.drafts.isEmpty)
             }
@@ -63,7 +63,7 @@ struct ComposerTabStrip: View {
             .fixedSize()
         }
         .frame(height: 32)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
         .sheet(isPresented: $showImport) {
             ImportRequestSheet(isPresented: $showImport)
         }
@@ -81,28 +81,28 @@ struct ComposerTab: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(draft.data.method.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.caption, .semibold))
+                .foregroundStyle(Color.method(draft.data.method))
             Text(draft.data.title + (draft.isDirty ? " *" : ""))
-                .font(.system(size: 11))
+                .font(.snag(.label))
                 .lineLimit(1)
-                .foregroundStyle(isActive ? Color.primary : Color.secondary)
+                .foregroundStyle(isActive ? Color.labelColor : Color.secondaryLabelColor)
             Button(action: { composer.close(draft.id) }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.secondary)
+                    .font(.snag(.caption, .semibold))
+                    .foregroundStyle(Color.secondaryLabelColor)
             }
-            .buttonStyle(PlainButtonStyle())
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(isActive ? Color(nsColor: .selectedControlColor).opacity(0.4) : Color.clear)
+            RoundedRectangle(cornerRadius: Radius.control)
+                .fill(isActive ? Color.snagAccent.opacity(0.16) : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(Color.gray.opacity(0.25), lineWidth: isActive ? 0 : 0.5)
+            RoundedRectangle(cornerRadius: Radius.control)
+                .stroke(Color.separator, lineWidth: isActive ? 0 : 0.5)
         )
         .padding(.horizontal, 2)
         .contentShape(Rectangle())

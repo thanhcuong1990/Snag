@@ -7,9 +7,10 @@ final class SettingsManager: ObservableObject {
     
     private let defaults = UserDefaults.standard
     
-    @Published var appearanceMode: String {
+    @Published var appearanceMode: AppearanceMode {
         didSet {
-            defaults.set(appearanceMode, forKey: SnagConstants.appearanceModeKey)
+            defaults.set(appearanceMode.rawValue, forKey: SnagConstants.appearanceModeKey)
+            appearanceMode.apply()
         }
     }
     
@@ -39,7 +40,7 @@ final class SettingsManager: ObservableObject {
     }
 
     private init() {
-        self.appearanceMode = defaults.string(forKey: SnagConstants.appearanceModeKey) ?? SnagConstants.appearanceAuto
+        self.appearanceMode = defaults.string(forKey: SnagConstants.appearanceModeKey).flatMap(AppearanceMode.init) ?? .auto
         self.addressFilter = defaults.string(forKey: SnagConstants.addressFilterPersistenceKey) ?? ""
         self.recentSearches = defaults.stringArray(forKey: SnagConstants.recentSearchesKey) ?? []
         self.showOnlyLocalDevices = defaults.bool(forKey: SnagConstants.showOnlyLocalDevicesKey)

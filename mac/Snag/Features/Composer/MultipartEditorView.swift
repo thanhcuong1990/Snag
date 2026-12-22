@@ -25,19 +25,19 @@ struct MultipartEditorView: View {
             HStack {
                 Button(action: addRow) {
                     Label("Add Part".localized, systemImage: "plus")
-                        .font(.system(size: 11))
+                        .font(.snag(.label))
                 }
                 .buttonStyle(.borderless)
 
                 Spacer()
 
                 Text(sizeLabel)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.secondary)
+                    .font(.snag(.caption))
+                    .foregroundStyle(Color.secondaryLabelColor)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color(nsColor: ThemeColor.contentBarColor))
+            .background(Color.bar)
         }
     }
 
@@ -138,7 +138,7 @@ private struct MultipartRow: View {
                 set: { v in update { $0.name = v } }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
+            .font(.snag(.label, .medium))
             .frame(width: 140, alignment: .leading)
 
             Divider().frame(height: 14)
@@ -150,11 +150,11 @@ private struct MultipartRow: View {
                     set: { v in update { $0.textValue = v } }
                 ))
                 .textFieldStyle(.plain)
-                .font(.system(size: 11))
+                .font(.snag(.label))
             case .file:
                 Button(action: chooseFile) {
                     Label(fileButtonTitle, systemImage: "doc")
-                        .font(.system(size: 11))
+                        .font(.snag(.label))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -167,13 +167,13 @@ private struct MultipartRow: View {
             } else {
                 Button(action: remove) {
                     Image(systemName: "minus.circle")
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Color.secondaryLabelColor)
                 }
                 .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 4)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .opacity(row.enabled ? 1.0 : 0.5)
     }
 

@@ -16,7 +16,7 @@ struct EmptySidebarState: View {
                     .opacity(isPulsing ? 0 : 1)
                 
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 20))
+                    .font(.snag(.symbol))
                     .foregroundStyle(Color.secondaryLabelColor.opacity(0.5))
             }
             .onAppear {
@@ -27,11 +27,11 @@ struct EmptySidebarState: View {
             
             VStack(spacing: 6) {
                 Text("No Apps Connected".localized)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.snag(.body, .medium))
                     .foregroundStyle(Color.secondaryLabelColor)
                 
                 Text(String(format: "Waiting for devices on port %@...".localized, String(SnagConfiguration.netServicePort)))
-                    .font(.system(size: 10))
+                    .font(.snag(.caption))
                     .foregroundStyle(Color.secondaryLabelColor.opacity(0.6))
                     .multilineTextAlignment(.center)
             }

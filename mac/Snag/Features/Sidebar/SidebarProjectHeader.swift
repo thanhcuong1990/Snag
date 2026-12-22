@@ -15,7 +15,7 @@ struct SidebarProjectHeader: View {
                 SidebarChevron(isCollapsed: isCollapsed)
                 icon
                 Text(project.projectName ?? "Unknown Project".localized)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.snag(.body, .semibold))
                     .foregroundStyle(holdsSelection ? Color.white : Color.labelColor)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -47,16 +47,16 @@ struct SidebarProjectHeader: View {
 
     private var icon: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: Radius.control)
                 .fill(Color.secondaryLabelColor.opacity(0.1))
             if let iconImage {
                 Image(nsImage: iconImage)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.control))
             } else {
                 Text(project.projectName?.prefix(1).uppercased() ?? "")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.snag(.label, .semibold))
                     .foregroundStyle(holdsSelection ? Color.white : Color.labelColor)
             }
         }

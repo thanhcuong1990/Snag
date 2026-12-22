@@ -130,10 +130,13 @@ class LogsViewModel: ObservableObject {
         }
     }
     @Published var tags: [String] = []
+    /// Per level, among the logs that match the search and tag.
+    @Published private(set) var levelCounts: [LogFilterLevel: Int] = [:]
+    @Published private(set) var totalCount = 0
     private var detectedAppTag: String? = nil
 
 
-    enum LogFilterLevel: String, CaseIterable {
+    enum LogFilterLevel: String, CaseIterable, Sendable {
         case all = "All"
         case error = "Error"
         case warning = "Warning"
@@ -142,6 +145,17 @@ class LogsViewModel: ObservableObject {
         
         var localizedName: String {
             return self.rawValue.localized
+        }
+
+        nonisolated func includes(_ level: String) -> Bool {
+            let level = level.lowercased()
+            return switch self {
+            case .all: true
+            case .error: level.contains("error") || level.contains("fault")
+            case .warning: level.contains("warn")
+            case .info: level.contains("info")
+            case .debug: level.contains("debug")
+            }
         }
     }
     
@@ -215,23 +229,7 @@ class LogsViewModel: ObservableObject {
             }
 
             // 2. Filter Logs
-            let filtered = logs.filter { log in
-                // Filter by Level
-                if selectedLevel != .all {
-                    let level = log.level.lowercased()
-                    switch selectedLevel {
-                    case .error:
-                        if !level.contains("error") && !level.contains("fault") { return false }
-                    case .warning:
-                        if !level.contains("warn") { return false }
-                    case .info:
-                        if !level.contains("info") { return false }
-                    case .debug:
-                        if !level.contains("debug") { return false }
-                    default: break
-                    }
-                }
-
+            let matching = logs.filter { log in
                 // Filter by Tag
                 if let selected = selectedTag {
                     let category = log.getCategory(detectedAppTag: bundleId)
@@ -254,6 +252,11 @@ class LogsViewModel: ObservableObject {
                 log.level.lowercased().contains(term)
             }
 
+            let levelCounts = Dictionary(uniqueKeysWithValues: LogFilterLevel.allCases.map { level in
+                (level, matching.count { level.includes($0.level) })
+            })
+            let filtered = matching.filter { selectedLevel.includes($0.level) }
+
             // 3. Limit Results for Display
             let itemsToDisplay = Array(filtered.reversed().prefix(self.displayLimit))
 
@@ -268,6 +271,8 @@ class LogsViewModel: ObservableObject {
                 self.tagAnalysisCache = newCache
                 self.detectedAppTag = detectedAppTag
                 self.tags = sortedTags
+                self.levelCounts = levelCounts
+                self.totalCount = logs.count
                 self.items = itemsToDisplay
             }
         }
@@ -277,5 +282,14 @@ class LogsViewModel: ObservableObject {
         SnagController.shared.selectedProjectController?.selectedDeviceController?.clearLogs()
         self.tagAnalysisCache = nil
         self.items = []
+        self.levelCounts = [:]
+        self.totalCount = 0
+    }
+
+    func clearFilters() {
+        filterTerm = ""
+        selectedTag = nil
+        selectedLogLevel = .all
+        reloadLogs(force: true)
     }
 }

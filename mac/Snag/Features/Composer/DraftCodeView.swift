@@ -43,7 +43,7 @@ struct DraftCodeView: View {
                     Image(systemName: "doc.on.doc")
                     Text("Copy".localized)
                 }
-                .font(.system(size: 11))
+                .font(.snag(.label))
             }
             .help("Copy snippet to clipboard".localized)
 
@@ -52,13 +52,13 @@ struct DraftCodeView: View {
                     Image(systemName: "square.and.arrow.down")
                     Text("Save…".localized)
                 }
-                .font(.system(size: 11))
+                .font(.snag(.label))
             }
             .help("Save snippet to a file".localized)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
     }
 
     // MARK: - Status footer
@@ -72,11 +72,11 @@ struct DraftCodeView: View {
             }
             Spacer()
         }
-        .font(.system(size: 10))
-        .foregroundStyle(Color.secondary)
-        .padding(.horizontal, 10)
+        .font(.snag(.label))
+        .foregroundStyle(Color.secondaryLabelColor)
+        .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
     }
 
     // MARK: - Snippet

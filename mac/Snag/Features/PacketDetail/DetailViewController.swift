@@ -1,14 +1,8 @@
 import Cocoa
 import SwiftUI
 
-enum DetailType: Int {
-    case overview = 0
-    case requestHeaders = 1
-    case requestParameters = 2
-    case requestBody = 3
-    case responseHeaders = 4
-    case responseBody = 5
-    case curl = 6
+enum DetailTab: String {
+    case response, headers, request, query, overview, curl
 }
 
 class DetailViewController: BaseViewController {

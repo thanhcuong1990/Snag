@@ -14,7 +14,7 @@ struct RequestBar: View {
             TextField("https://api.example.com/path".localized, text: urlBinding)
             .onSubmit { if canSend { onSend() } }
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12).monospaced())
+            .font(.snag(.body).monospaced())
 
             if draft.data.isModifiedFromOrigin {
                 Button(action: revert) {
@@ -43,7 +43,7 @@ struct RequestBar: View {
                 .help("Send (⌘↩)".localized)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
 
@@ -58,14 +58,14 @@ struct RequestBar: View {
             }
         } label: {
             Text(draft.data.method.uppercased())
-                .font(.system(size: 12, weight: .bold).monospaced())
-                .foregroundStyle(Self.color(for: draft.data.method))
+                .font(.snag(.body, .semibold).monospaced())
+                .foregroundStyle(Color.method(draft.data.method))
         }
         .menuStyle(.borderlessButton)
         .frame(width: 92)
         .padding(.vertical, 3)
         .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: Radius.control).fill(Color.primary.opacity(0.06)))
     }
 
     /// Keeps an unusual captured method (PROPFIND, PURGE…) selectable after switching away.
@@ -75,17 +75,6 @@ struct RequestBar: View {
         let current = draft.data.method.uppercased()
         if !list.contains(current) { list.append(current) }
         return list
-    }
-
-    static func color(for method: String) -> Color {
-        switch method.uppercased() {
-        case "GET":    return .methodGet
-        case "POST":   return .methodPost
-        case "PUT":    return .methodPut
-        case "PATCH":  return .methodPatch
-        case "DELETE": return .methodDelete
-        default:       return .secondary
-        }
     }
 
     private func setMethod(_ m: String) {

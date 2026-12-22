@@ -2,189 +2,132 @@ import SwiftUI
 
 struct LogsView: View {
     @StateObject var viewModel: LogsViewModel
-    @ObservedObject private var secrets = SecretVisibility.shared
-    
-    private enum Constants {
-        static let padding: CGFloat = 8
-    }
-    
+    @ObservedObject private var languageManager = LanguageManager.shared
+    @ObservedObject private var controller = SnagController.shared
+    @FocusState private var isSearchFocused: Bool
+
     var body: some View {
-        GeometryReader { geometry in
-            content(width: geometry.size.width)
+        VStack(spacing: 0) {
+            toolbar
+            if viewModel.items.isEmpty {
+                emptyMessage
+            } else {
+                header
+                list
+            }
         }
-        .onAppear {
-            viewModel.resume()
+        .background(Color.packetListAndDetailBackgroundColor)
+        .tint(.snagAccent)
+        .onAppear { viewModel.resume() }
+        .onReceive(NotificationCenter.default.publisher(for: .focusPacketSearch)) { _ in
+            isSearchFocused = true
         }
     }
 
-    private func content(width: CGFloat) -> some View {
-        // Below this width the level filters move under the search field, so none is cut off.
-        let fitsOneRow = width >= 920
-        return VStack(spacing: 0) {
-            // Filter Bar
+    private var toolbar: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Color.secondary)
-                        .font(.system(size: 11))
-
-                    ZStack(alignment: .trailing) {
-                        TextField("Filter logs...".localized, text: $viewModel.filterTerm)
-                            .textFieldStyle(PlainTextFieldStyle())
-                            .font(.system(size: 11))
-                            .padding(.trailing, 16)
-
-                        if !viewModel.filterTerm.isEmpty {
-                            Button(action: {
-                                viewModel.filterTerm = ""
-                            }) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(Color.secondary)
-                                    .font(.system(size: 11))
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
+                SearchField(prompt: "Search logs…".localized, text: $viewModel.filterTerm, focus: $isSearchFocused)
+                ToolbarMenu(title: viewModel.selectedTag ?? "All Tags".localized, isActive: viewModel.selectedTag != nil) {
+                    Picker("Tag".localized, selection: $viewModel.selectedTag) {
+                        Text("All Tags".localized).tag(String?.none)
+                        Divider()
+                        ForEach(viewModel.tags, id: \.self) { Text($0).tag(String?.some($0)) }
                     }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                 }
-                .frame(width: fitsOneRow ? width * 0.5 : nil, alignment: .leading)
-
-                Divider().frame(height: 14)
-
-                HStack(spacing: 0) {
-                    Text("\(viewModel.items.count)")
-                        .foregroundStyle(Color.primary)
-                    Text(" records".localized)
-                        .foregroundStyle(Color.secondary)
-                }
-                .fixedSize()
-                .font(.system(size: 11))
-
-                if fitsOneRow {
-                    Divider().frame(height: 14)
-                    levelFilters
-                }
-
-                Spacer()
-
-                Button(action: { secrets.isRevealed.toggle() }) {
-                    Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
-                }
-                .help(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
-
-                Button(action: {
-                    viewModel.togglePause()
-                }) {
-                    Image(systemName: viewModel.isPaused ? "play.fill" : "pause.fill")
-                }
-                .help(viewModel.isPaused ? "Resume Auto-scroll".localized : "Pause Output".localized)
-
-                Button(action: {
-                    viewModel.clearLogs()
-                }) {
-                    Image(systemName: "trash")
-                }
-                .help("Clear Logs".localized)
+                .help("Show one tag".localized)
             }
-            .padding(.horizontal, Constants.padding)
-            .frame(height: 32)
-            .padding(.vertical, 4)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .toolbarRow()
 
-            if !fitsOneRow {
+            HStack(spacing: 2) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    levelFilters
-                        .fixedSize()
-                        .padding(.horizontal, Constants.padding)
-                }
-                .frame(height: 28)
-                .background(Color(nsColor: .windowBackgroundColor))
-            }
-
-            // Tag Filter Bar
-            if !viewModel.tags.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(viewModel.tags, id: \.self) { tag in
-                            TagChip(tag: tag, isSelected: viewModel.selectedTag == tag) {
-                                if viewModel.selectedTag == tag {
-                                    viewModel.selectedTag = nil
-                                } else {
-                                    viewModel.selectedTag = tag
-                                }
-                            }
-                            
-                            // Add a visual separator after the primary "Defined" tags
-                            if tag == "System" && viewModel.tags.count > 3 {
-                                Rectangle()
-                                    .fill(Color.secondary.opacity(0.3))
-                                    .frame(width: 1, height: 14)
-                                    .padding(.horizontal, 4)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, Constants.padding)
-                }
-                .frame(height: 32)
-                .padding(.bottom, 2)
-                .background(Color(nsColor: .windowBackgroundColor))
-            }
-            
-            Divider()
-            
-            // Log List
-            ScrollViewReader { proxy in
-                List {
-                    ForEach(viewModel.items) { log in
-                        MaskedLogRow(log: log)
-                            .id(log.id) // Ensure we can identify the row
+                    HStack(spacing: 2) {
+                        ForEach(LogsViewModel.LogFilterLevel.allCases, id: \.self, content: levelButton)
                     }
                 }
-                .listStyle(PlainListStyle())
-                .onChange(of: viewModel.items) { _, items in
-                    guard !viewModel.isPaused, let firstLog = items.first else { return }
-                    withAnimation {
-                        proxy.scrollTo(firstLog.id, anchor: .top)
-                    }
-                }
+                ToolbarIconButton(
+                    title: viewModel.isPaused ? "Resume".localized : "Pause".localized,
+                    icon: viewModel.isPaused ? "play.fill" : "pause.fill", isOn: viewModel.isPaused,
+                    action: viewModel.togglePause)
+                SecretsButton()
+                ToolbarIconButton(title: "Clear Logs (⌘K)".localized, icon: "trash", action: viewModel.clearLogs)
+                    .keyboardShortcut("k", modifiers: .command)
+                    .disabled(viewModel.totalCount == 0)
             }
+            .toolbarRow()
         }
+        .overlay(alignment: .bottom) { Color.separator.frame(height: 1) }
     }
 
-    private var levelFilters: some View {
-        HStack(spacing: 2) {
-            logLevelButton(.all)
-            Rectangle()
-                .fill(Color.secondary.opacity(0.3))
-                .frame(width: 1, height: 14)
-                .padding(.horizontal, 4)
-
-            logLevelButton(.error)
-            logLevelButton(.warning)
-            logLevelButton(.info)
-            logLevelButton(.debug)
-        }
-    }
-
-    private func logLevelButton(_ level: LogsViewModel.LogFilterLevel) -> some View {
-        let isSelected = viewModel.selectedLogLevel == level
-        return ZStack {
-            // Reserve space
-            Text(level.localizedName)
-                .font(.system(size: 11, weight: .semibold))
-                .opacity(0)
-            
-            Text(level.localizedName)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(isSelected ? Color.secondary.opacity(0.15) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 3))
-        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-        .onTapGesture {
+    private func levelButton(_ level: LogsViewModel.LogFilterLevel) -> some View {
+        FilterButton(
+            title: level.localizedName, count: viewModel.levelCounts[level, default: 0],
+            isSelected: viewModel.selectedLogLevel == level,
+            tint: level == .error ? .statusRed : level == .warning ? .statusOrange : .snagAccent) {
             viewModel.selectedLogLevel = level
         }
     }
+
+    private var header: some View {
+        HStack(spacing: LogColumns.spacing) {
+            Text("Time".localized).frame(width: LogColumns.time, alignment: .leading)
+            Text("Level".localized).frame(width: LogColumns.level, alignment: .leading)
+            Text("Tag".localized).frame(width: LogColumns.tag, alignment: .leading)
+            Text("Message".localized)
+        }
+        .padding(.horizontal, LogColumns.horizontalPadding)
+        .columnHeader()
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(viewModel.items) { log in
+                        MaskedLogRow(log: log).id(log.id)
+                    }
+                    let matching = viewModel.levelCounts[viewModel.selectedLogLevel, default: 0]
+                    if matching > viewModel.items.count {
+                        Text("Showing the newest %d of %d logs".localized(with: viewModel.items.count, matching))
+                            .font(.snag(.label))
+                            .foregroundStyle(Color.secondaryLabelColor)
+                            .padding(12)
+                    }
+                }
+            }
+            .onChange(of: viewModel.items) { _, items in
+                guard !viewModel.isPaused, let newest = items.first else { return }
+                proxy.scrollTo(newest.id, anchor: .top)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyMessage: some View {
+        if viewModel.totalCount > 0 {
+            EmptyMessage(icon: "line.3.horizontal.decrease", title: "No matching logs".localized) {
+                Button("Clear Filters".localized, action: viewModel.clearFilters)
+            }
+        } else if let device = controller.selectedProjectController?.selectedDeviceController {
+            WaitingForDeviceView(device: device, what: "No logs yet".localized,
+                                 detail: "Logs appear here as the app writes them.".localized)
+        } else if controller.projectControllers.isEmpty {
+            SetupGuideView()
+        } else {
+            EmptyMessage(icon: "text.alignleft", title: "No app selected".localized,
+                         detail: "Select a device in the sidebar to see its logs.".localized)
+        }
+    }
+}
+
+private enum LogColumns {
+    static let time: CGFloat = 86
+    static let level: CGFloat = 50
+    static let tag: CGFloat = 110
+    static let spacing: CGFloat = 10
+    static let horizontalPadding: CGFloat = 12
 }
 
 /// Masks a log's message once per change, apart from the row's hover and expansion updates.
@@ -197,161 +140,77 @@ private struct MaskedLogRow: View {
     }
 
     var body: some View {
-        LogRowView(log: log, message: secrets.text(log.message))
+        LogRowView(log: log, message: secrets.text(log.message).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
-struct LogRowView: View {
+/// One line. A click shows the whole message.
+private struct LogRowView: View {
     let log: SnagLog
     let message: String
-    @State private var isExpanded: Bool = false
-    @State private var isHovered: Bool = false
-    
-    struct Constants {
-        static let verticalPadding: CGFloat = 4
-        static let horizontalPadding: CGFloat = 8
-        static let cornerRadius: CGFloat = 4
-        static let timestampWidth: CGFloat = 70
-        static let messageIndent: CGFloat = 78
-        static let tagHorizontalPadding: CGFloat = 4
-        static let tagVerticalPadding: CGFloat = 2
+    @State private var isExpanded = false
+    @State private var isHovered = false
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    private var isError: Bool { LogsViewModel.LogFilterLevel.error.includes(log.level) }
+    private var isWarning: Bool { LogsViewModel.LogFilterLevel.warning.includes(log.level) }
+
+    private var tint: Color {
+        isError ? .statusRed : isWarning ? .statusOrange : .secondaryLabelColor
     }
-    
-    private var lowercasedLogLevel: String {
-        log.level.lowercased()
-    }
-    
-    private var isMultiLine: Bool {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("\n") || trimmed.count > 120
-    }
-    
-    var backgroundColor: Color {
-        switch lowercasedLogLevel {
-        case "error", "fault": return Color(nsColor: .systemRed).opacity(0.1)
-        case "warn", "warning": return Color(nsColor: .systemYellow).opacity(0.2)
-        default: return Color.clear
-        }
-    }
-    
-    var textColor: Color {
-        switch lowercasedLogLevel {
-        case "error", "fault": return Color(nsColor: .systemRed)
-        case "warn", "warning": return Color(nsColor: .systemOrange)
-        case "debug": return .gray
-        default: return .primary
-        }
-    }
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // Timestamp
-                Text(datetimeFormatter.string(from: log.timestamp))
-                    .font(.caption2)
-                    .foregroundStyle(Color.secondary)
-                    .frame(width: Constants.timestampWidth, alignment: .leading)
-                
-                // Level Tag
-                Text(log.level.uppercased())
-                    .modifier(TagModifier(backgroundColor: textColor.opacity(0.1), foregroundColor: textColor))
-                
-                if let tag = log.tag {
-                    Text(tag)
-                        .modifier(TagModifier(backgroundColor: Color.secondary.opacity(0.1), foregroundColor: .secondary))
-                }
-                
-                Spacer()
-                
-                if isMultiLine {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.secondary)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-            }
-            
-            // Message content
-            Text(message)
-                .font(.system(.body, design: .monospaced))
-                .foregroundStyle(Color.primary)
-                .textSelection(.enabled)
-                .lineLimit(isExpanded ? nil : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: isExpanded)
-                .layoutPriority(1)
-                .padding(.leading, Constants.messageIndent)
-                .padding(.trailing, 16)
+        HStack(alignment: .firstTextBaseline, spacing: LogColumns.spacing) {
+            Text(Self.timeFormatter.string(from: log.timestamp))
+                .monospacedDigit()
+                .frame(width: LogColumns.time, alignment: .leading)
+            Text(log.level.capitalized)
+                .fontWeight(isError || isWarning ? .semibold : .regular)
+                .foregroundStyle(tint)
+                .frame(width: LogColumns.level, alignment: .leading)
+            Text(log.tag ?? "")
+                .truncationMode(.middle)
+                .frame(width: LogColumns.tag, alignment: .leading)
+                .help(log.tag ?? "")
+            messageText
         }
-        .padding(.vertical, Constants.verticalPadding)
-        .padding(.horizontal, Constants.horizontalPadding)
-        .background(
-            ZStack {
-                backgroundColor
-                if isHovered && isMultiLine {
-                    Color.primary.opacity(0.03)
-                }
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Constants.cornerRadius))
+        .font(.snag(.label))
+        .foregroundStyle(Color.secondaryLabelColor)
+        .lineLimit(1)
+        .padding(.horizontal, LogColumns.horizontalPadding)
+        .padding(.vertical, 5)
+        .background(fill)
+        .overlay(alignment: .bottom) { Color.separator.opacity(0.7).frame(height: 1) }
         .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovered = hovering
+        .onHover { isHovered = $0 }
+        .onTapGesture { isExpanded.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isExpanded.toggle() }
+        .contextMenu {
+            Button("Copy Message".localized) { Pasteboard.copy(message) }
         }
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                if isMultiLine {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        isExpanded.toggle()
-                    }
-                }
-            }
-        )
     }
-}
 
-private struct TagModifier: ViewModifier {
-    let backgroundColor: Color
-    let foregroundColor: Color
-    
-    func body(content: Content) -> some View {
-        content
-            .font(.caption2)
-            .padding(.horizontal, LogRowView.Constants.tagHorizontalPadding)
-            .padding(.vertical, LogRowView.Constants.tagVerticalPadding)
-            .background(backgroundColor)
-            .foregroundStyle(foregroundColor)
-            .clipShape(RoundedRectangle(cornerRadius: LogRowView.Constants.cornerRadius))
+    @ViewBuilder
+    private var messageText: some View {
+        let text = Text(isExpanded ? message : String(message.prefix(400)).replacing("\n", with: " "))
+            .font(.snag(.label).monospaced())
+            .foregroundStyle(Color.labelColor)
+            .lineLimit(isExpanded ? nil : 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        // Selectable text takes the clicks that open a row, so only an open row has it.
+        if isExpanded { text.textSelection(.enabled) } else { text }
     }
-}
 
-private let datetimeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm:ss.SSS"
-    return formatter
-}()
-
-struct TagChip: View {
-    let tag: String
-    let isSelected: Bool
-    let action: () -> Void
-    
-    var body: some View {
-        ZStack {
-            // Reserve space
-            Text(tag)
-                .font(.system(size: 11, weight: .semibold))
-                .opacity(0)
-            
-            Text(tag)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Color.secondary.opacity(isSelected ? 0.18 : 0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: action)
+    private var fill: Color {
+        if isError { return .statusRed.opacity(isHovered ? 0.14 : 0.08) }
+        return isHovered ? .secondaryLabelColor.opacity(0.08) : .clear
     }
 }

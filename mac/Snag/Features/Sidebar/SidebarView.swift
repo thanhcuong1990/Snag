@@ -31,9 +31,9 @@ struct SidebarView: View {
                         Spacer()
                         Button(action: { searchViewModel.clearAllRecents() }) {
                             Text("Clear".localized)
-                                .font(.system(size: 10))
+                                .font(.snag(.caption))
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(.plain)
                         .foregroundStyle(Color.secondaryLabelColor)
                     }
                     .padding(.horizontal, 16)
@@ -83,7 +83,7 @@ struct SidebarView: View {
                 Spacer()
                 if connectedCount > 0 {
                     Text("%lld connected".localized(with: connectedCount))
-                        .font(.system(size: 11))
+                        .font(.snag(.label))
                         .foregroundStyle(Color.secondaryLabelColor)
                 }
             }

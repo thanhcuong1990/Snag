@@ -12,12 +12,6 @@ extension NSWindow {
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         
-        window.title = "Snag - Network Debugger".localized
-        
-        // Observe language changes to update window title reactively
-        NotificationCenter.default.addObserver(forName: .languageDidChange, object: nil, queue: .main) { [weak window] _ in
-            Task { @MainActor in window?.title = "Snag - Network Debugger".localized }
-        }
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 800, height: 600)
@@ -26,16 +20,6 @@ extension NSWindow {
         let tabToggle = TabToggleViewController()
         window.addCenteredTitlebarView(tabToggle.view)
         contentViewController.addChild(tabToggle) // Ensure it stays in the responder chain
-        
-        // Add Appearance Toggle to titlebar
-        let appearanceToggle = AppearanceToggleViewController()
-        appearanceToggle.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(appearanceToggle)
-        
-        // Add Language Toggle to titlebar
-        let languageToggle = LanguageToggleViewController()
-        languageToggle.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(languageToggle)
         
         window.contentViewController = contentViewController
         

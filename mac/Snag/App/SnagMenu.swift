@@ -40,6 +40,12 @@ class SnagMenu {
         updatesItem.target = SparkleManager.shared
         appMenu.addItem(updatesItem)
         appMenu.addItem(NSMenuItem.separator())
+        let settingsItem = NSMenuItem(title: "Settings…".localized,
+                                      action: #selector(SettingsWindowController.show(_:)),
+                                      keyEquivalent: ",")
+        settingsItem.target = SettingsWindowController.shared
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Hide Snag".localized, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         
         let hideOthersItem = appMenu.addItem(withTitle: "Hide Others".localized, action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -127,6 +133,14 @@ class SnagMenu {
         focusSidebarItem.target = ViewMenuActions.shared
         viewMenu.addItem(focusSidebarItem)
 
+        let detailsItem = NSMenuItem(title: "Details Right of the List".localized,
+                                     action: #selector(ViewMenuActions.toggleDetailsPosition(_:)),
+                                     keyEquivalent: "2")
+        detailsItem.withModifierMask([.command, .option])
+        detailsItem.tag = ViewMenuActions.Tag.detailsPosition.rawValue
+        detailsItem.target = ViewMenuActions.shared
+        viewMenu.addItem(detailsItem)
+
         viewMenu.addItem(NSMenuItem.separator())
 
         let secretsItem = NSMenuItem(title: "Show Secrets".localized,
@@ -138,9 +152,9 @@ class SnagMenu {
         viewMenu.addItem(secretsItem)
 
         let secretNamesItem = NSMenuItem(title: "Secret Names…".localized,
-                                         action: #selector(ViewMenuActions.editSecretNames(_:)),
+                                         action: #selector(SettingsWindowController.show(_:)),
                                          keyEquivalent: "")
-        secretNamesItem.target = ViewMenuActions.shared
+        secretNamesItem.target = SettingsWindowController.shared
         viewMenu.addItem(secretNamesItem)
 
         // Capture Menu

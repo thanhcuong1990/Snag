@@ -5,7 +5,7 @@ struct ComparisonWindowView: View {
 
     var body: some View {
         if let pair = controller.pair {
-            ComparisonView(a: pair.a, b: pair.b)
+            ComparisonView(a: pair.a, b: pair.b).tint(.snagAccent)
         }
     }
 }
@@ -58,7 +58,7 @@ private struct ComparisonView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             Text(summaryText)
-                .font(.system(size: 12, weight: .medium))
+                .font(.snag(.body, .medium))
             Spacer()
             Button(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized) {
                 secrets.isRevealed.toggle()
@@ -84,11 +84,11 @@ private struct ComparisonView: View {
             let side = packet.comparisonSide(rules: secrets.isRevealed ? nil : secrets.rules, now: context.date)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(name).font(.system(size: 11, weight: .bold))
-                    Text(side.method)
-                    Text(side.status)
-                    if let duration = side.durationMs { Text("\(duration) ms") }
-                    if let source = side.source { Text(source).foregroundStyle(Color.secondary) }
+                    Text(name).font(.snag(.label, .semibold))
+                    Text(side.method).foregroundStyle(Color.method(side.method))
+                    Text(side.status).foregroundStyle(Color.status(side.status))
+                    if let duration = side.durationMs { Text(OverviewRepresentation.formatDuration(Double(duration))) }
+                    if let source = side.source { Text(source).foregroundStyle(Color.secondaryLabelColor) }
                 }
                 .lineLimit(1)
                 Text(side.url)
@@ -96,7 +96,7 @@ private struct ComparisonView: View {
                     .textSelection(.enabled)
                     .help(side.url)
             }
-            .font(.system(size: 11))
+            .font(.snag(.label))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -118,8 +118,8 @@ private struct ComparisonView: View {
                         }
                         if section.omitted > 0 {
                             Text("%d more not shown".localized(with: section.omitted))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.secondary)
+                                .font(.snag(.label))
+                                .foregroundStyle(Color.secondaryLabelColor)
                                 .padding(12)
                         }
                     }
@@ -142,11 +142,11 @@ private struct ComparisonView: View {
 
     private func sectionHeader(_ section: RequestComparison.Section) -> some View {
         HStack {
-            Text(section.part.title.localized).font(.system(size: 11, weight: .semibold))
+            Text(section.part.title.localized).font(.snag(.label, .semibold))
             Spacer()
             Text(section.state == .same ? "Same".localized : "\(section.differences.count + section.omitted)")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.label))
+                .foregroundStyle(Color.secondaryLabelColor)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -169,14 +169,14 @@ private struct DifferenceRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(difference.path)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.snag(.label, .medium))
                     .textSelection(.enabled)
                 if difference.isHidden {
                     Text("Different values, hidden".localized)
-                        .font(.system(size: 11))
+                        .font(.snag(.label))
                 }
             }
-            .foregroundStyle(Color.secondary)
+            .foregroundStyle(Color.secondaryLabelColor)
             HStack(alignment: .top, spacing: 8) {
                 value(difference.a, missing: difference.kind == .onlyInB, tint: .statusRed)
                 value(difference.b, missing: difference.kind == .onlyInA, tint: .statusGreen)
@@ -193,12 +193,12 @@ private struct DifferenceRow: View {
 
     private func value(_ text: String?, missing: Bool, tint: Color) -> some View {
         Text(missing ? "Not present".localized : (text?.isEmpty == false ? text ?? "" : "(empty)".localized))
-            .font(.system(size: 11, design: missing ? .default : .monospaced))
-            .foregroundStyle(missing ? Color.secondary : Color.primary)
+            .font(missing ? .snag(.label) : .snag(.label).monospaced())
+            .foregroundStyle(missing ? Color.secondaryLabelColor : Color.labelColor)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(6)
             .background(missing ? Color.clear : tint.opacity(0.12))
-            .clipShape(.rect(cornerRadius: 4))
+            .clipShape(.rect(cornerRadius: Radius.badge))
     }
 }

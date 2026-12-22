@@ -9,11 +9,11 @@ struct RecentSearchRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(.snag(.caption))
                 .foregroundStyle(Color.secondaryLabelColor)
             
             Text(text)
-                .font(.system(size: 11))
+                .font(.snag(.label))
                 .foregroundStyle(Color.labelColor)
                 .lineLimit(1)
             
@@ -22,10 +22,10 @@ struct RecentSearchRow: View {
             if isHovering {
                 Button(action: deleteAction) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.snag(.caption, .medium))
                         .foregroundStyle(Color.secondaryLabelColor)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 16)

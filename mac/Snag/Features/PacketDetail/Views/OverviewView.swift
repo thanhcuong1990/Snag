@@ -4,7 +4,6 @@ import SwiftUI
 struct OverviewView: View {
     let packet: SnagPacket?
     @ObservedObject private var languageManager = LanguageManager.shared
-    @ObservedObject private var secrets = SecretVisibility.shared
     @State private var history: EndpointHistory?
     @State private var updates = 0
 
@@ -21,38 +20,18 @@ struct OverviewView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
             if let packet, let info = packet.requestInfo {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if info.failedWithoutResponse || info.error != nil {
-                            OverviewFailure(error: info.error.map(secrets.text))
-                            Divider()
-                        }
-                        OverviewFigures(packet: packet, info: info, history: history)
+                VStack(alignment: .leading, spacing: 0) {
+                    OverviewFigures(packet: packet, info: info, history: history)
+                    Divider()
+                    if let history, history.calls.count > 1 {
+                        EndpointHistoryView(history: history)
                         Divider()
-                        if let history, history.calls.count > 1 {
-                            EndpointHistoryView(history: history)
-                            Divider()
-                        }
-                        OverviewDetails(packet: packet, info: info)
                     }
+                    OverviewDetails(packet: packet, info: info)
                 }
-            } else {
-                Spacer()
             }
-
-            HStack(spacing: 8) {
-                Spacer()
-                DetailActionButton(title: "Copy".localized, iconName: "doc.on.doc") {
-                    guard let info = packet?.displayInfo else { return }
-                    Pasteboard.copy(OverviewRepresentation.generateOverviewText(requestInfo: info))
-                }
-                .disabled(packet?.requestInfo == nil)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Color(nsColor: ThemeColor.contentBarColor))
         }
         .onReceive(SnagController.shared.packetUpdatedPublisher) { updated in
             if updated.id == packet?.id { updates += 1 }
@@ -71,27 +50,8 @@ struct OverviewSectionTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.snag(.label, .semibold))
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct OverviewFailure: View {
-    let error: String?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.statusRed)
-                .accessibilityHidden(true)
-            Text(error ?? "No response".localized)
-                .fontWeight(.medium)
-                .textSelection(.enabled)
-        }
-        .font(.system(size: 12))
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.statusRed.opacity(0.12))
     }
 }
 
@@ -149,7 +109,7 @@ private struct OverviewFigures: View {
     private var durationNote: String? {
         if info.mockId != nil { return "Mocked by Snag".localized }
         return history?.slowdown.map { slowdown in
-            let times = slowdown.formatted(.number.precision(.fractionLength(slowdown < 10 ? 1 : 0)))
+            let times = slowdown.formatted(.number.precision(.fractionLength(slowdown < 10 ? 1 : 0)).locale(.measurement))
             return String(format: "%@× slower than usual".localized, times)
         }
     }
@@ -181,7 +141,7 @@ private struct OverviewFigure: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     titleText.frame(width: 56, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
-                        valueText(size: 12)
+                        valueText(.body)
                         noteText
                     }
                 }
@@ -191,25 +151,25 @@ private struct OverviewFigure: View {
                         Image(systemName: icon).accessibilityHidden(true)
                         titleText
                     }
-                    .foregroundStyle(Color.secondary)
-                    valueText(size: 17)
+                    .foregroundStyle(Color.secondaryLabelColor)
+                    valueText(.figure)
                     noteText
                 }
                 .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
             }
         }
-        .font(.system(size: 11))
+        .font(.snag(.label))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
     private var titleText: some View {
-        Text(title).foregroundStyle(Color.secondary)
+        Text(title).foregroundStyle(Color.secondaryLabelColor)
     }
 
-    private func valueText(size: CGFloat) -> some View {
+    private func valueText(_ size: TextSize) -> some View {
         Text(value)
-            .font(.system(size: size, weight: .medium).monospacedDigit())
+            .font(.snag(size, .medium).monospacedDigit())
             .fixedSize()
     }
 
@@ -217,7 +177,7 @@ private struct OverviewFigure: View {
     private var noteText: some View {
         if let note, !note.isEmpty {
             Text(note)
-                .foregroundStyle(isWarning ? Color.statusOrange : Color.secondary)
+                .foregroundStyle(isWarning ? Color.statusOrange : Color.secondaryLabelColor)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

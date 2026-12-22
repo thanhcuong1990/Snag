@@ -44,15 +44,7 @@ struct ImageContentView: View {
             .padding(8)
             .background(DetailsTheme.backgroundColor)
         } else {
-            VStack {
-                Spacer()
-                Image(systemName: "photo")
-                    .font(.system(size: 40))
-                Text("Unable to load image")
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(Color.secondary)
-                Spacer()
-            }
+            EmptyMessage(icon: "photo", title: "Unable to load image".localized)
         }
     }
 }

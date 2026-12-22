@@ -5,66 +5,67 @@ struct DraftResponseView: View {
     @ObservedObject var sender: RequestSender = RequestSender.shared
     @State private var selectedTab: ResponseTab = .body
     @State private var jsonRaw: Bool = false
+    @State private var representation: DataRepresentation?
 
     enum ResponseTab: Hashable { case body, headers }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
             content
+        }
+        .onChange(of: draft.lastRun?.finishedAt, initial: true) {
+            representation = responseBodyData().flatMap {
+                DataRepresentationParser.parse(data: $0, contentType: responseContentType())
+            }
         }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Response".localized)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.secondary)
-
-            if let status = draft.lastRun?.statusCode {
-                statusBadge(status)
-            }
-
-            if let duration = draft.lastRun?.durationMS {
-                Text(OverviewRepresentation.formatDuration(duration))
-                    .font(.system(size: 10).monospaced())
-                    .foregroundStyle(Color.secondary)
-            }
-
-            if draft.lastRun?.responseBodyTruncated == true {
-                Text("(truncated)".localized)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.orange)
-            }
-
-            if let origin = draft.data.origin, let code = origin.statusCode {
-                HStack(spacing: 4) {
-                    Text("Captured:".localized)
-                    Text("\(code)")
-                        .font(.system(size: 10, weight: .semibold).monospaced())
-                        .foregroundStyle(color(for: code))
-                    if let ms = origin.durationMS {
-                        Text(OverviewRepresentation.formatDuration(ms))
-                            .font(.system(size: 10).monospaced())
-                    }
+            TabRow(items: [
+                .init(tab: .body, title: "Response".localized),
+                .init(tab: .headers, title: "Headers".localized)
+            ], selection: $selectedTab)
+            Spacer(minLength: 0)
+            Group {
+                if let status = draft.lastRun?.statusCode {
+                    Text("\(status)").fontWeight(.semibold).foregroundStyle(Color.status("\(status)"))
                 }
-                .font(.system(size: 10))
-                .foregroundStyle(Color.secondary)
-                .padding(.leading, 6)
-                .help("Status and time of the request the app made".localized)
+                if let duration = draft.lastRun?.durationMS {
+                    Text(OverviewRepresentation.formatDuration(duration))
+                }
+                if let representation {
+                    Text(BodySummary.text(representation))
+                }
+                if draft.lastRun?.responseBodyTruncated == true {
+                    Text("(truncated)".localized).foregroundStyle(Color.statusOrange)
+                }
+                capturedResult
             }
-
-            Spacer()
-
-            TabButton(title: "Body".localized,
-                      isSelected: selectedTab == .body) { selectedTab = .body }
-            TabButton(title: "Headers".localized,
-                      isSelected: selectedTab == .headers) { selectedTab = .headers }
+            .font(.snag(.label).monospacedDigit())
+            .foregroundStyle(Color.secondaryLabelColor)
+            .lineLimit(1)
+            if selectedTab == .body, representation?.type == .json {
+                ToolbarIconButton(title: "Raw".localized, icon: "text.alignleft", isOn: jsonRaw) { jsonRaw.toggle() }
+            }
+            if selectedTab == .body, let representation {
+                ToolbarIconButton(title: "Copy".localized, icon: "doc.on.doc") { copyResponseBody(representation) }
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .tabBar()
+    }
+
+    @ViewBuilder
+    private var capturedResult: some View {
+        if let origin = draft.data.origin, let code = origin.statusCode {
+            HStack(spacing: 4) {
+                Text("Captured:".localized)
+                Text("\(code)").fontWeight(.semibold).foregroundStyle(Color.status("\(code)"))
+                if let ms = origin.durationMS { Text(OverviewRepresentation.formatDuration(ms)) }
+            }
+            .help("Status and time of the request the app made".localized)
+        }
     }
 
     @ViewBuilder
@@ -74,8 +75,8 @@ struct DraftResponseView: View {
                 Spacer()
                 ProgressView().controlSize(.small)
                 Text("Sending…".localized)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
+                    .font(.snag(.label))
+                    .foregroundStyle(Color.secondaryLabelColor)
                 Spacer()
             }
             .frame(maxHeight: .infinity)
@@ -92,122 +93,23 @@ struct DraftResponseView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "paperplane")
-                .font(.system(size: 24, weight: .light))
-                .foregroundStyle(Color.secondary)
-            Text("Press Send to dispatch this request.".localized)
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyMessage(icon: "paperplane", title: "Not sent yet".localized,
+                     detail: "Press Send to dispatch this request.".localized)
     }
 
     private func errorView(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Request failed.".localized)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.red)
-            Text(message)
-                .font(.system(size: 11).monospaced())
-                .textSelection(.enabled)
-                .foregroundStyle(Color.primary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(10)
+        EmptyMessage(icon: "exclamationmark.triangle", title: "Request failed.".localized,
+                     detail: message, tint: .statusRed)
     }
 
     @ViewBuilder
     private var bodyView: some View {
-        if let data = responseBodyData() {
-            let representation = DataRepresentationParser.parse(data: data, contentType: responseContentType())
-            VStack(spacing: 0) {
-                if let representation {
-                    representationView(representation)
-                } else {
-                    Spacer()
-                    Text("No Data".localized)
-                        .foregroundStyle(Color.secondary)
-                        .font(.system(size: 11))
-                    Spacer()
-                }
-                bodyActionBar(representation: representation, data: data)
-            }
+        if let representation {
+            BodyContentView(data: representation, isRaw: jsonRaw) { copyResponseBody(representation) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack {
-                Spacer()
-                Text("No Data".localized)
-                    .foregroundStyle(Color.secondary)
-                    .font(.system(size: 11))
-                Spacer()
-            }
+            EmptyMessage(icon: "doc", title: "The response has no body".localized)
         }
-    }
-
-    @ViewBuilder
-    private func representationView(_ representation: DataRepresentation) -> some View {
-        switch representation.type ?? .text {
-        case .image:
-            if let imageRep = representation as? DataImageRepresentation, let image = imageRep.image {
-                ImageContentView(image: image)
-            } else {
-                ImageContentView(data: representation.originalData)
-            }
-        case .json:
-            if jsonRaw {
-                CodeTextView(text: representation.rawString ?? "")
-            } else {
-                JSONWebView(jsonString: representation.rawString ?? "")
-            }
-        case .binary:
-            VStack {
-                Spacer()
-                Image(systemName: "doc.zipper")
-                    .font(.system(size: 30))
-                    .foregroundStyle(Color.secondary)
-                    .padding(.bottom, 6)
-                Text("Binary Data".localized)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(String(format: "Size: %@".localized,
-                            OverviewRepresentation.formatBytes(representation.originalData?.count ?? 0)))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
-                Spacer()
-            }
-        case .text:
-            CodeTextView(text: representation.rawString ?? "")
-        }
-    }
-
-    private func bodyActionBar(representation: DataRepresentation?, data: Data) -> some View {
-        HStack(spacing: 8) {
-            if let imageRep = representation as? DataImageRepresentation,
-               let image = imageRep.image {
-                Text("\(Int(image.size.width))×\(Int(image.size.height)) • \(OverviewRepresentation.formatBytes(data.count))")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.secondary)
-            } else {
-                Text(OverviewRepresentation.formatBytes(data.count))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.secondary)
-            }
-
-            Spacer()
-
-            if representation?.type == .json {
-                DetailActionButton(title: "Raw".localized,
-                                   iconName: "text.quote.rtl",
-                                   isSelected: jsonRaw) {
-                    jsonRaw.toggle()
-                }
-            }
-            DetailActionButton(title: "Copy".localized, iconName: "doc.on.doc") {
-                copyResponseBody(representation: representation, data: data)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
     }
 
     private func responseBodyData() -> Data? {
@@ -222,63 +124,18 @@ struct DraftResponseView: View {
         return headers.first(where: { $0.key.caseInsensitiveCompare("content-type") == .orderedSame })?.value
     }
 
-    private func copyResponseBody(representation: DataRepresentation?, data: Data) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        if let imageRep = representation as? DataImageRepresentation, let image = imageRep.image {
-            pb.writeObjects([image])
-            return
-        }
-        if let raw = representation?.rawString, !raw.isEmpty {
-            pb.setString(raw, forType: .string)
-            return
-        }
-        if let s = String(data: data, encoding: .utf8) {
-            pb.setString(s, forType: .string)
-        } else {
-            pb.setData(data, forType: .fileContents)
-        }
+    private func copyResponseBody(_ representation: DataRepresentation) {
+        representation.copyToClipboard()
     }
 
     private var headersView: some View {
-        let entries = (draft.lastRun?.responseHeaders ?? [:])
-            .sorted(by: { $0.key < $1.key })
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(entries, id: \.key) { entry in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(entry.key)
-                            .font(.system(size: 11, weight: .medium).monospaced())
-                            .frame(width: 180, alignment: .leading)
-                        Text(entry.value)
-                            .font(.system(size: 11).monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    Divider()
+                ForEach((draft.lastRun?.responseHeaders ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, value in
+                    KeyValueRow(name: name, value: value, copied: value) {}
                 }
             }
-        }
-    }
-
-    private func statusBadge(_ code: Int) -> some View {
-        Text("\(code)")
-            .font(.system(size: 10, weight: .semibold).monospaced())
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color(for: code))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-    }
-
-    private func color(for code: Int) -> Color {
-        switch code {
-        case 200..<300: return .statusGreen
-        case 300..<400: return .statusOrange
-        case 400..<600: return .statusRed
-        default: return .secondary
+            .padding(.vertical, 8)
         }
     }
 }

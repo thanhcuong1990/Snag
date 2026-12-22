@@ -22,6 +22,7 @@ struct MocksView: View {
             }
             .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .tint(.snagAccent)
     }
 
     private var list: some View {
@@ -47,28 +48,21 @@ struct MocksView: View {
                 Text(problem).foregroundStyle(Color.statusRed)
             }
             HStack {
-                Text("Mocks stop when Snag quits.".localized).foregroundStyle(Color.secondary)
+                Text("Mocks stop when Snag quits.".localized).foregroundStyle(Color.secondaryLabelColor)
                 Spacer()
                 Button("Turn All Off".localized) { store.setOn(false, id: nil) }
                     .disabled(store.onCount == 0)
             }
         }
-        .font(.system(size: 11))
+        .font(.snag(.label))
         .padding(10)
     }
 
     private var hint: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "theatermasks").font(.system(size: 32))
-            Text(store.rules.isEmpty ? "No mocks yet".localized : "No mock selected".localized)
-                .font(.system(size: 14, weight: .medium))
-            Text("Right-click a request and choose Mock Response… to change what the app receives.".localized)
-                .font(.system(size: 12))
-                .multilineTextAlignment(.center)
-        }
-        .foregroundStyle(Color.secondary)
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyMessage(
+            icon: "theatermasks",
+            title: store.rules.isEmpty ? "No mocks yet".localized : "No mock selected".localized,
+            detail: "Right-click a request and choose Mock Response… to change what the app receives.".localized)
     }
 
     private func delete(_ rule: MockRule) {
@@ -93,21 +87,21 @@ private struct MockRowView: View {
                 .help("Return this response instead of the server’s".localized)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(rule.method ?? "ANY") \(secrets.url(rule.url) ?? rule.url)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.snag(.body, .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(details)
-                    .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                    .font(.snag(.label))
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .foregroundStyle(isSelected ? Color.white : Color.primary)
         .opacity(rule.isOn || isSelected ? 1 : 0.6)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(isSelected ? Color(nsColor: ThemeColor.rowSelectedColor) : Color.clear)
+        .background(isSelected ? Color.snagAccent : Color.clear)
         .contentShape(Rectangle())
     }
 
@@ -139,8 +133,8 @@ private struct MockEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(draft.target.title)
-                .font(.system(size: 12))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.body))
+                .foregroundStyle(Color.secondaryLabelColor)
             if isUnsupported {
                 warning(MockRule.unsupportedMessage(draft.target.appName ?? draft.target.bundleId))
             }
@@ -149,10 +143,10 @@ private struct MockEditorView: View {
             }
             match
             response
-            Text("Headers".localized).font(.system(size: 11, weight: .semibold))
+            Text("Headers".localized).font(.snag(.label, .semibold))
             EditableCodeTextView(text: $draft.headers)
                 .frame(height: 90)
-            Text("Body".localized).font(.system(size: 11, weight: .semibold))
+            Text("Body".localized).font(.snag(.label, .semibold))
             bodyEditor
             actions
         }
@@ -169,12 +163,12 @@ private struct MockEditorView: View {
                 .labelsHidden()
                 .frame(width: 96)
                 TextField("https://api.example.com/v1/cart", text: $draft.url)
-                    .font(.system(size: 12).monospaced())
+                    .font(.snag(.body).monospaced())
                     .accessibilityLabel("URL".localized)
             }
             Text("* matches any text. Without a ? the query is ignored.".localized)
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.label))
+                .foregroundStyle(Color.secondaryLabelColor)
         }
     }
 
@@ -200,14 +194,14 @@ private struct MockEditorView: View {
             Text("ms")
             Spacer()
         }
-        .font(.system(size: 12))
+        .font(.snag(.body))
     }
 
     @ViewBuilder
     private var bodyEditor: some View {
         if let binary = draft.binaryBody {
             VStack(spacing: 8) {
-                Text("Binary body, %d bytes".localized(with: binary.count)).foregroundStyle(Color.secondary)
+                Text("Binary body, %d bytes".localized(with: binary.count)).foregroundStyle(Color.secondaryLabelColor)
                 Button("Replace with Text".localized) { draft.binaryBody = nil }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -220,7 +214,7 @@ private struct MockEditorView: View {
     private var actions: some View {
         HStack {
             if let error {
-                Text(error).font(.system(size: 11)).foregroundStyle(Color.statusRed)
+                Text(error).font(.snag(.label)).foregroundStyle(Color.statusRed)
             }
             Spacer()
             if saved != nil {
@@ -249,7 +243,7 @@ private struct MockEditorView: View {
 
     private func warning(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.system(size: 11))
+            .font(.snag(.label))
             .foregroundStyle(Color.statusOrange)
     }
 }
@@ -259,19 +253,18 @@ struct MocksButton: View {
     @ObservedObject private var store = MockStore.shared
 
     var body: some View {
-        Button(action: { MocksWindowController.shared.show(nil) }) {
-            HStack(spacing: 3) {
-                Image(systemName: store.onCount > 0 ? "theatermasks.fill" : "theatermasks")
-                if store.onCount > 0 { Text("\(store.onCount)") }
+        HStack(spacing: 0) {
+            ToolbarIconButton(
+                title: store.onCount > 0 ? "%d mocks are on".localized(with: store.onCount) : "Mocks".localized,
+                icon: store.onCount > 0 ? "theatermasks.fill" : "theatermasks", isOn: store.onCount > 0) {
+                MocksWindowController.shared.show(nil)
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(store.onCount > 0 ? Color.statusOrange : Color.secondary)
-            .padding(4)
-            .fixedSize()
-            .contentShape(Rectangle())
+            if store.onCount > 0 {
+                Text("\(store.onCount)")
+                    .font(.snag(.label, .medium))
+                    .foregroundStyle(Color.snagAccent)
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(PlainButtonStyle())
-        .help(store.onCount > 0 ? "%d mocks are on".localized(with: store.onCount) : "Mocks".localized)
-        .accessibilityLabel("Mocks".localized)
     }
 }

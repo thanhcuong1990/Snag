@@ -1,8 +1,6 @@
 import SwiftUI
 
 /// Vertical list of available `ExportFormat`s. Clicking a row selects it.
-/// The selected row uses the system selected-control color to match the rest
-/// of Snag's lists.
 struct CodeFormatSidebar: View {
     @Binding var selection: ExportFormat
     var formats: [ExportFormat] = ExportFormat.allCases
@@ -17,7 +15,7 @@ struct CodeFormatSidebar: View {
             .padding(.vertical, 4)
         }
         .frame(width: 180)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
     }
 
     @ViewBuilder
@@ -26,25 +24,18 @@ struct CodeFormatSidebar: View {
         Button(action: { selection = format }) {
             HStack {
                 Text(format.displayName)
-                    .font(.system(size: 12))
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .font(.snag(.body))
+                    .foregroundStyle(isSelected ? Color.white : Color.labelColor)
                 Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.secondary)
-                }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isSelected
-                    ? Color(nsColor: .selectedControlColor).opacity(0.4)
-                    : Color.clear
-            )
+            .background(RoundedRectangle(cornerRadius: Radius.control).fill(isSelected ? Color.snagAccent : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

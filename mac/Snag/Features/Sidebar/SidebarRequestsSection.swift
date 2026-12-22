@@ -20,7 +20,7 @@ struct SidebarRequestsSection: View {
                     snagController.selectCompose()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.snag(.label, .semibold))
                         .foregroundStyle(Color.secondaryLabelColor)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
@@ -60,11 +60,11 @@ struct SidebarRequestsSection: View {
     private func label(_ title: String, icon: String, count: Int, isSelected: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .light))
+                .font(.snag(.body, .light))
                 .frame(width: 16)
                 .foregroundStyle(isSelected ? Color.white : Color.secondaryLabelColor)
             Text(title)
-                .font(.system(size: 12))
+                .font(.snag(.body))
                 .foregroundStyle(isSelected ? Color.white : Color.labelColor)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -88,10 +88,10 @@ struct DraftSidebarRow: View {
         } content: {
             HStack(spacing: 6) {
                 Text(draft.data.method.uppercased())
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.snag(.caption, .semibold))
                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : methodColor(for: draft.data.method))
                 Text(draft.data.title + (draft.isDirty ? " *" : ""))
-                    .font(.system(size: 12))
+                    .font(.snag(.body))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(isSelected ? Color.white : Color.labelColor)

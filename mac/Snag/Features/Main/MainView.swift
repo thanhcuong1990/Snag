@@ -39,6 +39,8 @@ struct MainView: View {
                         LogsViewControllerWrapper()
                     case .compose:
                         ComposerView()
+                    case .network where snagController.projectControllers.isEmpty:
+                        SetupGuideView()
                     case .saved, .network:
                         PacketSplitView()
                     }
@@ -48,5 +50,6 @@ struct MainView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .edgesIgnoringSafeArea(.all)
+        .tint(.snagAccent)
     }
 }

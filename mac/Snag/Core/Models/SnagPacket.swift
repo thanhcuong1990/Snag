@@ -19,6 +19,7 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
     /// Transient flag to indicate if this packet came from an unauthenticated connection.
     var isUnauthenticated: Bool = false
 
+    var kindCache: (source: SnagRequestInfo, kind: RequestKind)?
     var bodyTextCache: (source: SnagRequestInfo, texts: [String])?
     var maskedInfoCache: (source: SnagRequestInfo, rules: SecretRules, masked: SnagRequestInfo)?
 

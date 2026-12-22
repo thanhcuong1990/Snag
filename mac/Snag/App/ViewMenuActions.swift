@@ -9,6 +9,7 @@ final class ViewMenuActions: NSObject, NSMenuItemValidation {
     enum Tag: Int {
         case onlyLocalDevices = 8200
         case secrets = 8201
+        case detailsPosition = 8202
     }
 
     @objc func toggleOnlyLocalDevices(_ sender: Any?) {
@@ -23,23 +24,8 @@ final class ViewMenuActions: NSObject, NSMenuItemValidation {
         SecretVisibility.shared.isRevealed.toggle()
     }
 
-    @objc func editSecretNames(_ sender: Any?) {
-        let alert = NSAlert()
-        alert.messageText = "Also hide values named".localized
-        alert.informativeText = "Separate names with commas. Snag already hides Authorization, Cookie, and names containing token, secret, password or api key, in headers, query strings, forms and JSON.".localized
-        alert.addButton(withTitle: "Save".localized)
-        alert.addButton(withTitle: "Cancel".localized)
-
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        field.stringValue = SecretVisibility.shared.extraNames.joined(separator: ", ")
-        field.placeholderString = "x-device-id, otp_code"
-        alert.accessoryView = field
-        alert.layout()
-        alert.window.initialFirstResponder = field
-
-        if alert.runModal() == .alertFirstButtonReturn {
-            SecretVisibility.shared.setExtraNames(from: field.stringValue)
-        }
+    @objc func toggleDetailsPosition(_ sender: Any?) {
+        DetailsPosition.shared.prefersBeside.toggle()
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -51,6 +37,9 @@ final class ViewMenuActions: NSObject, NSMenuItemValidation {
         case .secrets:
             menuItem.title = SecretVisibility.shared.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized
             return true
+        case .detailsPosition:
+            menuItem.state = DetailsPosition.shared.prefersBeside ? .on : .off
+            return DetailsPosition.shared.hasRoom
         case .none:
             return true
         }

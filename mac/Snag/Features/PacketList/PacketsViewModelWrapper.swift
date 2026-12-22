@@ -14,6 +14,11 @@ class PacketsViewModelWrapper: ObservableObject {
     @Published var selectedCategory: PacketFilterCategory = .all
     @Published var sortOrder: SortOrder = .descending  // Default: newest first
     @Published var isSavedMode: Bool = false
+    @Published var selectedHost: String?
+    @Published private(set) var hosts: [(host: String, count: Int)] = []
+    @Published private(set) var categoryCounts: [PacketFilterCategory: Int] = [:]
+    @Published private(set) var totalCount = 0
+    @Published private(set) var timeline = RequestTimeline([])
 
     private var viewModel: PacketsViewModel?
     private var cancellables = Set<AnyCancellable>()
@@ -45,6 +50,13 @@ class PacketsViewModelWrapper: ObservableObject {
         self.items = sortItems(rawItems)
         self.selectedPacket = viewModel?.selectedItem
         self.isSavedMode = viewModel?.isSavedMode ?? false
+        self.hosts = viewModel?.hosts ?? []
+        self.categoryCounts = viewModel?.categoryCounts ?? [:]
+        self.totalCount = viewModel?.totalCount ?? 0
+        self.selectedHost = viewModel?.hostFilter
+        self.timeline = RequestTimeline(items.map {
+            .init(id: $0.id, start: $0.startedAt, end: $0.requestInfo?.endDate)
+        })
     }
 
     func update() {
@@ -54,6 +66,15 @@ class PacketsViewModelWrapper: ObservableObject {
     func updateFilters() {
         viewModel?.addressFilterTerm = addressFilter
         viewModel?.categoryFilter = selectedCategory
+        viewModel?.hostFilter = selectedHost
+    }
+
+    func clearFilters() {
+        SearchViewModel.shared.searchText = ""
+        addressFilter = ""
+        selectedCategory = .all
+        selectedHost = nil
+        updateFilters()
     }
     
     func clearPackets() {
@@ -64,8 +85,8 @@ class PacketsViewModelWrapper: ObservableObject {
         viewModel?.deletePacket(packet)
     }
     
-    func toggleSortOrder() {
-        sortOrder = (sortOrder == .ascending) ? .descending : .ascending
+    func sort(_ order: SortOrder) {
+        sortOrder = order
         update()
     }
     

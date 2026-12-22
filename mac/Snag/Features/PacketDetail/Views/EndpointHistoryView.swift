@@ -60,7 +60,7 @@ struct EndpointHistoryView: View {
                     ? "Compare with last success" : "Compare with previous").localized)
             }
             .buttonStyle(.link)
-            .font(.system(size: 11))
+            .font(.snag(.label))
         }
     }
 
@@ -68,8 +68,8 @@ struct EndpointHistoryView: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(summary, id: \.self) { Text($0) }
         }
-        .font(.system(size: 11))
-        .foregroundStyle(Color.secondary)
+        .font(.snag(.label))
+        .foregroundStyle(Color.secondaryLabelColor)
     }
 
     private func bars(_ shown: ArraySlice<SnagPacket>) -> some View {
@@ -100,8 +100,8 @@ struct EndpointHistoryView: View {
 
     private func color(of call: SnagPacket, isCurrent: Bool) -> Color {
         if call.hasFailed(now: Date()) { return .statusRed.opacity(isCurrent ? 1 : 0.6) }
-        guard isCurrent else { return .secondary.opacity(0.45) }
-        return history.slowdown == nil ? .accentColor : .statusOrange
+        guard isCurrent else { return .secondaryLabelColor.opacity(0.45) }
+        return history.slowdown == nil ? .snagAccent : .statusOrange
     }
 
     private func description(of call: SnagPacket) -> String {

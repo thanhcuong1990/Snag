@@ -26,16 +26,16 @@ struct SidebarDeviceRow: View {
                 .frame(width: 7, height: 7)
 
             Image(systemName: device.iconName)
-                .font(.system(size: 12, weight: .light))
+                .font(.snag(.body, .light))
                 .frame(width: 16)
                 .foregroundStyle(isSelected ? Color.white : Color.secondaryLabelColor)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
-                    .font(.system(size: 12))
+                    .font(.snag(.body))
                     .foregroundStyle(isSelected ? Color.white : (device.isConnected ? Color.labelColor : Color.secondaryLabelColor))
                 Text(detail)
-                    .font(.system(size: 11))
+                    .font(.snag(.label))
                     .foregroundStyle(secondaryColor)
             }
             .lineLimit(1)

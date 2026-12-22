@@ -1,9 +1,15 @@
 import Foundation
 
+extension Locale {
+    /// Units are always English, so numbers beside them are too.
+    nonisolated static let measurement = Locale(identifier: "en_US")
+}
+
 enum OverviewRepresentation {
 
     nonisolated private static let durationFormatter: NumberFormatter = {
         let f = NumberFormatter()
+        f.locale = .measurement
         f.usesSignificantDigits = true
         f.maximumSignificantDigits = 3
         f.minimumSignificantDigits = 1

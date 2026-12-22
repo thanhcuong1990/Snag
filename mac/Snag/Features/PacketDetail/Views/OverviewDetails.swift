@@ -19,7 +19,7 @@ struct OverviewDetails: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                OverviewDetailRow(label: row.label, shown: row.shown, captured: row.captured)
+                KeyValueRow(name: row.label, value: row.shown, copied: row.captured, nameWidth: 56) {}
             }
         }
         .padding(.vertical, 12)
@@ -54,41 +54,5 @@ struct OverviewDetails: View {
         add("Device".localized, [packet.device?.deviceName, packet.device?.deviceDescription]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         return rows
-    }
-}
-
-private struct OverviewDetailRow: View {
-    let label: String
-    let shown: String
-    let captured: String
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .foregroundStyle(Color.secondary)
-                .frame(width: 56, alignment: .leading)
-            Text(shown)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { Pasteboard.copy(captured) } label: {
-                Image(systemName: "doc.on.doc")
-                    .foregroundStyle(Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .opacity(isHovered ? 1 : 0)
-            .help("Copy Value".localized)
-            .accessibilityLabel("Copy Value".localized)
-        }
-        .font(.system(size: 11))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .background(isHovered ? Color.primary.opacity(0.05) : Color.clear)
-        .onHover { isHovered = $0 }
-        .contextMenu {
-            Button("Copy Value".localized) { Pasteboard.copy(captured) }
-        }
     }
 }

@@ -7,13 +7,13 @@ struct ProjectItemView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if isSelected {
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: Radius.badge)
                     .fill(Color(red: 139/255, green: 92/255, blue: 246/255))
             }
             Text(title)
-                .font(isSelected ? Font.system(size: 14).weight(.medium) : Font.system(size: 14))
+                .font(isSelected ? Font.snag(.title).weight(.medium) : Font.snag(.title))
                 .foregroundStyle(Color(nsColor: isSelected ? ThemeColor.projectTextColor : ThemeColor.secondaryLabelColor))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .lineLimit(1)
         }
         .frame(height: 40)

@@ -53,7 +53,7 @@ struct ThemeColor {
     }
     
     static var secondaryLabelColor: NSColor {
-        return NSColor.dynamic(light: NSColor(hex: "#8E8E93"), dark: NSColor(hex: "#98989D"))
+        return NSColor.dynamic(light: NSColor(hex: "#6C6C70"), dark: NSColor(hex: "#A1A1A6"))
     }
     
     static var controlBackgroundColor: NSColor {

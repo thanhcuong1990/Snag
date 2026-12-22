@@ -12,7 +12,4 @@ enum DetailsTheme {
     static var backgroundColor: Color {
         Color(nsColor: jsonViewerBackgroundNSColor())
     }
-    
-    // Proxyman-style orange accent color
-    static let accentOrange = Color(red: 232/255, green: 85/255, blue: 53/255)
 }

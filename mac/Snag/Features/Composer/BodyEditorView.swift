@@ -20,12 +20,12 @@ struct BodyEditorView: View {
                 if draft.data.bodyEncoding != .multipart {
                     TextField("Content-Type".localized, text: contentTypeBinding)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
+                        .font(.snag(.label))
                         .frame(maxWidth: 260)
                 } else {
                     Text("multipart/form-data")
-                        .font(.system(size: 11).monospaced())
-                        .foregroundStyle(Color.secondary)
+                        .font(.snag(.label).monospaced())
+                        .foregroundStyle(Color.secondaryLabelColor)
                 }
 
                 Spacer()
@@ -33,7 +33,7 @@ struct BodyEditorView: View {
                 if draft.data.bodyEncoding == .json {
                     Button(action: formatJSON) {
                         Text("Format".localized)
-                            .font(.system(size: 11))
+                            .font(.snag(.label))
                     }
                     .buttonStyle(.borderless)
                     .disabled(!canFormatJSON)
@@ -41,13 +41,13 @@ struct BodyEditorView: View {
 
                 if draft.data.bodyEncoding != .multipart {
                     Text(sizeLabel)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.secondary)
+                        .font(.snag(.label))
+                        .foregroundStyle(Color.secondaryLabelColor)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color(nsColor: ThemeColor.contentBarColor))
+            .background(Color.bar)
 
             Divider()
 
@@ -65,8 +65,8 @@ struct BodyEditorView: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                .font(.system(size: 11))
-                .padding(.horizontal, 10)
+                .font(.snag(.label))
+                .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(Color.statusOrange.opacity(0.12))
                 Divider()
@@ -124,14 +124,14 @@ struct BodyEditorView: View {
     private var base64ReadOnly: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Binary body (Base64). Switch to Text or JSON to edit as plain text.".localized)
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
-                .padding(.horizontal, 10)
+                .font(.snag(.label))
+                .foregroundStyle(Color.secondaryLabelColor)
+                .padding(.horizontal, 12)
                 .padding(.top, 8)
 
             ScrollView {
                 Text(draft.data.bodyBase64 ?? "")
-                    .font(.system(size: 11).monospaced())
+                    .font(.snag(.label).monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)

@@ -51,23 +51,23 @@ struct ImportRequestSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Import Requests".localized)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.snag(.title, .semibold))
                 Spacer()
                 Text(detectionLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
+                    .font(.snag(.label))
+                    .foregroundStyle(Color.secondaryLabelColor)
             }
 
             Text("Drop a .har / .json file here, or paste below:".localized)
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.label))
+                .foregroundStyle(Color.secondaryLabelColor)
 
             TextEditor(text: $input)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.snag(.body).monospaced())
                 .frame(minHeight: 280)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color.gray.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: Radius.badge)
+                        .stroke(Color.separator, lineWidth: 1)
                 )
                 .onChange(of: input) {
                     sourceFileURL = nil
@@ -90,8 +90,8 @@ struct ImportRequestSheet: View {
 
             if let err = errorMessage {
                 Text(err)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.red)
+                    .font(.snag(.label))
+                    .foregroundStyle(Color.statusRed)
             }
 
             HStack {
@@ -136,19 +136,19 @@ struct ImportRequestSheet: View {
                 Text(String(format: "Import — %@ (%d requests)".localized,
                             batch?.sourceLabel ?? "",
                             batch?.requests.count ?? 0))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.snag(.title, .semibold))
                 Spacer()
             }
 
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.secondaryLabelColor)
                 TextField("Filter…".localized, text: $filter)
                     .textFieldStyle(.plain)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+            .overlay(RoundedRectangle(cornerRadius: Radius.badge).stroke(Color.separator))
 
             HStack(alignment: .top, spacing: 0) {
                 pickerList
@@ -170,11 +170,11 @@ struct ImportRequestSheet: View {
                 Button("Invert".localized) { invertSelection() }
                 Spacer()
             }
-            .font(.system(size: 11))
+            .font(.snag(.label))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Open in composer:".localized)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.snag(.label, .semibold))
                 Picker("", selection: $openMode) {
                     Text("Open all as tabs".localized)
                         .tag(BatchImportOptions.OpenMode.openAllAsTabs)
@@ -196,7 +196,7 @@ struct ImportRequestSheet: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundStyle(Color.red)
+                Text(err).font(.snag(.label)).foregroundStyle(Color.statusRed)
             }
 
             HStack {
@@ -263,12 +263,12 @@ struct ImportRequestSheet: View {
         return HStack(spacing: 6) {
             Image(systemName: allSelected ? "checkmark.square.fill" :
                               (anySelected ? "minus.square.fill" : "square"))
-                .foregroundStyle(allSelected || anySelected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(allSelected || anySelected ? Color.snagAccent : Color.secondaryLabelColor)
                 .onTapGesture { toggleFolder(descendantIDs, allSelected: allSelected) }
             Image(systemName: "folder")
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(Color.secondaryLabelColor)
             Text(node.name)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.snag(.body, .semibold))
             Spacer()
         }
         .padding(.leading, CGFloat(depth) * 16)
@@ -280,24 +280,24 @@ struct ImportRequestSheet: View {
         let isFocused = detailRequestID == req.id
         return HStack(spacing: 6) {
             Image(systemName: isChecked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(isChecked ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isChecked ? Color.snagAccent : Color.secondaryLabelColor)
                 .onTapGesture { toggleRequest(req.id) }
             Text(req.draftData.method.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.caption, .semibold))
+                .foregroundStyle(Color.secondaryLabelColor)
             Text(req.name)
-                .font(.system(size: 12))
+                .font(.snag(.body))
                 .lineLimit(1)
             if !req.warnings.isEmpty {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.orange)
-                    .font(.system(size: 9))
+                    .foregroundStyle(Color.statusOrange)
+                    .font(.snag(.caption))
             }
             Spacer()
         }
         .padding(.leading, CGFloat(depth) * 16)
         .padding(.vertical, 2)
-        .background(isFocused ? Color(nsColor: .selectedControlColor).opacity(0.3) : Color.clear)
+        .background(isFocused ? Color.snagAccent.opacity(0.16) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture { detailRequestID = req.id }
     }
@@ -306,55 +306,55 @@ struct ImportRequestSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             if let req = currentDetailRequest {
                 Text("\(req.draftData.method.uppercased()) \(req.draftData.url)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.snag(.label, .semibold))
                     .lineLimit(2)
 
                 Text(String(format: "Headers (%d)".localized,
                             req.draftData.headers.count))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.snag(.label, .semibold))
                     .padding(.top, 4)
                 ForEach(req.draftData.headers.prefix(8), id: \.id) { h in
                     Text("\(h.key): \(h.value)")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.secondary)
+                        .font(.snag(.caption).monospaced())
+                        .foregroundStyle(Color.secondaryLabelColor)
                         .lineLimit(1)
                 }
 
                 if !req.draftData.multipartParts.isEmpty {
                     Text(String(format: "Multipart (%d)".localized,
                                 req.draftData.multipartParts.count))
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.snag(.label, .semibold))
                         .padding(.top, 4)
                     ForEach(req.draftData.multipartParts, id: \.id) { p in
                         Text(p.name + " (" + p.kind.rawValue + ")")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(Color.secondary)
+                            .font(.snag(.caption).monospaced())
+                            .foregroundStyle(Color.secondaryLabelColor)
                             .lineLimit(1)
                     }
                 }
 
                 if !req.warnings.isEmpty {
                     Text("Warnings".localized)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.orange)
+                        .font(.snag(.label, .semibold))
+                        .foregroundStyle(Color.statusOrange)
                         .padding(.top, 4)
                     ForEach(req.warnings, id: \.self) { w in
                         Text("⚠︎ " + w)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.secondary)
+                            .font(.snag(.caption))
+                            .foregroundStyle(Color.secondaryLabelColor)
                     }
                 }
 
                 Spacer()
             } else {
                 Text("Select a request to preview".localized)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.secondary)
+                    .font(.snag(.label))
+                    .foregroundStyle(Color.secondaryLabelColor)
             }
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
     }
 
     // MARK: - Stage Done
@@ -362,9 +362,9 @@ struct ImportRequestSheet: View {
     private var stageDone: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Import complete".localized)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.snag(.title, .semibold))
             if let m = resultMessage {
-                Text(m).font(.system(size: 11))
+                Text(m).font(.snag(.label))
             }
             Spacer()
             HStack {

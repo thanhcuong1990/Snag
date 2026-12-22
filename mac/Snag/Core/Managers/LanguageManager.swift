@@ -25,11 +25,11 @@ final class LanguageManager: ObservableObject {
         
         var displayName: String {
             switch self {
-            case .auto: return "Auto"
+            case .auto: return "System".localized
             case .english: return "English"
-            case .japanese: return "Japanese"
-            case .korean: return "Korean"
-            case .vietnamese: return "Vietnamese"
+            case .japanese: return "日本語"
+            case .korean: return "한국어"
+            case .vietnamese: return "Tiếng Việt"
             }
         }
     }

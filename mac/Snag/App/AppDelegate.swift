@@ -4,6 +4,7 @@ import Cocoa
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var window: NSWindow!
+    private var windowTitle: MainWindowTitle?
 
     private var screenParametersObserver: NSObjectProtocol?
     private var didWakeObserver: NSObjectProtocol?
@@ -24,11 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create and configure main window using helper extension
         window = NSWindow.createMainWindow(contentViewController: ViewController())
+        windowTitle = MainWindowTitle(window: window)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
 
         // Apply persisted appearance
-        applyPersistedAppearance()
+        SettingsManager.shared.appearanceMode.apply()
 
         // Mitigates QuartzCore `CA::OGL::new_metal_context` aborts seen after
         // sleep/wake or external-display reconfiguration: prompt AppKit to
@@ -63,19 +65,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView?.needsDisplay = true
         window.viewsNeedDisplay = true
         window.invalidateShadow()
-    }
-
-    private func applyPersistedAppearance() {
-        let appearanceValue = SettingsManager.shared.appearanceMode
-        
-        switch appearanceValue {
-        case SnagConstants.appearanceLight:
-            NSApp.appearance = NSAppearance(named: .aqua)
-        case SnagConstants.appearanceDark:
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        default:
-            NSApp.appearance = nil
-        }
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {

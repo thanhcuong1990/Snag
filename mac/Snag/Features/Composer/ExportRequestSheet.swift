@@ -37,7 +37,7 @@ struct ExportRequestSheet: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Export Requests".localized)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.snag(.title, .semibold))
                 Spacer()
             }
             .padding(.bottom, 8)
@@ -52,7 +52,7 @@ struct ExportRequestSheet: View {
             .frame(maxHeight: .infinity)
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundStyle(Color.red)
+                Text(err).font(.snag(.label)).foregroundStyle(Color.statusRed)
             }
 
             HStack {
@@ -74,12 +74,12 @@ struct ExportRequestSheet: View {
     private var draftList: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(Color.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.secondaryLabelColor)
                 TextField("Filter…".localized, text: $filter)
                     .textFieldStyle(.plain)
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+            .overlay(RoundedRectangle(cornerRadius: Radius.badge).stroke(Color.separator))
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -98,7 +98,7 @@ struct ExportRequestSheet: View {
                 Button("Select none".localized) { selected.removeAll() }
                 Spacer()
             }
-            .font(.system(size: 11))
+            .font(.snag(.label))
         }
     }
 
@@ -106,16 +106,16 @@ struct ExportRequestSheet: View {
         let checked = selected.contains(draft.id)
         return HStack(spacing: 6) {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                .foregroundStyle(checked ? Color.snagAccent : Color.secondaryLabelColor)
                 .onTapGesture {
                     if checked { selected.remove(draft.id) }
                     else { selected.insert(draft.id) }
                 }
             Text(draft.data.method.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.caption, .semibold))
+                .foregroundStyle(Color.method(draft.data.method))
             Text(draft.data.displayName)
-                .font(.system(size: 12))
+                .font(.snag(.body))
                 .lineLimit(1)
             Spacer()
         }
@@ -126,7 +126,7 @@ struct ExportRequestSheet: View {
     private var formatPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Format".localized)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.snag(.label, .semibold))
             Picker("", selection: $format) {
                 ForEach(bulkFormats) { f in
                     Text(f.displayName).tag(f)
@@ -136,18 +136,18 @@ struct ExportRequestSheet: View {
             .labelsHidden()
 
             Text("Notes".localized)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.snag(.label, .semibold))
                 .padding(.top, 8)
             Text(notes)
-                .font(.system(size: 10))
-                .foregroundStyle(Color.secondary)
+                .font(.snag(.caption))
+                .foregroundStyle(Color.secondaryLabelColor)
                 .fixedSize(horizontal: false, vertical: true)
 
             Spacer()
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: ThemeColor.contentBarColor))
+        .background(Color.bar)
     }
 
     private var notes: String {

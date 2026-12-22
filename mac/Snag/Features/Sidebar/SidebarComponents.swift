@@ -20,10 +20,10 @@ struct SidebarRowButton<Content: View>: View {
                 .padding(.trailing, 8)
                 .padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(fill))
+                .background(RoundedRectangle(cornerRadius: Radius.control).fill(fill))
                 .overlay {
                     if isSelected && focus.isActive {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.55), lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.white.opacity(0.55), lineWidth: 1.5)
                     }
                 }
                 .contentShape(Rectangle())
@@ -36,7 +36,7 @@ struct SidebarRowButton<Content: View>: View {
     }
 
     private var fill: Color {
-        if isSelected { return Color(nsColor: ThemeColor.rowSelectedColor) }
+        if isSelected { return Color.snagAccent }
         return isHovering ? Color.secondaryLabelColor.opacity(0.1) : .clear
     }
 }
@@ -46,7 +46,7 @@ struct SidebarSectionTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.snag(.label, .semibold))
             .foregroundStyle(Color.secondaryLabelColor)
             .accessibilityAddTraits(.isHeader)
     }
@@ -57,7 +57,7 @@ struct SidebarChevron: View {
 
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 9, weight: .semibold))
+            .font(.snag(.caption, .semibold))
             .rotationEffect(.degrees(isCollapsed ? 0 : 90))
             .frame(width: 10)
             .foregroundStyle(Color.secondaryLabelColor)
@@ -74,8 +74,8 @@ struct SidebarCounts: View {
     var body: some View {
         HStack(spacing: 6) {
             if failures > 0 {
-                Text(failures.formatted())
-                    .font(.system(size: 10, weight: .semibold))
+                Text(failures.formatted(.number.locale(.measurement)))
+                    .font(.snag(.caption, .semibold))
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
@@ -83,8 +83,8 @@ struct SidebarCounts: View {
                     .help("New failed requests".localized)
             }
             if requests > 0 {
-                Text(requests.formatted())
-                    .font(.system(size: 11))
+                Text(requests.formatted(.number.locale(.measurement)))
+                    .font(.snag(.label))
                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondaryLabelColor)
             }
         }

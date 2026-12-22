@@ -28,6 +28,7 @@ class CurlViewModel: BaseViewModel {
     deinit { parseTask?.cancel() }
 
     func register() {
+        guard cancellables.isEmpty else { return }
          NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectPacket, object: nil)
          SnagController.shared.packetUpdatedPublisher
              .sink { [weak self] packet in self?.didUpdatePacket(packet) }
@@ -112,6 +113,7 @@ class KeyValueViewModel: BaseViewModel {
     private var shownPacketId: String?
 
     func register() {
+        guard cancellables.isEmpty else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectPacket, object: nil)
         SnagController.shared.packetUpdatedPublisher
             .sink { [weak self] packet in self?.didUpdatePacket(packet) }
@@ -270,6 +272,7 @@ class DataViewModel: BaseViewModel {
     }
 
     func register() {
+        guard cancellables.isEmpty else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(self.didSelectPacket), name: SnagNotifications.didSelectPacket, object: nil)
         SnagController.shared.packetUpdatedPublisher
             .sink { [weak self] packet in self?.didUpdatePacket(packet) }

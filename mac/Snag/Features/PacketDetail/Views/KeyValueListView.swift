@@ -1,89 +1,104 @@
 import SwiftUI
 
-struct KeyValueListView: View {
-    @ObservedObject var viewModel: KeyValueViewModel
-    @ObservedObject var languageManager = LanguageManager.shared
-    @Environment(\.colorScheme) var colorScheme
-    @State private var isRaw: Bool = false
-    
-    var body: some View {
-        VStack(spacing: 0) {
-            if isRaw {
-                CodeTextView(text: viewModel.keyValueRepresentation?.rawString ?? "")
-            } else if viewModel.items.isEmpty {
-                Spacer()
-                Text("No Headers".localized).foregroundStyle(Color.secondary)
-                    .font(.system(size: 11, weight: .regular))
-                Spacer()
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(viewModel.items, id: \.key) { item in
-                            let key = item.key ?? ""
-                            let hidden = viewModel.hiddenValues[key]
-                            let isRevealed = viewModel.revealedKeys.contains(key)
-                            HStack(alignment: .top, spacing: 0) {
-                                Text(key)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color.secondary)
-                                    .frame(width: 150, alignment: .leading)
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 8)
-                                
-                                Text((isRevealed ? hidden : nil) ?? item.value ?? "")
-                                    .font(.system(size: 11, weight: .regular))
-                                    .foregroundStyle(Color.primary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 8)
-                                    .fixedSize(horizontal: false, vertical: true)
+/// Names and values, in sections that scroll together.
+struct KeyValueSections: View {
+    struct Section: Identifiable {
+        let title: String?
+        let viewModel: KeyValueViewModel
 
-                                if hidden != nil {
-                                    Button {
-                                        if isRevealed {
-                                            viewModel.revealedKeys.remove(key)
-                                        } else {
-                                            viewModel.revealedKeys.insert(key)
-                                        }
-                                    } label: {
-                                        Image(systemName: isRevealed ? "eye.slash" : "eye")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(Color.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 8)
-                                    .help(isRevealed ? "Hide this value".localized : "Show this value".localized)
-                                }
-                            }
-                            .contextMenu {
-                                Button("Copy Value".localized) {
-                                    Pasteboard.copy(hidden ?? item.value ?? "")
-                                }
-                            }
-                            Divider()
-                        }
+        var id: ObjectIdentifier { ObjectIdentifier(viewModel) }
+    }
+
+    let sections: [Section]
+    let isRaw: Bool
+    let emptyTitle: String
+
+    var body: some View {
+        let shown = sections.filter { !$0.viewModel.items.isEmpty }
+        if shown.isEmpty {
+            EmptyMessage(icon: "list.bullet.rectangle", title: emptyTitle)
+        } else if isRaw {
+            CodeTextView(text: shown.compactMap { $0.viewModel.keyValueRepresentation?.rawString }.joined(separator: "\n\n"))
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(shown) { section in
+                        if let title = section.title { SectionTitle(title: title) }
+                        KeyValueRows(viewModel: section.viewModel)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+struct SectionTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.snag(.label, .semibold))
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct KeyValueRows: View {
+    @ObservedObject var viewModel: KeyValueViewModel
+
+    var body: some View {
+        ForEach(Array(viewModel.items.enumerated()), id: \.offset) { _, item in
+            let key = item.key ?? ""
+            let hidden = viewModel.hiddenValues[key]
+            let isRevealed = viewModel.revealedKeys.contains(key)
+            KeyValueRow(name: key, value: (isRevealed ? hidden : nil) ?? item.value ?? "",
+                        copied: hidden ?? item.value ?? "") {
+                if hidden != nil {
+                    ToolbarIconButton(
+                        title: isRevealed ? "Hide this value".localized : "Show this value".localized,
+                        icon: isRevealed ? "eye.slash" : "eye") {
+                        if isRevealed { viewModel.revealedKeys.remove(key) } else { viewModel.revealedKeys.insert(key) }
                     }
                 }
             }
-
-            HStack(spacing: 8) {
-                Spacer()
-                DetailActionButton(title: "Raw".localized, iconName: "text.quote.rtl", isSelected: isRaw) {
-                    isRaw.toggle()
-                }
-                
-                DetailActionButton(title: "Copy".localized, iconName: "doc.on.doc") {
-                    viewModel.copyToClipboard()
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Color(nsColor: ThemeColor.contentBarColor))
         }
-        .onAppear {
-            viewModel.register()
-            viewModel.didSelectPacket()
+    }
+}
+
+/// A name beside its value, which can be selected or copied.
+struct KeyValueRow<Accessory: View>: View {
+    let name: String
+    let value: String
+    /// The value as captured, which Copy uses.
+    let copied: String
+    var nameWidth: CGFloat = 150
+    @ViewBuilder var accessory: Accessory
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(name)
+                .foregroundStyle(Color.secondaryLabelColor)
+                .frame(width: nameWidth, alignment: .leading)
+            Text(value)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            accessory
+            ToolbarIconButton(title: "Copy Value".localized, icon: "doc.on.doc") { Pasteboard.copy(copied) }
+                .opacity(isHovered ? 1 : 0)
+        }
+        .font(.snag(.label))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 24)
+        .contentShape(Rectangle())
+        .background(isHovered ? Color.secondaryLabelColor.opacity(0.08) : .clear)
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Copy Value".localized) { Pasteboard.copy(copied) }
         }
     }
 }
