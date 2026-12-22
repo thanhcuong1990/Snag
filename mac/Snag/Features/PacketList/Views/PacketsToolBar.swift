@@ -69,7 +69,7 @@ struct PacketsToolBar: View {
     private var sortMenu: some View {
         ToolbarMenu(title: (viewModelWrapper.sortOrder == .descending ? "Newest First" : "Oldest First").localized) {
             Picker("Sort".localized, selection: Binding(
-                get: { viewModelWrapper.sortOrder }, set: viewModelWrapper.sort)) {
+                get: { viewModelWrapper.sortOrder }, set: { viewModelWrapper.sort($0) })) {
                 Text("Newest First".localized).tag(SortOrder.descending)
                 Text("Oldest First".localized).tag(SortOrder.ascending)
             }
