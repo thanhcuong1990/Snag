@@ -9,7 +9,7 @@ Usage:
                       [--limit N] [--reveal] [--json]
   snag-query request  ID [--max-body BYTES] [--reveal] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
-                      [--since 5m|ISO] [--limit N] [--json]
+                      [--since 5m|ISO] [--limit N] [--reveal] [--json]
   snag-query mcp      serve the same queries as MCP tools over stdio
 
 Lists are the last N matches, oldest first, by the time the device started each
@@ -17,7 +17,7 @@ request. --bundle matches the app that sent each request. --json prints the
 app's reply as is. A request with no response 60 seconds after it started
 has status timeout. Every request carries a snag://request/<id> link that
 opens it in Snag. Tokens, passwords and cookies are masked in URLs, headers,
-bodies and cURL commands; --reveal returns them as captured.
+bodies, cURL commands and logs; --reveal returns them as captured.
 
 Environment:
   SNAG_QUERY_SOCKET  socket to query
@@ -167,6 +167,7 @@ def parser():
     for flag in ("--level", "--search", "--since"):
         logs.add_argument(flag)
     logs.add_argument("--limit", type=int)
+    logs.add_argument("--reveal", action="store_true")
     commands.add_parser("mcp")
     return root
 
@@ -221,8 +222,9 @@ MCP_TOOLS = [
                     "maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}},
      "required": ["id"]},
     {"name": "snag_logs", "command": "logs",
-     "description": "Logs the device streamed to Snag, newest last. Logs flow only while the Logs tab is open in Snag.",
-     "properties": {"device": SCOPE["device"], **WINDOW,
+     "description": "Logs the device streamed to Snag, newest last. Logs flow only while the Logs tab is open in Snag. "
+                    "Tokens, passwords and cookies it recognizes are masked unless reveal is true.",
+     "properties": {"device": SCOPE["device"], **WINDOW, **REVEAL,
                     "level": {"type": "string", "description": "Log level, e.g. error."}}},
 ]
 

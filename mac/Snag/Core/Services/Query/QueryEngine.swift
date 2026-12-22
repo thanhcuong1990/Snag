@@ -173,7 +173,7 @@ struct QueryEngine: Sendable {
         }
         let limit = request.limit ?? QueryRequest.defaultLogLimit
         return Self.newest(matches, limit: limit, time: \.log.timestamp)
-            .map { LogRow(log: $0.log, device: $0.device) }
+            .map { LogRow(log: $0.log, device: $0.device, secrets: secrets(for: request)) }
     }
 
     // MARK: - Encoding
@@ -344,11 +344,12 @@ private struct LogRow: Encodable {
     let device: String
     let deviceId: String
 
-    init(log: SnagLog, device: QuerySnapshot.Device) {
+    /// `secrets` nil shows the message as captured.
+    init(log: SnagLog, device: QuerySnapshot.Device, secrets: SecretRules?) {
         time = log.timestamp.formatted(timestampStyle)
         level = log.level
         tag = log.tag
-        message = log.message
+        message = secrets.map { SecretMasking.maskText(log.message, rules: $0) } ?? log.message
         self.device = device.name
         deviceId = device.id
     }

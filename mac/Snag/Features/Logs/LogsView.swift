@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LogsView: View {
     @StateObject var viewModel: LogsViewModel
+    @ObservedObject private var secrets = SecretVisibility.shared
     
     private enum Constants {
         static let padding: CGFloat = 8
@@ -64,6 +65,11 @@ struct LogsView: View {
                     
                     Spacer()
                     
+                    Button(action: { secrets.isRevealed.toggle() }) {
+                        Image(systemName: secrets.isRevealed ? "eye.slash" : "eye")
+                    }
+                    .help(secrets.isRevealed ? "Hide Secrets".localized : "Show Secrets".localized)
+
                     Button(action: {
                         viewModel.togglePause()
                     }) {
@@ -120,7 +126,7 @@ struct LogsView: View {
             ScrollViewReader { proxy in
                 List {
                     ForEach(viewModel.items) { log in
-                        LogRowView(log: log)
+                        MaskedLogRow(log: log)
                             .id(log.id) // Ensure we can identify the row
                     }
                 }
@@ -159,8 +165,23 @@ struct LogsView: View {
     }
 }
 
+/// Masks a log's message once per change, apart from the row's hover and expansion updates.
+private struct MaskedLogRow: View {
+    let log: SnagLog
+    @ObservedObject private var secrets = SecretVisibility.shared
+
+    init(log: SnagLog) {
+        self.log = log
+    }
+
+    var body: some View {
+        LogRowView(log: log, message: secrets.text(log.message))
+    }
+}
+
 struct LogRowView: View {
     let log: SnagLog
+    let message: String
     @State private var isExpanded: Bool = false
     @State private var isHovered: Bool = false
     
@@ -179,7 +200,7 @@ struct LogRowView: View {
     }
     
     private var isMultiLine: Bool {
-        let trimmed = log.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.contains("\n") || trimmed.count > 120
     }
     
@@ -229,7 +250,7 @@ struct LogRowView: View {
             }
             
             // Message content
-            Text(log.message)
+            Text(message)
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(Color.primary)
                 .textSelection(.enabled)

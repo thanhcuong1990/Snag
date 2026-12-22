@@ -38,6 +38,10 @@ enum SecretMasking {
     /// Bodies larger than this are shown as captured.
     nonisolated static let maxBodyBytes = 2 * 1_048_576
 
+    private nonisolated static let authSchemes: Set<String> = [
+        "bearer", "basic", "digest", "token", "apikey", "oauth", "negotiate", "hawk", "aws4-hmac-sha256",
+    ]
+
     /// `Bearer eyJhbGciOi…a1b2` becomes `Bearer ••••••••a1b2`. Short values keep no characters.
     nonisolated static func maskValue(_ value: String) -> String {
         guard !value.isEmpty else { return value }
@@ -45,7 +49,7 @@ enum SecretMasking {
         var secret = Substring(value)
         if let space = value.firstIndex(of: " ") {
             let first = value[..<space]
-            if (1...20).contains(first.count), first.allSatisfy({ $0.isLetter || $0 == "-" }) {
+            if authSchemes.contains(first.lowercased()) {
                 scheme = first + " "
                 secret = value[value.index(after: space)...]
             }
@@ -155,6 +159,51 @@ enum SecretMasking {
             return base64
         }
         return masked == text ? base64 : Data(masked.utf8).base64EncodedString()
+    }
+
+    private nonisolated static let textURLPassword = try! NSRegularExpression(
+        pattern: #"(://[^/?#@:\s]*:)[^/?#@\s]+@"#)
+    private nonisolated static let textCookies = try! NSRegularExpression(
+        pattern: #"(?i)(?<![A-Z0-9_\-])((?:Set-)?Cookie\\?["']?[ \t]*[:=][ \t]*\\?["']?)([^"'\\\r\n]+)"#)
+    private nonisolated static let textMember = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_\-])([A-Za-z_][A-Za-z0-9_\-]*+)(\\?["']?[ \t]*[:=][ \t]*(?:Optional\()?)"#
+            + #"(\\"(?:(?!\\").)*+\\"|"(?:[^"\\]|\\.)*+"|'(?:[^'\\]|\\.)*+'"#
+            + #"|(?:(?i:Bearer|Basic|Digest|Token)[ \t]+)?[^\s,;&"'(){}\[\]<>\\]++)"#)
+    private nonisolated static let textCredential = try! NSRegularExpression(
+        pattern: #"(?i)\b((?:Bearer|Basic)[ \t]+)((?=[A-Z0-9._~+/=\-]*\d|[A-Z0-9._~+/=\-]{20})[A-Z0-9._~+/=\-]{8,})"#)
+    private nonisolated static let textJWT = try! NSRegularExpression(
+        pattern: #"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"#)
+    private nonisolated static let plainLiterals: Set<String> = ["nil", "null", "none", "undefined", "true", "false"]
+
+    /// Masks secrets written in free text such as a log line: `name=value` and `name: value` pairs,
+    /// cookies, URL passwords, Bearer and Basic credentials, and JWTs.
+    nonisolated static func maskText(_ text: String, rules: SecretRules) -> String {
+        var result = replacing(textURLPassword, in: text) { match, source in
+            source.substring(with: match.range(at: 1)) + dots + "@"
+        }
+        result = replacing(textCookies, in: result) { match, source in
+            source.substring(with: match.range(at: 1)) + maskCookies(source.substring(with: match.range(at: 2)))
+        }
+        result = replacing(textMember, in: result) { match, source in
+            guard rules.isSecret(source.substring(with: match.range(at: 1))) else { return nil }
+            let value = source.substring(with: match.range(at: 3))
+            guard !value.contains(dots), !plainLiterals.contains(value.lowercased()) else { return nil }
+            return source.substring(with: match.range(at: 1)) + source.substring(with: match.range(at: 2))
+                + maskQuoted(value)
+        }
+        result = replacing(textCredential, in: result) { match, source in
+            source.substring(with: match.range(at: 1)) + maskValue(source.substring(with: match.range(at: 2)))
+        }
+        return replacing(textJWT, in: result) { match, source in
+            maskValue(source.substring(with: match.range))
+        }
+    }
+
+    /// Masks a value and keeps the quotes around it.
+    private nonisolated static func maskQuoted(_ value: String) -> String {
+        guard let quote = ["\\\"", "\"", "'"].first(where: { value.hasPrefix($0) }) else { return maskValue(value) }
+        let inner = String(value.dropFirst(quote.count).dropLast(quote.count))
+        return quote + (inner.contains("\\") ? dots : maskValue(inner)) + quote
     }
 
     /// Rebuilds `text`, swapping each match for what `replacement` returns. Nil keeps the match.

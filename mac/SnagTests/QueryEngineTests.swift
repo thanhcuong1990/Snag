@@ -234,6 +234,16 @@ final class QueryEngineTests: XCTestCase {
             as? [[String: Any]])
         XCTAssertEqual(rows.compactMap { $0["message"] as? String }, ["cart sync failed"])
     }
+
+    func testLogsMaskSecretsUnlessRevealed() throws {
+        let logs = [SnagLog(timestamp: now, level: "info", message: "refresh token=abc123")]
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [device("udid-1", name: "A", packets: [], logs: logs)])
+        func messages(_ json: String) throws -> [String] {
+            try XCTUnwrap(result(parse(json), snapshot) as? [[String: Any]]).compactMap { $0["message"] as? String }
+        }
+        XCTAssertEqual(try messages(#"{"command":"logs"}"#), ["refresh token=••••••••"])
+        XCTAssertEqual(try messages(#"{"command":"logs","reveal":true}"#), ["refresh token=abc123"])
+    }
 }
 
 private extension QuerySnapshot {

@@ -36,6 +36,10 @@ final class SecretVisibility: ObservableObject {
         guard let url, !isRevealed else { return url }
         return SecretMasking.maskURL(url, rules: rules)
     }
+
+    func text(_ text: String) -> String {
+        isRevealed ? text : SecretMasking.maskText(text, rules: rules)
+    }
 }
 
 extension SnagPacket {

@@ -20,6 +20,7 @@ final class SecretMaskingTests: XCTestCase {
     func testValueKeepsSchemeAndOnlyALongValuesLastCharacters() {
         XCTAssertEqual(SecretMasking.maskValue("Bearer \(longToken)"), "Bearer ••••••••a1b2")
         XCTAssertEqual(SecretMasking.maskValue("Basic dXNlcjpwYXNz"), "Basic ••••••••")
+        XCTAssertEqual(SecretMasking.maskValue("correct horse"), "••••••••")
         XCTAssertEqual(SecretMasking.maskValue("abc"), "••••••••")
         XCTAssertEqual(SecretMasking.maskValue(""), "")
     }
@@ -75,6 +76,42 @@ final class SecretMaskingTests: XCTestCase {
         XCTAssertEqual(SecretMasking.maskBody(plain, contentType: "text/plain", rules: rules), plain)
         let binary = Data([0xFF, 0xFE, 0x00]).base64EncodedString()
         XCTAssertEqual(SecretMasking.maskBody(binary, contentType: "application/json", rules: rules), binary)
+    }
+
+    func testLogTextMasksTheFormsSecretsAreLoggedIn() {
+        let cases = [
+            ("login password=hunter2, user=an", "login password=••••••••, user=an"),
+            ("User(password=hunter2)", "User(password=••••••••)"),
+            ("Authorization: Bearer abc done", "Authorization: Bearer •••••••• done"),
+            (#"["Authorization": "Bearer \#(longToken)"]"#, #"["Authorization": "Bearer ••••••••a1b2"]"#),
+            (#"token: Optional("abc123")"#, #"token: Optional("••••••••")"#),
+            (#"body={\"password\":\"hunter2\",\"page\":2}"#, #"body={\"password\":\"••••••••\",\"page\":2}"#),
+            (#"{"password":"a\"b c","pin":1234}"#, #"{"password":"••••••••","pin":••••••••}"#),
+            ("GET https://me:pw@x.com/a?page=2&api_key=k1", "GET https://me:••••••••@x.com/a?page=2&api_key=••••••••"),
+            ("Cookie: sid=abc; theme=dark\nnext line", "Cookie: sid=••••••••; theme=••••••••\nnext line"),
+            ("got \(longToken) back", "got ••••••••a1b2 back"),
+            ("sent Bearer abc12345", "sent Bearer ••••••••"),
+        ]
+        for (text, expected) in cases {
+            XCTAssertEqual(SecretMasking.maskText(text, rules: rules), expected)
+        }
+    }
+
+    func testLogTextLeavesOrdinaryMessagesAlone() {
+        for text in [
+            "token: nil", "has token=null", "Basic authentication failed", "loaded page 2 at 10:42:01",
+            "GET https://x.com:8080/a?page=2", #"{"name":"An","password":""}"#,
+        ] {
+            XCTAssertEqual(SecretMasking.maskText(text, rules: rules), text)
+        }
+    }
+
+    func testLogTextStaysFastOnLongUnbrokenRuns() {
+        let start = ContinuousClock.now
+        for text in [String(repeating: "a", count: 500_000), String(repeating: "token-", count: 80_000)] {
+            XCTAssertEqual(SecretMasking.maskText(text, rules: rules), text)
+        }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
     }
 
     func testMaskedCopyKeepsCapturedByteCounts() {
