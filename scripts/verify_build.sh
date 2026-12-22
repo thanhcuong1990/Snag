@@ -41,6 +41,16 @@ OVERALL_PASS=true
 # still fails the gate.
 XCODE_ALLOWED_DIAGS="SecKeychain is deprecated"
 
+# A crashed compiler prints no "error:" line, and xcbeautify leaves out what it does print.
+show_failure() {
+    local log="$1"
+    if [ "$(grep -c "error:" "$log")" -gt 0 ]; then
+        grep "error:" "$log" | head -20
+    else
+        tail -80 "$log" | cut -c1-600
+    fi
+}
+
 check_xcode_log() {
     local log="$1"
     local label="$2"
@@ -133,7 +143,7 @@ build_mac() {
 
     if [ "$xc_status" -ne 0 ]; then
         echo ""
-        grep -E "error:" "$log" | head -20 || true
+        show_failure "$log"
         fail "macOS: xcodebuild exited with status $xc_status"
     fi
     check_xcode_log "$log" "macOS"
@@ -171,7 +181,7 @@ build_ios() {
 
     if [ "$xc_status" -ne 0 ]; then
         echo ""
-        grep -E "error:" "$log" | head -20 || true
+        show_failure "$log"
         fail "iOS: xcodebuild exited with status $xc_status"
     fi
     check_xcode_log "$log" "iOS"
