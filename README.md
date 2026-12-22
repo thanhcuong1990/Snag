@@ -91,6 +91,7 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Query from the command line** — `scripts/snag-query` lists devices, requests and logs, and prints one request in full, so a script or an AI agent can read captured traffic without the UI. `snag-query mcp` serves the same queries as MCP tools.
 - **Copy for AI** — copy a request as Markdown (status, timing, headers, pretty-printed body) ready to paste into a chat, with secrets masked.
 - **Secrets hidden by default** — tokens, passwords, cookies and API keys show as `Bearer ••••••••a1b2` in URLs, headers, the cURL tab and JSON or form bodies up to 2 MB. **Show Secrets** (⇧⌘E) reveals them until Snag quits; the eye next to a header or query value reveals that one value, and its **Copy Value** menu copies it as captured. Resend and Edit & Resend always use the captured values. Logs are free text, so Snag masks the forms it recognizes there: `name=value` and `name: value` pairs, cookies, URL passwords, Bearer and Basic credentials, and JWTs. Add your own names under **View → Secret Names…**.
+- **Compare two requests** — right-click one and choose **Select for Compare**, then right-click another and choose **Compare with…**, or ⌘-click a second row to compare it with the selected one. A window lists what differs in the URL, query, headers and bodies; JSON values show their path, such as `$.items[2].price`. A changed token is reported even while its value is hidden.
 - **Request links** — `snag://request/<id>` opens a captured request in Snag. Copy one from a request's menu; `snag-query` prints one for every request.
 - **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
@@ -132,6 +133,7 @@ scripts/snag-query requests --bundle com.example.app --status 4xx,5xx --since 10
 scripts/snag-query requests --url /api/cart --method POST --search sku-123 --limit 20
 scripts/snag-query request <id> --max-body 4096            # headers, bodies and a cURL command
 scripts/snag-query request <id> --reveal                   # with tokens, passwords and cookies as captured
+scripts/snag-query compare <id> <other id>                 # what differs between two requests
 scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 ```
 
@@ -143,7 +145,7 @@ scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 
 #### Use it from an AI agent (MCP)
 
-`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request` and `snag_logs`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`), so an agent sees secrets masked unless it asks for them. To add it to Claude Code:
+`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare` and `snag_logs`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`), so an agent sees secrets masked unless it asks for them. To add it to Claude Code:
 
 ```bash
 claude mcp add snag -- /path/to/Snag/scripts/snag-query mcp

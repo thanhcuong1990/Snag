@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PacketsView: View {
     @ObservedObject var viewModelWrapper: PacketsViewModelWrapper
+    @ObservedObject private var comparison = ComparisonController.shared
     @Environment(\.colorScheme) var colorScheme
     var onPacketSelect: (SnagPacket) -> Void
 
@@ -41,7 +42,12 @@ struct PacketsView: View {
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 isAddressFilterFocused = false
-                                onPacketSelect(item)
+                                if NSEvent.modifierFlags.contains(.command),
+                                   let selected = viewModelWrapper.selectedPacket, selected !== item {
+                                    comparison.compare(selected, item)
+                                } else {
+                                    onPacketSelect(item)
+                                }
                             }
                             .onRightClick {
                                 onPacketSelect(item)
@@ -61,6 +67,8 @@ struct PacketsView: View {
                                 Button("Copy Link".localized) {
                                     Pasteboard.copy(RequestLink.url(for: item.id).absoluteString)
                                 }
+
+                                compareItems(for: item)
 
                                 Button("Edit & Resend".localized) {
                                     _ = ComposerController.shared.newDraft(from: item)
@@ -98,6 +106,20 @@ struct PacketsView: View {
                 guard let packet = notification.object as? SnagPacket else { return }
                 proxy.scrollTo(packet.id, anchor: .center)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func compareItems(for item: SnagPacket) -> some View {
+        if let base = comparison.base, base !== item {
+            Button("Compare with “%@”".localized(with: base.shortTitle)) {
+                comparison.compare(base, item)
+            }
+        }
+        if comparison.base === item {
+            Button("Deselect for Compare".localized) { comparison.base = nil }
+        } else {
+            Button("Select for Compare".localized) { comparison.base = item }
         }
     }
 

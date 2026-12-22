@@ -4,7 +4,7 @@ import Foundation
 struct QueryRequest: Equatable, Sendable {
 
     enum Command: String, CaseIterable, Sendable {
-        case status, devices, requests, request, logs
+        case status, devices, requests, request, logs, compare
     }
 
     var command: Command
@@ -17,6 +17,8 @@ struct QueryRequest: Equatable, Sendable {
     var search: String?
     var level: String?
     var id: String?
+    /// The request to compare `id` with.
+    var other: String?
     var limit: Int?
     var maxBodyBytes: Int?
     /// Return secrets as captured instead of masked.
@@ -24,6 +26,8 @@ struct QueryRequest: Equatable, Sendable {
 
     static let defaultRequestLimit = 50
     static let defaultLogLimit = 100
+    /// Differences listed in each section of a comparison.
+    static let defaultCompareLimit = 100
     static let maxLimit = 2_000
     static let defaultMaxBodyBytes = 64 * 1024
     static let maxBodyBytesCeiling = 10 * 1024 * 1024
@@ -52,7 +56,7 @@ struct QueryRequest: Equatable, Sendable {
         }
         let known: Set<String> = [
             "command", "device", "bundle", "url", "method", "status", "since",
-            "search", "level", "id", "limit", "maxBodyBytes", "reveal",
+            "search", "level", "id", "other", "limit", "maxBodyBytes", "reveal",
         ]
         if let unknown = fields.keys.filter({ !known.contains($0) }).sorted().first {
             throw .badRequest("Unknown query field “\(unknown)”.")
@@ -92,6 +96,7 @@ struct QueryRequest: Equatable, Sendable {
         request.search = try string("search")
         request.level = try string("level")
         request.id = try string("id")
+        request.other = try string("other")
         request.limit = try integer("limit", in: 1...maxLimit)
         request.maxBodyBytes = try integer("maxBodyBytes", in: 0...maxBodyBytesCeiling)
         if let reveal = fields["reveal"] {
@@ -111,6 +116,9 @@ struct QueryRequest: Equatable, Sendable {
         }
         if command == .request, request.id == nil {
             throw .badRequest("“request” needs the request’s “id”.")
+        }
+        if command == .compare, request.id == nil || request.other == nil {
+            throw .badRequest("“compare” needs two request ids, “id” and “other”.")
         }
         return request
     }

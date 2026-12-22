@@ -52,6 +52,8 @@ struct QueryEngine: Sendable {
             return encode(try detail(for: request))
         case .logs:
             return encode(logs(matching: request))
+        case .compare:
+            return encode(try comparison(for: request))
         }
     }
 
@@ -145,15 +147,35 @@ struct QueryEngine: Sendable {
 
     private func detail(for request: QueryRequest) throws(QueryError) -> RequestDetail {
         guard let id = request.id else { throw .badRequest("“request” needs the request’s “id”.") }
+        let (packet, device) = try captured(id: id)
+        return RequestDetail(
+            packet: packet, device: device, maxBodyBytes: request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes,
+            now: snapshot.takenAt, secrets: secrets(for: request))
+    }
+
+    private func captured(id: String) throws(QueryError) -> (QuerySnapshot.Packet, QuerySnapshot.Device) {
         for device in snapshot.devices {
-            if let packet = device.packets.last(where: { $0.id == id }) {
-                let limit = request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes
-                return RequestDetail(
-                    packet: packet, device: device, maxBodyBytes: limit, now: snapshot.takenAt,
-                    secrets: secrets(for: request))
-            }
+            if let packet = device.packets.last(where: { $0.id == id }) { return (packet, device) }
         }
         throw .notFound("No captured request has id “\(id)”. Snag keeps the last 2,000 requests per device.")
+    }
+
+    // MARK: - Two requests
+
+    private func comparison(for request: QueryRequest) throws(QueryError) -> ComparisonResult {
+        guard let id = request.id, let other = request.other else {
+            throw .badRequest("“compare” needs two request ids, “id” and “other”.")
+        }
+        let (a, deviceA) = try captured(id: id)
+        let (b, deviceB) = try captured(id: other)
+        let secrets = secrets(for: request)
+        let comparison = RequestComparison(
+            a: a.info, b: b.info, rules: secrets, limit: request.limit ?? QueryRequest.defaultCompareLimit)
+        return ComparisonResult(
+            a: RequestRow(packet: a, device: deviceA, now: snapshot.takenAt, secrets: secrets),
+            b: RequestRow(packet: b, device: deviceB, now: snapshot.takenAt, secrets: secrets),
+            identical: comparison.isIdentical,
+            sections: comparison.sections)
     }
 
     // MARK: - Logs
@@ -273,6 +295,13 @@ private struct RequestRow: Encodable {
         self.device = device.name
         deviceId = device.id
     }
+}
+
+private struct ComparisonResult: Encodable {
+    let a: RequestRow
+    let b: RequestRow
+    let identical: Bool
+    let sections: [RequestComparison.Section]
 }
 
 private struct RequestDetail: Encodable {

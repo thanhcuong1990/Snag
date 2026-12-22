@@ -8,6 +8,7 @@ Usage:
                       [--status 4xx,503,pending,timeout] [--since 5m|ISO] [--search TEXT]
                       [--limit N] [--reveal] [--json]
   snag-query request  ID [--max-body BYTES] [--reveal] [--json]
+  snag-query compare  A B [--limit N] [--reveal] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
   snag-query mcp      serve the same queries as MCP tools over stdio
@@ -18,6 +19,9 @@ app's reply as is. A request with no response 60 seconds after it started
 has status timeout. Every request carries a snag://request/<id> link that
 opens it in Snag. Tokens, passwords and cookies are masked in URLs, headers,
 bodies, cURL commands and logs; --reveal returns them as captured.
+
+compare takes two request ids and lists what differs in the URL, headers and
+bodies, with a JSON path for each JSON value. --limit caps each section.
 
 Environment:
   SNAG_QUERY_SOCKET  socket to query
@@ -127,6 +131,39 @@ def print_request(detail):
         print(f"\ncURL\n{detail['curl']}")
 
 
+SECTION_TITLES = {
+    "summary": "Summary", "query": "Query", "requestHeaders": "Request headers", "requestBody": "Request body",
+    "responseHeaders": "Response headers", "responseBody": "Response body",
+}
+
+
+def print_compare(result):
+    for name in ("a", "b"):
+        row = result[name]
+        print(f"{name.upper()}  {row['status']:>7}  {row.get('method') or '?'} {row.get('url') or ''}")
+        print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}")
+    if result["identical"]:
+        print("\nidentical")
+        return
+    for section in result["sections"]:
+        title = SECTION_TITLES[section["part"]]
+        if section["state"] == "same":
+            print(f"\n{title}: same")
+        if section["state"] != "different":
+            continue
+        print(f"\n{title}")
+        for item in section["differences"]:
+            if item["kind"] == "changed" and item["a"] == item["b"]:
+                print(f"  {item['path']}\n    different values, masked as {item['a']} (--reveal shows them)")
+            elif item["kind"] == "changed":
+                print(f"  {item['path']}\n    A {item['a']}\n    B {item['b']}")
+            else:
+                side = "a" if item["kind"] == "only_in_a" else "b"
+                print(f"  {item['path']}\n    only in {side.upper()}: {item[side]}")
+        if section["omitted"]:
+            print(f"  {section['omitted']} more not listed")
+
+
 def print_logs(rows):
     if not rows:
         print("no matching logs")
@@ -162,6 +199,11 @@ def parser():
     request.add_argument("id")
     request.add_argument("--max-body", type=int, dest="maxBodyBytes")
     request.add_argument("--reveal", action="store_true")
+    compare = command("compare")
+    compare.add_argument("id", metavar="A")
+    compare.add_argument("other", metavar="B")
+    compare.add_argument("--limit", type=int)
+    compare.add_argument("--reveal", action="store_true")
     logs = command("logs")
     logs.add_argument("--device")
     for flag in ("--level", "--search", "--since"):
@@ -177,6 +219,7 @@ PRINTERS = {
     "devices": print_devices,
     "requests": print_requests,
     "request": print_request,
+    "compare": print_compare,
     "logs": print_logs,
 }
 
@@ -221,6 +264,15 @@ MCP_TOOLS = [
                     "id": {"type": "string", "description": "The request id from snag_requests."},
                     "maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}},
      "required": ["id"]},
+    {"name": "snag_compare", "command": "compare",
+     "description": "What differs between two captured requests, such as a working and a failing call: method, URL, "
+                    "query, headers and bodies. JSON bodies report each differing value with its JSON path. "
+                    "Masked values that differ are still listed.",
+     "properties": {**REVEAL,
+                    "id": {"type": "string", "description": "Request A, an id from snag_requests."},
+                    "other": {"type": "string", "description": "Request B, an id from snag_requests."},
+                    "limit": {"type": "integer", "description": "Most differences to list in each section."}},
+     "required": ["id", "other"]},
     {"name": "snag_logs", "command": "logs",
      "description": "Logs the device streamed to Snag, newest last. Logs flow only while the Logs tab is open in Snag. "
                     "Tokens, passwords and cookies it recognizes are masked unless reveal is true.",
