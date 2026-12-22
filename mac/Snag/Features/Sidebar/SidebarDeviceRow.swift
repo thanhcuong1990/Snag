@@ -2,96 +2,124 @@ import SwiftUI
 
 struct SidebarDeviceRow: View {
     @ObservedObject var device: SnagDeviceController
+    let project: SnagProjectController
     let isSelected: Bool
 
     var body: some View {
+        TimelineView(.everyMinute) { _ in
+            SidebarRowButton(isSelected: isSelected, indent: 12) {
+                SnagController.shared.open(device, in: project)
+            } content: {
+                row
+            }
+            .help(tooltip)
+            .accessibilityLabel(accessibilityText)
+            .contextMenu { menu }
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
-            Image(systemName: deviceIconName(for: device.deviceDescription))
+            Circle()
+                .fill(device.isConnected ? Color(nsColor: ThemeColor.statusGreenColor) : .clear)
+                .overlay(Circle().strokeBorder(device.isConnected ? .clear : secondaryColor, lineWidth: 1))
+                .frame(width: 7, height: 7)
+
+            Image(systemName: device.iconName)
                 .font(.system(size: 12, weight: .light))
                 .frame(width: 16)
                 .foregroundStyle(isSelected ? Color.white : Color.secondaryLabelColor)
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text(device.deviceName ?? "Unknown Device".localized)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : Color.labelColor)
-
-                if let hostLabel = LocalMachine.label(for: device.hostMachine) {
-                    Text(hostLabel)
-                        .font(.system(size: 9))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor.opacity(0.7))
-                        .padding(.top, 1)
-                }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Color.white : (device.isConnected ? Color.labelColor : Color.secondaryLabelColor))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(secondaryColor)
             }
+            .lineLimit(1)
+            .truncationMode(.tail)
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(deviceOSVersion(for: device.deviceDescription))
-                    .font(.system(size: 10))
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor.opacity(0.7))
-
-                if let ip = device.ipAddress {
-                    Text(ip)
-                        .font(.system(size: 9))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.7) : Color.secondaryLabelColor.opacity(0.6))
-                        .padding(.top, 2)
-                }
-            }
-            .padding(.trailing, 8)
-        }
-        .padding(.leading, 4)
-        .padding(.trailing, 0)
-        .padding(.vertical, 6)
-        .background(
-            ZStack {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(nsColor: ThemeColor.rowSelectedColor))
-                }
-            }
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            selectDevice()
+            SidebarCounts(requests: device.packets.count, failures: device.unseenFailures.count, isSelected: isSelected)
         }
     }
 
-    private func selectDevice() {
-        if let project = SnagController.shared.projectControllers.first(where: { $0.deviceControllers.contains(device) }) {
-            SnagController.shared.selectProject(project)
-            project.selectedDeviceController = device
+    @ViewBuilder
+    private var menu: some View {
+        Button("Clear Requests and Logs".localized) { device.clear() }
+            .disabled(device.packets.isEmpty && device.logs.isEmpty)
+        Divider()
+        if let ipAddress = device.ipAddress {
+            Button("Copy IP Address".localized) { Pasteboard.copy(ipAddress) }
         }
+        if let bundleId = project.bundleId {
+            Button("Copy Bundle ID".localized) { Pasteboard.copy(bundleId) }
+        }
+        Divider()
+        Button("Remove Device and Its Requests".localized, role: .destructive) {
+            SnagController.shared.remove(device, from: project)
+        }
+        .disabled(device.isConnected)
     }
 
-    private func deviceIconName(for description: String?) -> String {
-        let desc = description?.lowercased() ?? ""
-        if desc.contains("iphone") || desc.contains("ios") {
-            return "iphone"
-        } else if desc.contains("android") {
-            return "smartphone"
-        } else if desc.contains("mac") || desc.contains("macos") || desc.contains("x86_64") || desc.contains("arm64") {
-            return "laptopcomputer"
-        } else if desc.contains("ipad") {
-            return "ipad"
+    private var name: String { device.deviceName ?? "Unknown Device".localized }
+
+    private var secondaryColor: Color {
+        isSelected ? Color.white.opacity(0.8) : Color.secondaryLabelColor
+    }
+
+    private var detail: String {
+        guard device.isConnected else { return device.disconnectionText(now: Date()) }
+        return [device.systemText, LocalMachine.label(for: device.hostMachine)].compactMap(\.self).joined(separator: ", ")
+    }
+
+    private var tooltip: String {
+        [name, device.systemText, LocalMachine.label(for: device.hostMachine), device.ipAddress,
+         device.isConnected ? "Connected".localized : device.disconnectionText(now: Date())]
+            .compactMap(\.self).joined(separator: "\n")
+    }
+
+    private var accessibilityText: String {
+        var parts = [name, device.isConnected ? "Connected".localized : device.disconnectionText(now: Date()),
+                     device.packets.count == 1 ? "1 request".localized : "%lld requests".localized(with: device.packets.count)]
+        if !device.unseenFailures.isEmpty {
+            parts.append(device.unseenFailures.count == 1
+                ? "1 new failure".localized : "%lld new failures".localized(with: device.unseenFailures.count))
         }
+        return parts.joined(separator: ", ")
+    }
+}
+
+extension SnagDeviceController {
+
+    func disconnectionText(now: Date) -> String {
+        guard let disconnectedAt else { return "Not connected".localized }
+        guard now.timeIntervalSince(disconnectedAt) >= 60 else { return "Disconnected just now".localized }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return "Disconnected %@".localized(with: formatter.localizedString(for: disconnectedAt, relativeTo: now))
+    }
+
+    var iconName: String {
+        let text = [deviceName, deviceDescription].compactMap(\.self).joined(separator: " ").lowercased()
+        if text.contains("ipad") { return "ipad" }
+        if text.contains("iphone") || text.contains("ios") { return "iphone" }
+        if text.contains("android") { return "smartphone" }
+        if text.contains("mac") || text.contains("x86_64") || text.contains("arm64") { return "laptopcomputer" }
         return "desktopcomputer"
     }
 
-    private func deviceOSVersion(for description: String?) -> String {
-        let desc = description ?? ""
-        if let range = desc.range(of: "\\d+(\\.\\d+)?", options: .regularExpression) {
-            let version = String(desc[range])
-            let lowerDesc = desc.lowercased()
-            if lowerDesc.contains("ios") {
-                return "iOS \(version)"
-            } else if lowerDesc.contains("macos") {
-                return "macOS \(version)"
-            } else if lowerDesc.contains("android") {
-                return "Android \(version)"
-            }
-            return version
+    /// The system and its version, such as "iOS 27.3".
+    var systemText: String? {
+        guard let deviceDescription, !deviceDescription.isEmpty else { return nil }
+        guard let range = deviceDescription.range(of: "\\d+(\\.\\d+)?", options: .regularExpression) else {
+            return deviceDescription
         }
-        return desc
+        let version = String(deviceDescription[range])
+        let system = ["macOS", "iOS", "Android"].first { deviceDescription.localizedCaseInsensitiveContains($0) }
+        return system.map { "\($0) \(version)" } ?? version
     }
 }

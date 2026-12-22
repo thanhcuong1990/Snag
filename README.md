@@ -82,9 +82,10 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 ### Features
 
 - **Live capture** — packets stream into the viewer in real time as your device makes requests; sidebar groups by device and project.
+- **Sidebar at a glance** — see which apps are connected, how many requests each device made, and how many failed since you last looked. Fold apps, clear or remove devices from the right-click menu, and move with the arrow keys (⌥⌘1 focuses the sidebar).
 - **Search & filter** — search matches the URL, method, status, header names and values, and text bodies up to 1 MB, ignoring case. `url:` limits a search to the URL; the domain chips use it. Recent searches are kept.
 - **Packet detail** — request/response headers, body preview (JSON / text / image / hex), timing, and copy-as-cURL.
-- **Composer (Snag's request runner)** — multi-tab editor for crafting and re-running HTTP requests, with key/value editors for params, headers, body (text / JSON / multipart), and an inline response pane.
+- **Composer (Snag's request runner)** — multi-tab editor for crafting and re-running HTTP requests, with key/value editors for params, headers, body (text / JSON / multipart), and an inline response pane. A request you resend unchanged stays out of your drafts.
 - **Saved Requests** — pin frequently used drafts to the sidebar; tabs persist across launches.
 - **Import** — paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postman Collection v2.1**, or **raw HTTP/1.1** wire format. Snag auto-detects the format.
 - **Export** — bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.

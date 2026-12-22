@@ -15,6 +15,10 @@ final class ViewMenuActions: NSObject, NSMenuItemValidation {
         SettingsManager.shared.showOnlyLocalDevices.toggle()
     }
 
+    @objc func focusSidebar(_ sender: Any?) {
+        SidebarFocus.shared.isActive = true
+    }
+
     @objc func toggleSecrets(_ sender: Any?) {
         SecretVisibility.shared.isRevealed.toggle()
     }

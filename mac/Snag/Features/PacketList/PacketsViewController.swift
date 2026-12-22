@@ -35,6 +35,7 @@ class PacketsViewController: BaseViewController {
         super.viewDidAppear()
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard !SidebarFocus.shared.isActive else { return event }
             switch event.keyCode {
             case 126:
                 NotificationCenter.default.post(name: .navigatePacketUp, object: nil)

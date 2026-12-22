@@ -4,6 +4,7 @@ import Network
 @MainActor
 protocol SnagPublisherDelegate: AnyObject, Sendable {
     func didGetPacket(publisher: SnagPublisher, packet: SnagPacket)
+    func didChangeConnections(publisher: SnagPublisher, clientKeys: Set<String>)
 }
 
 /// Wire format: an 8-byte little-endian length, then the JSON packet.
@@ -55,7 +56,10 @@ actor SnagPublisher {
     private var legacyPublisher: SnagLegacyPublisher?
     private var connections: [NWConnection] = []
     private var authenticatedConnections: Set<ObjectIdentifier> = []
-    private var deviceConnections: [String: NWConnection] = [:]
+    private var deviceConnections: [String: NWConnection] = [:] {
+        didSet { reportConnectionsIfChanged() }
+    }
+    private var reportedClientKeys: Set<String> = []
     private var connectionBundleIds: [ObjectIdentifier: String] = [:]
 
     // Connections that never produce a decodable frame must be reaped or fds
@@ -335,6 +339,15 @@ actor SnagPublisher {
         connectionBundleIds.removeValue(forKey: ObjectIdentifier(connection))
     }
 
+    private func reportConnectionsIfChanged() {
+        let clientKeys = Set(deviceConnections.keys)
+        guard clientKeys != reportedClientKeys, let delegate else { return }
+        reportedClientKeys = clientKeys
+        Task { @MainActor in
+            delegate.didChangeConnections(publisher: self, clientKeys: clientKeys)
+        }
+    }
+
     // stateUpdateHandler must be nilled: it strongly captures the connection, and
     // .failed connections never deliver .cancelled — the cycle leaks the fd (EMFILE).
     private func evictConnection(_ connection: NWConnection, reason: String) {
@@ -460,7 +473,8 @@ actor SnagPublisher {
     // MARK: - Delivery to the main actor
 
     private func forwardToMain(json: Data, from connection: NWConnection, deviceId: String?, bundleId: String?) {
-        if let clientKey = SnagClientKey.make(deviceId: deviceId, bundleId: bundleId) {
+        if let clientKey = SnagClientKey.make(deviceId: deviceId, bundleId: bundleId),
+           deviceConnections[clientKey] !== connection {
             deviceConnections[clientKey] = connection
         }
         enqueueForMain(PendingFrame(json: json, deviceId: deviceId, bundleId: bundleId))

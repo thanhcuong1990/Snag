@@ -15,7 +15,7 @@ class SnagProjectController: NSObject, ObservableObject {
         }
     }
     
-    private var appInfoSubscriptions: Set<AnyCancellable> = []
+    private var appInfoSubscriptions: [ObjectIdentifier: AnyCancellable] = [:]
     
     @discardableResult
     func addPacket(newPacket: SnagPacket) -> Bool {
@@ -76,13 +76,21 @@ class SnagProjectController: NSObject, ObservableObject {
     }
     
     private func observeDeviceController(_ deviceController: SnagDeviceController) {
-        NotificationCenter.default.publisher(for: SnagNotifications.didUpdateAppInfo, object: deviceController)
+        appInfoSubscriptions[ObjectIdentifier(deviceController)] = NotificationCenter.default
+            .publisher(for: SnagNotifications.didUpdateAppInfo, object: deviceController)
             .map { $0.userInfo?["bundleId"] as? String }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] bundleId in
                 guard let self, self.bundleId != bundleId else { return }
                 self.bundleId = bundleId
             }
-            .store(in: &appInfoSubscriptions)
+    }
+
+    func remove(_ device: SnagDeviceController) {
+        appInfoSubscriptions[ObjectIdentifier(device)] = nil
+        deviceControllers.removeAll { $0 === device }
+        if selectedDeviceController === device {
+            selectedDeviceController = deviceControllers.first
+        }
     }
 }

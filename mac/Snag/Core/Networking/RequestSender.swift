@@ -42,7 +42,10 @@ final class RequestSender: NSObject, ObservableObject {
         }
 
         // Persist on send so the file mirrors what was actually executed.
-        RequestDraftStore.shared.upsert(draft)
+        // A request nobody edited stays out of the drafts.
+        if !RequestDraftStore.shared.isUnsaved(draft) {
+            RequestDraftStore.shared.upsert(draft)
+        }
 
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData

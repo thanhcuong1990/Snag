@@ -13,12 +13,13 @@ final class ComposerController: ObservableObject {
 
     private init() {
         restorePersisted()
+        reconcileWithStore()
     }
 
     func newBlankDraft() -> RequestDraft {
         let data = RequestDraftData()
         let draft = RequestDraft(data: data)
-        RequestDraftStore.shared.upsert(draft)
+        RequestDraftStore.shared.addUnsaved(draft)
         open(draft)
         return draft
     }
@@ -27,7 +28,7 @@ final class ComposerController: ObservableObject {
     func newDraft(from packet: SnagPacket) -> RequestDraft {
         let data = RequestDraftData.from(packet)
         let draft = RequestDraft(data: data)
-        RequestDraftStore.shared.upsert(draft)
+        RequestDraftStore.shared.addUnsaved(draft)
         open(draft)
         return draft
     }
@@ -127,6 +128,7 @@ final class ComposerController: ObservableObject {
         if activeDraftId == draftId {
             activeDraftId = openDraftIds.last
         }
+        RequestDraftStore.shared.tabClosed(draftId: draftId)
         persist()
         NotificationCenter.default.post(name: SnagNotifications.didCloseDraft, object: draftId)
     }
@@ -137,13 +139,14 @@ final class ComposerController: ObservableObject {
         persist()
     }
 
-    func handleDraftDeletion(_ draftId: String) {
-        close(draftId)
+    func delete(_ draft: RequestDraft) {
+        RequestDraftStore.shared.delete(draft)
+        close(draft.id)
     }
 
-    /// Drop ids whose drafts no longer exist in the store. Call after store load.
+    /// Drops tabs whose drafts were never saved or are gone.
     func reconcileWithStore() {
-        let knownIds = Set(RequestDraftStore.shared.drafts.map { $0.id })
+        let knownIds = Set(RequestDraftStore.shared.drafts.map(\.id))
         openDraftIds = openDraftIds.filter { knownIds.contains($0) }
         if let active = activeDraftId, !knownIds.contains(active) {
             activeDraftId = openDraftIds.last

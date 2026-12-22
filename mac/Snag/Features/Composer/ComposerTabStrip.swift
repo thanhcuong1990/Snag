@@ -83,7 +83,7 @@ struct ComposerTab: View {
             Text(draft.data.method.uppercased())
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(Color.secondary)
-            Text(draft.data.displayName + (draft.isDirty ? " *" : ""))
+            Text(draft.data.title + (draft.isDirty ? " *" : ""))
                 .font(.system(size: 11))
                 .lineLimit(1)
                 .foregroundStyle(isActive ? Color.primary : Color.secondary)

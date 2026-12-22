@@ -9,6 +9,7 @@ enum SnagConstants {
     static let addressFilterPersistenceKey = "addressFilterPersistence"
     static let recentSearchesKey = "recentSearches"
     static let showOnlyLocalDevicesKey = "showOnlyLocalDevices"
+    static let collapsedSidebarItemsKey = "collapsedSidebarItems"
     static let detailsSplitRatioKey = "detailsSplitRatio"
     static let sidebarWidthKey = "sidebarWidth"
     static let packetsSplitRatioKey = "packetsSplitRatio"

@@ -31,13 +31,33 @@ final class SettingsManager: ObservableObject {
         }
     }
     
+    /// Bundle ids of the apps, and sections, folded in the sidebar.
+    @Published var collapsedSidebarItems: Set<String> {
+        didSet {
+            defaults.set(collapsedSidebarItems.sorted(), forKey: SnagConstants.collapsedSidebarItemsKey)
+        }
+    }
+
     private init() {
         self.appearanceMode = defaults.string(forKey: SnagConstants.appearanceModeKey) ?? SnagConstants.appearanceAuto
         self.addressFilter = defaults.string(forKey: SnagConstants.addressFilterPersistenceKey) ?? ""
         self.recentSearches = defaults.stringArray(forKey: SnagConstants.recentSearchesKey) ?? []
         self.showOnlyLocalDevices = defaults.bool(forKey: SnagConstants.showOnlyLocalDevicesKey)
+        self.collapsedSidebarItems = Set(defaults.stringArray(forKey: SnagConstants.collapsedSidebarItemsKey) ?? [])
     }
     
+    func toggleSidebarItem(_ key: String) {
+        setSidebarItem(key, collapsed: !collapsedSidebarItems.contains(key))
+    }
+
+    func setSidebarItem(_ key: String, collapsed: Bool) {
+        if collapsed {
+            collapsedSidebarItems.insert(key)
+        } else {
+            collapsedSidebarItems.remove(key)
+        }
+    }
+
     // Helper to add search and keep it within limits
     func addRecentSearch(_ text: String) {
         var current = recentSearches

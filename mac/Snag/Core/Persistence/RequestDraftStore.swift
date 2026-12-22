@@ -7,6 +7,8 @@ final class RequestDraftStore: ObservableObject {
     static let shared = RequestDraftStore()
 
     @Published private(set) var drafts: [RequestDraft] = []
+    /// Open in a tab but never edited: kept in memory only, and saved on the first edit.
+    @Published private(set) var unsaved: [RequestDraft] = []
 
     private let fileManager = FileManager.default
     private let categoryDirName = "Drafts"
@@ -66,6 +68,26 @@ final class RequestDraftStore: ObservableObject {
         }
     }
 
+    func addUnsaved(_ draft: RequestDraft) {
+        unsaved.append(draft)
+    }
+
+    func isUnsaved(_ draft: RequestDraft) -> Bool {
+        unsaved.contains { $0.id == draft.id } && !draft.isDirty
+    }
+
+    /// Forgets a draft whose tab closed. An edit still waiting to be written is saved first.
+    func tabClosed(draftId: String) {
+        guard let draft = unsaved.first(where: { $0.id == draftId }) else { return }
+        if draft.isDirty {
+            saveTask[draftId]?.cancel()
+            saveTask[draftId] = nil
+            upsert(draft)
+        } else {
+            unsaved.removeAll { $0.id == draftId }
+        }
+    }
+
     func upsert(_ draft: RequestDraft) {
         // Refresh updatedAt and persist immediately (used at Send / tab close).
         draft.data.updatedAt = Date()
@@ -112,6 +134,7 @@ final class RequestDraftStore: ObservableObject {
             Log.persistence.error("Failed to delete draft \(draft.id, privacy: .public): \(String(describing: error), privacy: .public)")
         }
         drafts.removeAll { $0.id == draft.id }
+        unsaved.removeAll { $0.id == draft.id }
         saveTask[draft.id]?.cancel()
         saveTask[draft.id] = nil
         NotificationCenter.default.post(name: SnagNotifications.didUpdateDrafts, object: nil)
@@ -130,7 +153,7 @@ final class RequestDraftStore: ObservableObject {
     }
 
     func draft(withId id: String) -> RequestDraft? {
-        drafts.first { $0.id == id }
+        drafts.first { $0.id == id } ?? unsaved.first { $0.id == id }
     }
 
     // MARK: - Private
@@ -159,5 +182,6 @@ final class RequestDraftStore: ObservableObject {
         } else {
             drafts.insert(draft, at: 0)
         }
+        unsaved.removeAll { $0.id == draft.id }
     }
 }

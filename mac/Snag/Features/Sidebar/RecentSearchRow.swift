@@ -33,6 +33,11 @@ struct RecentSearchRow: View {
         .background(isHovering ? Color.secondaryLabelColor.opacity(0.1) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, action)
+        .accessibilityAction(named: "Delete".localized, deleteAction)
         .onHover { hover in
             isHovering = hover
         }

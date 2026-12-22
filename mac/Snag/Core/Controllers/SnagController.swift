@@ -24,13 +24,17 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     static let shared = SnagController()
 
     @Published var route: MainContentRoute = .network {
-        didSet { updateLogStreamingState() }
+        didSet {
+            updateLogStreamingState()
+            markOpenDeviceSeen()
+        }
     }
     @Published var projectControllers: [SnagProjectController] = []
     @Published var selectedProjectController: SnagProjectController? {
         didSet {
             NotificationCenter.default.post(name: SnagNotifications.didSelectProject, object: nil)
             updateLogStreamingState()
+            markOpenDeviceSeen()
         }
     }
     // New property for saved request selection
@@ -41,6 +45,9 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     }
     
     @Published var isSecurityEnabled: Bool = SnagConfiguration.isSecurityEnabled
+
+    /// Apps connected right now, by client key.
+    @Published private(set) var connectedClients: Set<String> = []
 
     let packetReceivedPublisher = PassthroughSubject<SnagPacket, Never>()
     let packetUpdatedPublisher = PassthroughSubject<SnagPacket, Never>()
@@ -63,6 +70,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     
     @objc private func handleDeviceSelection() {
         self.updateLogStreamingState()
+        self.markOpenDeviceSeen()
     }
 
     @objc private func handleSystemWake() {
@@ -86,15 +94,46 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         }
     }
     
-    func didGetPacket(publisher: SnagPublisher, packet: SnagPacket) {
-        // self.objectWillChange.send()
+    /// The device whose requests are on screen.
+    private var openDevice: SnagDeviceController? {
+        route == .network ? selectedProjectController?.selectedDeviceController : nil
+    }
 
+    private func markOpenDeviceSeen() {
+        openDevice?.markFailuresSeen()
+    }
+
+    private func noteFailure(_ packet: SnagPacket) {
+        guard let packetId = packet.packetId, packet.hasFailed(now: Date()),
+              let clientKey = packet.clientKey,
+              let device = knownDevice(clientKey: clientKey)?.device, device !== openDevice
+        else { return }
+        device.noteUnseenFailure(packetId: packetId)
+    }
+
+    func didChangeConnections(publisher: SnagPublisher, clientKeys: Set<String>) {
+        updateConnections(clientKeys)
+    }
+
+    func updateConnections(_ clientKeys: Set<String>) {
+        for (clientKey, entry) in deviceIndex {
+            entry.device.setConnected(clientKeys.contains(clientKey))
+        }
+        connectedClients = clientKeys
+    }
+
+    func didGetPacket(publisher: SnagPublisher, packet: SnagPacket) {
+        receive(packet)
+    }
+
+    func receive(_ packet: SnagPacket) {
         if self.addPacket(newPacket: packet) {
             self.packetReceivedPublisher.send(packet)
             self.checkInitialSelection()
         } else {
             self.packetUpdatedPublisher.send(packet)
         }
+        noteFailure(packet)
 
         FixtureCaptureService.shared.record(packet)
         TrafficHistory.shared.record(packet)
@@ -192,7 +231,9 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         // Register the (possibly new) device in the index for future O(1) lookups.
         if let key = clientKey, deviceIndex[key] == nil,
            let device = projectController.deviceControllers.first(where: { $0.clientKey == key }) {
+            objectWillChange.send()
             deviceIndex[key] = (projectController, device)
+            device.setConnected(connectedClients.contains(key))
         }
 
         return result
@@ -220,6 +261,30 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         projectControllers.flatMap(\.deviceControllers).forEach { $0.clear() }
         try await TrafficHistory.shared.eraseAll()
         NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
+    }
+
+    /// Takes a disconnected device off the list and deletes its requests, on disk too.
+    func remove(_ device: SnagDeviceController, from project: SnagProjectController) {
+        guard !device.isConnected else { return }
+        device.clear()
+        if let clientKey = device.clientKey { deviceIndex[clientKey] = nil }
+        project.remove(device)
+        guard project.deviceControllers.isEmpty else {
+            objectWillChange.send()
+            NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
+            return
+        }
+        projectControllers.removeAll { $0 === project }
+        if selectedProjectController === project {
+            selectedProjectController = projectControllers.first
+        }
+        NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
+    }
+
+    func open(_ device: SnagDeviceController, in project: SnagProjectController) {
+        selectProject(project)
+        project.selectedDeviceController = device
+        device.notifyPacketSelection()
     }
 
     func checkInitialSelection() {
@@ -272,6 +337,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     func selectSaved() {
         self.selectedProjectController = nil
         self.route = .saved
+        NotificationCenter.default.post(name: SnagNotifications.didSelectPacket, object: nil)
     }
 
     func selectCompose() {

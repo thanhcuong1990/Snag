@@ -1,49 +1,94 @@
+import Combine
 import SwiftUI
 
 struct SidebarProjectHeader: View {
     @ObservedObject var project: SnagProjectController
-    
+    let devices: [SnagDeviceController]
+    let isCollapsed: Bool
+    /// The open device is folded away under this header.
+    let holdsSelection: Bool
+    let onToggle: () -> Void
+
     var body: some View {
-        HStack(spacing: 12) {
-            // App Icon
-            ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.secondaryLabelColor.opacity(0.1))
-                    .frame(width: 28, height: 28)
-                
-                if let iconImage {
-                    Image(nsImage: iconImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 28, height: 28)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .shadow(color: Color.black.opacity(0.1), radius: 2, x: 0, y: 1)
-                } else {
-                    Text(project.projectName?.prefix(1).uppercased() ?? "")
-                        .font(.system(size: 12, weight: .black))
-                        .foregroundStyle(Color.labelColor)
+        SidebarRowButton(isSelected: holdsSelection, action: onToggle) {
+            HStack(spacing: 8) {
+                SidebarChevron(isCollapsed: isCollapsed)
+                icon
+                Text(project.projectName ?? "Unknown Project".localized)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(holdsSelection ? Color.white : Color.labelColor)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if isCollapsed {
+                    SidebarAppCounts(devices: devices, isSelected: holdsSelection)
                 }
             }
-            
-            VStack(alignment: .leading, spacing: 0) {
-                Text(project.projectName ?? "Unknown Project".localized)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color.labelColor)
-                
-                Text(project.bundleId ?? "")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.secondaryLabelColor)
-                    .lineLimit(1)
+        }
+        .help(project.bundleId ?? "")
+        .accessibilityLabel(project.projectName ?? "Unknown Project".localized)
+        .accessibilityValue(isCollapsed ? "Collapsed".localized : "Expanded".localized)
+        .contextMenu {
+            Button(isCollapsed ? "Expand".localized : "Collapse".localized, action: onToggle)
+            if let bundleId = project.bundleId {
+                Button("Copy Bundle ID".localized) { Pasteboard.copy(bundleId) }
+            }
+            Divider()
+            Button("Clear Requests and Logs".localized) {
+                project.deviceControllers.forEach { $0.clear() }
+            }
+            Button("Remove Disconnected Devices and Their Requests".localized, role: .destructive) {
+                project.deviceControllers.filter { !$0.isConnected }.forEach {
+                    SnagController.shared.remove($0, from: project)
+                }
+            }
+            .disabled(project.deviceControllers.allSatisfy(\.isConnected))
+        }
+    }
+
+    private var icon: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(Color.secondaryLabelColor.opacity(0.1))
+            if let iconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else {
+                Text(project.projectName?.prefix(1).uppercased() ?? "")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(holdsSelection ? Color.white : Color.labelColor)
             }
         }
-        .padding(.horizontal, 16)
+        .frame(width: 22, height: 22)
     }
-    
+
     private var iconImage: NSImage? {
         guard let appIcon = project.appIcon,
               let data = Data(base64Encoded: appIcon, options: .ignoreUnknownCharacters) else {
             return nil
         }
         return NSImage(data: data)
+    }
+}
+
+/// The counts of every device of a folded app, refreshed as traffic arrives.
+private struct SidebarAppCounts: View {
+    let devices: [SnagDeviceController]
+    let isSelected: Bool
+    @State private var refresh = 0
+
+    var body: some View {
+        SidebarCounts(
+            requests: devices.reduce(0) { $0 + $1.packets.count },
+            failures: devices.reduce(0) { $0 + $1.unseenFailures.count },
+            isSelected: isSelected
+        )
+        .id(refresh)
+        .onReceive(
+            Publishers.MergeMany(devices.map(\.objectWillChange))
+                .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
+                .receive(on: DispatchQueue.main)
+        ) { _ in refresh += 1 }
     }
 }

@@ -211,6 +211,15 @@ struct RequestDraftData: Codable, Identifiable, Equatable {
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
 
+    /// The name for places that show the method separately.
+    var title: String {
+        if !name.isEmpty { return name }
+        guard !url.isEmpty else { return "Untitled".localized }
+        guard let components = URLComponents(string: url) else { return url }
+        if components.path.count > 1 { return components.path }
+        return components.host ?? url
+    }
+
     var displayName: String {
         if !name.isEmpty { return name }
         if let path = URL(string: url)?.path, !path.isEmpty { return "\(method) \(path)" }

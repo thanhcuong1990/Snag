@@ -46,6 +46,29 @@ class SnagDeviceController: NSObject, ObservableObject {
     }
     
     @Published var isAuthenticated: Bool = true
+
+    @Published private(set) var isConnected = false
+    /// Nil when the app has not connected to this run of Snag.
+    @Published private(set) var disconnectedAt: Date?
+
+    /// Requests that failed while this device was not on screen.
+    @Published private(set) var unseenFailures: Set<String> = []
+
+    func setConnected(_ connected: Bool, now: Date = Date()) {
+        guard connected != isConnected else { return }
+        isConnected = connected
+        disconnectedAt = connected ? nil : now
+    }
+
+    func noteUnseenFailure(packetId: String) {
+        guard !unseenFailures.contains(packetId) else { return }
+        unseenFailures.insert(packetId)
+    }
+
+    func markFailuresSeen() {
+        guard !unseenFailures.isEmpty else { return }
+        unseenFailures.removeAll()
+    }
     
     @Published private(set) var selectedPacket: SnagPacket?
     
@@ -178,6 +201,7 @@ class SnagDeviceController: NSObject, ObservableObject {
         if let clientKey { TrafficHistory.shared.forget(clientKey: clientKey) }
         self.packets.removeAll()
         self.packetIds.removeAll()
+        markFailuresSeen()
         clearLogs()
         self.select(packet: nil)
     }

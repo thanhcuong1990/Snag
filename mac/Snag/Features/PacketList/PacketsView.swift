@@ -46,6 +46,7 @@ struct PacketsView: View {
                             .id(item.id)
                             .contentShape(Rectangle())
                             .onTapGesture {
+                                SidebarFocus.shared.isActive = false
                                 isAddressFilterFocused = false
                                 if NSEvent.modifierFlags.contains(.command),
                                    let selected = viewModelWrapper.selectedPacket, selected !== item {
@@ -55,6 +56,7 @@ struct PacketsView: View {
                                 }
                             }
                             .onRightClick {
+                                SidebarFocus.shared.isActive = false
                                 onPacketSelect(item)
                             }
                             .contextMenu {

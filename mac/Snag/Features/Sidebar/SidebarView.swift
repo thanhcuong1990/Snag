@@ -6,53 +6,20 @@ struct SidebarView: View {
     @ObservedObject var languageManager = LanguageManager.shared
     @Environment(\.colorScheme) var colorScheme
 
-    private var savedSelected: Bool {
-        snagController.route == .saved
-    }
+    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var focus = SidebarFocus.shared
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Sidebar Title/Header
-            Text("REMOTE".localized)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Color.secondaryLabelColor)
-                .padding(.horizontal, 16)
-                .padding(.top, 20)
-                .padding(.bottom, 8)
-
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if snagController.projectControllers.isEmpty {
-                        EmptySidebarState()
-                    } else {
-                        ForEach(snagController.projectControllers, id: \.self) { project in
-                            SidebarProjectRowView(project: project)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 16) {
+                    appsSection
+                    Divider().padding(.horizontal, 16)
+                    SidebarRequestsSection()
                 }
-                .padding(.vertical, 8)
-
-                // Saved Requests row
-                HStack {
-                    Image(systemName: "folder")
-                        .font(.system(size: 11))
-                    Text("Saved Requests".localized)
-                        .font(.system(size: 11, weight: .semibold))
-                    Spacer()
-                }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 16)
-                .contentShape(Rectangle())
-                .background(savedSelected ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
-                .foregroundStyle(savedSelected ? Color.white : Color.secondary)
-                .onTapGesture {
-                    snagController.selectSaved()
-                }
-                .padding(.top, 8)
-
-                // Composer Section
-                DraftSidebarSection()
-                    .padding(.top, 8)
+                .padding(.top, 20)
+                .padding(.bottom, 12)
             }
 
             if !searchViewModel.recentSearches.isEmpty {
@@ -60,9 +27,7 @@ struct SidebarView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text("RECENT SEARCHES".localized)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.secondaryLabelColor)
+                        SidebarSectionTitle(title: "Recent Searches".localized)
                         Spacer()
                         Button(action: { searchViewModel.clearAllRecents() }) {
                             Text("Clear".localized)
@@ -90,8 +55,77 @@ struct SidebarView: View {
                 .padding(.bottom, 8)
             }
 
-            Spacer()
         }
         .background(Color(nsColor: ThemeColor.deviceListBackgroundColor))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onKeyPress(.upArrow) { move(-1) }
+        .onKeyPress(.downArrow) { move(+1) }
+        .onKeyPress(.leftArrow) { fold(true) }
+        .onKeyPress(.rightArrow) { fold(false) }
+        .onChange(of: focus.isActive) { _, isActive in isFocused = isActive }
+        .onChange(of: isFocused) { _, gained in
+            // AppKit focuses the first focusable view of a new window, which would take
+            // the arrow keys from the request list.
+            if gained && !focus.isActive {
+                isFocused = false
+            } else if !gained {
+                focus.isActive = false
+            }
+        }
+    }
+
+    private var appsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SidebarSectionTitle(title: "Apps".localized)
+                Spacer()
+                if connectedCount > 0 {
+                    Text("%lld connected".localized(with: connectedCount))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.secondaryLabelColor)
+                }
+            }
+            .padding(.horizontal, 16)
+
+            if snagController.projectControllers.isEmpty {
+                EmptySidebarState()
+            } else {
+                ForEach(snagController.projectControllers, id: \.self) { project in
+                    SidebarProjectRowView(project: project)
+                }
+            }
+        }
+    }
+
+    private var connectedCount: Int {
+        snagController.projectControllers
+            .flatMap { $0.visibleDevices(onlyLocal: settings.showOnlyLocalDevices) }
+            .count { $0.isConnected }
+    }
+
+    private func move(_ offset: Int) -> KeyPress.Result {
+        let rows = SidebarRows(
+            projects: snagController.projectControllers,
+            drafts: RequestDraftStore.shared.drafts,
+            collapsed: settings.collapsedSidebarItems,
+            onlyLocal: settings.showOnlyLocalDevices
+        )
+        if let row = rows.row(from: snagController.currentSidebarRow, offset: offset) {
+            snagController.open(row)
+        }
+        return .handled
+    }
+
+    private func fold(_ collapsed: Bool) -> KeyPress.Result {
+        let key: String
+        switch snagController.currentSidebarRow {
+        case .device(_, let project): key = project.sidebarKey
+        case .draft: key = SidebarRows.draftsKey
+        case .saved, nil: return .ignored
+        }
+        settings.setSidebarItem(key, collapsed: collapsed)
+        return .handled
     }
 }

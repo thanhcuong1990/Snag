@@ -120,6 +120,13 @@ class SnagMenu {
         onlyLocalItem.target = ViewMenuActions.shared
         viewMenu.addItem(onlyLocalItem)
 
+        let focusSidebarItem = NSMenuItem(title: "Move Focus to Sidebar".localized,
+                                          action: #selector(ViewMenuActions.focusSidebar(_:)),
+                                          keyEquivalent: "1")
+        focusSidebarItem.withModifierMask([.command, .option])
+        focusSidebarItem.target = ViewMenuActions.shared
+        viewMenu.addItem(focusSidebarItem)
+
         viewMenu.addItem(NSMenuItem.separator())
 
         let secretsItem = NSMenuItem(title: "Show Secrets".localized,
