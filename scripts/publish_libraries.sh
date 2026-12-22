@@ -13,6 +13,12 @@ fi
 NEW_VERSION=$1
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+NOTES_FILE="$ROOT_DIR/release-notes/v$NEW_VERSION.md"
+if ! grep -q '[^[:space:]]' "$NOTES_FILE"; then
+    echo "❌ $NOTES_FILE is missing or empty. Write the release notes first."
+    exit 1
+fi
+
 echo "🚀 Starting publishing process for version: $NEW_VERSION"
 
 # 1. Update Android version in build.gradle.kts
@@ -48,7 +54,8 @@ fi
 echo "💾 Committing version changes..."
 git add "$ROOT_DIR/android/snag/build.gradle.kts" \
         "$ROOT_DIR/README.md" \
-        "$ROOT_DIR/android/publishing.md"
+        "$ROOT_DIR/android/publishing.md" \
+        "$NOTES_FILE"
 
 if git diff --cached --quiet; then
     echo "ℹ️  Version files already committed, skipping commit."

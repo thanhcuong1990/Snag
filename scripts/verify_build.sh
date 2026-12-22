@@ -149,14 +149,14 @@ build_ios() {
     local log
     log=$(mktemp /tmp/snag_ios_build.XXXXXX)
 
-    # Pick a booted simulator if available, else fall back to any iPhone 16.
+    # Pick a booted simulator if available, else build for any simulator.
     local destination
     local booted
     booted=$(xcrun simctl list devices | grep "iPhone.*Booted" | head -1 | grep -oE '[A-F0-9-]{36}' || true)
     if [ -n "$booted" ]; then
         destination="platform=iOS Simulator,id=$booted"
     else
-        destination="platform=iOS Simulator,name=iPhone 16"
+        destination="generic/platform=iOS Simulator"
     fi
 
     set +e

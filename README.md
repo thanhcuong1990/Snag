@@ -159,6 +159,16 @@ claude mcp add snag -- /path/to/Snag/scripts/snag-query mcp
 
 Only the `mock` commands change anything: they decide what an app receives, and never touch captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 
+### Release a version
+
+1. Write the notes in `release-notes/v<version>.md`.
+2. Set the version in `android/snag/build.gradle.kts`, `android/publishing.md` and this README, then commit.
+3. Push the commit and a `v<version>` tag.
+
+GitHub Actions checks that the notes exist and runs every test. Only then does it publish the Mac app, the update feed and the Android library. Maven Central versions are permanent: a mistake needs a new version.
+
+`Snag.dSYM.zip` on the release holds the symbols for reading crash reports.
+
 ### Build DMG + upload to GitHub Releases (local)
 
 Prerequisites:

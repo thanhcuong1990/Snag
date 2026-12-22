@@ -6,7 +6,24 @@ on:
       - "v*"
 
 jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that this version has release notes
+        run: |
+          NOTES="release-notes/${GITHUB_REF_NAME}.md"
+          if ! grep -q '[^[:space:]]' "$NOTES"; then
+            echo "::error::$NOTES is missing or empty. Add the notes, then tag again."
+            exit 1
+          fi
+
+  test:
+    uses: ./.github/workflows/test.yml
+
   publish-mac:
+    needs: [release-notes, test]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -51,6 +68,8 @@ jobs:
           cp -R Build/Build/Products/Release/Snag.app dist/
           # Create zip in the publish folder
           ditto -c -k --sequesterRsrc --keepParent dist/Snag.app dist/publish/Snag.zip
+          # Crash reports need the symbols that the app itself does not carry
+          ditto -c -k --keepParent Build/Build/Products/Release/Snag.app.dSYM dist/Snag.dSYM.zip
 
       - name: Sign and Generate AppCast
         env:
@@ -98,8 +117,10 @@ jobs:
         with:
           files: |
             dist/publish/Snag.zip
+            dist/Snag.dSYM.zip
             AppCast.xml
-          body: "New release ${{ github.ref_name }}"
+          fail_on_unmatched_files: true
+          body_path: release-notes/${{ github.ref_name }}.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -123,6 +144,7 @@ jobs:
           git push origin main
 
   publish-android:
+    needs: [release-notes, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
