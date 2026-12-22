@@ -47,7 +47,8 @@ show_failure() {
     if [ "$(grep -c "error:" "$log")" -gt 0 ]; then
         grep "error:" "$log" | head -20
     else
-        tail -80 "$log" | cut -c1-600
+        grep -A 40 "Stack dump" "$log" | cut -c1-600 | head -80 || true
+        tail -20 "$log" | cut -c1-3000
     fi
 }
 
