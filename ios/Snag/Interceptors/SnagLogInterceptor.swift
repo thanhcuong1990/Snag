@@ -1,3 +1,4 @@
+@preconcurrency import Darwin
 import Foundation
 import OSLog
 
@@ -32,6 +33,10 @@ actor SnagLogInterceptor {
 
         dup2(pipeFileDescriptor, STDOUT_FILENO)
         dup2(pipeFileDescriptor, STDERR_FILENO)
+
+        // stdio fully buffers a pipe, which would hold printed lines back until the buffer fills.
+        fflush(stdout)
+        setvbuf(stdout, nil, _IOLBF, 0)
 
         pipeReadHandle.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -107,8 +112,9 @@ actor SnagLogInterceptor {
         // Use a detached task to avoid blocking the actor's executor with OSLogStore setup
         Task.detached(priority: .background) {
             do {
-                let store = try OSLogStore(scope: .currentProcessIdentifier)
                 var lastDate = Date()
+                var ownConnections = SnagLogReaderConnections()
+                let store = try OSLogStore(scope: .currentProcessIdentifier)
                 
                 while !Task.isCancelled {
                     // Check capturing state from the actor
@@ -122,7 +128,8 @@ actor SnagLogInterceptor {
                         for entry in entries {
                             if entry.date <= lastDate { continue }
                             
-                            if let logEntry = entry as? OSLogEntryLog {
+                            if let logEntry = entry as? OSLogEntryLog,
+                               !ownConnections.wrote(subsystem: logEntry.subsystem, message: logEntry.composedMessage) {
                                 let message = logEntry.composedMessage
                                 let level = SnagLogInterceptor.levelString(for: logEntry.level)
                                 let tag = logEntry.subsystem.isEmpty ? logEntry.category : "\(logEntry.subsystem)/\(logEntry.category)"
