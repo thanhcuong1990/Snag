@@ -69,7 +69,7 @@ struct ThemeColor {
     }
     
     static var contentBarColor: NSColor {
-        return NSColor.dynamic(light: NSColor(hex: "#FFFFFF"), dark: NSColor(hex: "#1C1C1E"))
+        return controlBackgroundColor
     }
     
     static var rowSelectedColor: NSColor {

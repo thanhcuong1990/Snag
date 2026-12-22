@@ -6,29 +6,16 @@ struct DetailsTopBar: View {
     @ObservedObject private var secrets = SecretVisibility.shared
 
     var body: some View {
-        let url = secrets.url(packet.requestInfo?.url) ?? ""
-        let title = RequestTitle(url: url)
-        let method = packet.requestInfo?.requestMethod?.rawValue
         HStack(spacing: 10) {
-            status
-            Text(method ?? "")
-                .font(.snag(.label, .semibold))
-                .foregroundStyle(Color.method(method))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title.name)
-                    .font(.snag(.title, .semibold))
-                    .truncationMode(.middle)
-                Text(title.detail)
-                    .font(.snag(.label))
-                    .foregroundStyle(Color.secondaryLabelColor)
-                    .truncationMode(.tail)
+            // The path matters more than the words after the status code.
+            ViewThatFits(in: .horizontal) {
+                summary(showsReason: true).fixedSize()
+                summary(showsReason: false)
             }
-            .lineLimit(1)
-            .textSelection(.enabled)
-            .help(url)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Resend".localized, systemImage: "arrow.clockwise") { RequestActions.resend(packet) }
+                .buttonStyle(.borderedProminent)
                 .fixedSize()
                 .help("Send this request again as captured".localized)
             Menu {
@@ -51,14 +38,41 @@ struct DetailsTopBar: View {
         .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        // Tinted like the selected row, so it does not read as one more request in the list.
+        .background(Color.snagAccent.opacity(0.18))
         .background(Color.bar)
     }
 
-    /// The status, colored as in the list, with its meaning.
-    private var status: some View {
+    private func summary(showsReason: Bool) -> some View {
+        let url = secrets.url(packet.requestInfo?.url) ?? ""
+        let title = RequestTitle(url: url)
+        let method = packet.requestInfo?.requestMethod?.rawValue
+        return HStack(spacing: 10) {
+            status(showsReason: showsReason)
+            Text(method ?? "")
+                .font(.snag(.label, .semibold))
+                .foregroundStyle(Color.method(method))
+                .fixedSize()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title.name)
+                    .font(.snag(.title, .semibold))
+                    .truncationMode(.middle)
+                Text(title.detail)
+                    .font(.snag(.label))
+                    .foregroundStyle(Color.secondaryLabelColor)
+                    .truncationMode(.tail)
+            }
+            .lineLimit(1)
+            .textSelection(.enabled)
+            .help(url)
+        }
+    }
+
+    /// The status, colored as in the list, with its meaning when there is room.
+    private func status(showsReason: Bool) -> some View {
         HStack(spacing: 4) {
             RequestStatusText(packet: packet)
-            if let code = packet.requestInfo?.statusCode.flatMap(Int.init) {
+            if showsReason, let code = packet.requestInfo?.statusCode.flatMap(Int.init) {
                 Text(code == 200 ? "OK".localized : HTTPURLResponse.localizedString(forStatusCode: code).capitalized)
                     .font(.snag(.label))
                     .foregroundStyle(Color.status(String(code)))
@@ -69,6 +83,7 @@ struct DetailsTopBar: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: Radius.badge).fill(tint.opacity(0.16)))
+        .background(RoundedRectangle(cornerRadius: Radius.badge).fill(Color.packetListAndDetailBackgroundColor))
     }
 
     private var tint: Color {
