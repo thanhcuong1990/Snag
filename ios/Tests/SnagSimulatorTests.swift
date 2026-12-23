@@ -138,7 +138,8 @@ final class SnagSimulatorTests: XCTestCase {
         set(SnagBadDay(lostPercent: 0, errorPercent: 0, statusCodes: [], delayMs: 20_000))
         let url = try request("https://mock.invalid/a")
         let started = Date()
-        let task = Task { await Self.failure(url) }
+        let load: @Sendable () async -> URLError.Code? = { await SnagSimulatorTests.failure(url) }
+        let task = Task(operation: load)
         try await Task.sleep(for: .milliseconds(200))
         task.cancel()
         let code = await task.value
