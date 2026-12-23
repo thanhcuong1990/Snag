@@ -17,6 +17,8 @@ data class SnagControl(
     /** The conditions the desktop app wants; replaces the ones it sent before. */
     @SerialName("simulation")
     val simulation: SnagSimulation? = null,
+    @SerialName("screenshot")
+    val screenshot: SnagScreenshot? = null,
     
     // Handshake
     @SerialName("deviceId")

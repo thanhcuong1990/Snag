@@ -17,6 +17,9 @@ actor SnagController {
     private var carriersByTask: [ObjectIdentifier: SnagCarrier] = [:]
     private let carrierIdleTimeout: TimeInterval = 600
     private var lastCarrierGC = Date()
+    private var symbols = SnagCaller.Symbols()
+
+    private var isTakingScreenshot = false
 
     private let appInfo: SnagAppInfo
 
@@ -25,12 +28,14 @@ actor SnagController {
         self.queue = queue
         self.settings = settings
         self.isInternalLoggingEnabled = settings.enableInternalLogging
-        self.appInfo = SnagAppInfo(
+        var appInfo = SnagAppInfo(
             bundleId: Bundle.main.bundleIdentifier,
             isReactNative: NSClassFromString("RCTBridge") != nil,
             supportsMocks: settings.allowsMocks,
             supportsSimulation: settings.allowsMocks
         )
+        appInfo.supportsScreenshots = settings.allowsScreenshots
+        self.appInfo = appInfo
         self.browser = SnagBrowser(settings: settings, appInfo: appInfo, queue: queue)
         self.allowsMocks = settings.allowsMocks
     }
@@ -214,8 +219,25 @@ actor SnagController {
                     await SnagLogInterceptor.shared.stopCapturing()
                 }
             }
+        case "screenshotRequest":
+            takeScreenshot(knownHash: control.screenshot?.hash)
         default:
             break
+        }
+    }
+
+    /// One at a time, so a slow device skips pictures instead of falling behind.
+    private func takeScreenshot(knownHash: String?) {
+        guard settings.allowsScreenshots, !isTakingScreenshot else { return }
+        isTakingScreenshot = true
+        Task.detached(priority: .utility) {
+            let screenshot = await SnagScreen.capture(knownHash: knownHash)
+            self.enqueue { controller in
+                controller.isTakingScreenshot = false
+                var control = SnagControl(type: "screenshot")
+                control.screenshot = screenshot
+                controller.browser.send(packet: SnagPacket(project: controller.settings.project, device: controller.settings.device, control: control))
+            }
         }
     }
 }
@@ -251,8 +273,11 @@ extension SnagController: SnagSessionInjectorDelegate {
     }
 
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask) {
+        let stack = SnagCaller.capture()
         enqueue { controller in
-            controller.sendInitialPacketIfNeeded(controller.carrier(with: dataTask))
+            let carrier = controller.carrier(with: dataTask)
+            if !carrier.hasSentInitialPacket { carrier.caller = controller.symbols.names(of: stack) }
+            controller.sendInitialPacketIfNeeded(carrier)
         }
     }
 

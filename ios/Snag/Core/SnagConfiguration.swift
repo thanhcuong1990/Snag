@@ -37,6 +37,10 @@ public class SnagConfiguration {
     /// Starts as `SnagMocksEnabled` in Info.plist, or true without that key.
     public var allowsMocks: Bool
 
+    /// Lets the desktop app take pictures of this app's screen while someone records a story there.
+    /// Starts as `SnagScreenshotsEnabled` in Info.plist, or true without that key.
+    public var allowsScreenshots: Bool
+
     /// A new configuration with this app's project and device details.
     public static var defaultConfiguration: SnagConfiguration {
         SnagConfiguration()
@@ -45,6 +49,7 @@ public class SnagConfiguration {
     /// The desktop app's Bonjour service plus this app's project and device details.
     public init() {
         allowsMocks = Bundle.main.object(forInfoDictionaryKey: "SnagMocksEnabled") as? Bool ?? true
+        allowsScreenshots = Bundle.main.object(forInfoDictionaryKey: "SnagScreenshotsEnabled") as? Bool ?? true
 
         var project = SnagProject()
         project.name = SnagUtility.projectName()
@@ -76,7 +81,8 @@ public class SnagConfiguration {
             isSecurityEnabled: isSecurityEnabled,
             maxBodyCaptureBytes: max(0, maxBodyCaptureBytes),
             enableInternalLogging: enableInternalLogging,
-            allowsMocks: allowsMocks
+            allowsMocks: allowsMocks,
+            allowsScreenshots: allowsScreenshots
         )
     }
 }
@@ -92,4 +98,5 @@ struct SnagSettings: Sendable {
     let maxBodyCaptureBytes: Int
     let enableInternalLogging: Bool
     let allowsMocks: Bool
+    let allowsScreenshots: Bool
 }

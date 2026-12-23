@@ -25,6 +25,9 @@ public struct SnagRequestInfo: Sendable {
     /// What the desktop app's test conditions did: delayed, failed, replayed or not_recorded.
     public var simulated: String?
 
+    /// The app's functions that led to this request, innermost first, as linker symbols.
+    public var caller: [String]?
+
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -42,6 +45,7 @@ public struct SnagRequestInfo: Sendable {
         case mockId
         case simulated
         case error
+        case caller
     }
 }
 
@@ -68,6 +72,7 @@ extension SnagRequestInfo: Codable {
         self.mockId = try container.decodeIfPresent(String.self, forKey: .mockId)
         self.simulated = try container.decodeIfPresent(String.self, forKey: .simulated)
         self.error = try container.decodeIfPresent(String.self, forKey: .error)
+        self.caller = try container.decodeIfPresent([String].self, forKey: .caller)
     }
 
     public nonisolated func encode(to encoder: Encoder) throws {
@@ -86,6 +91,7 @@ extension SnagRequestInfo: Codable {
         try container.encodeIfPresent(mockId, forKey: .mockId)
         try container.encodeIfPresent(simulated, forKey: .simulated)
         try container.encodeIfPresent(error, forKey: .error)
+        try container.encodeIfPresent(caller, forKey: .caller)
     }
 }
 

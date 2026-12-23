@@ -20,6 +20,7 @@ enum APITest: String, CaseIterable, Identifiable {
     case multipartUpload = "Multipart Upload"
     case queryParams = "Query Params"
     case multipleRequests = "Multiple Requests Test"
+    case fragilePost = "Fragile Post"
 
     var id: Self { self }
 
@@ -29,7 +30,7 @@ enum APITest: String, CaseIterable, Identifiable {
         case .getImage, .getLargeJSON, .postLargeJSON, .slowRequest: "Image & JSON"
         case .authBearer, .authFail, .status401, .status403, .status404, .status500, .status503: "Auth & Status"
         case .multipartUpload: "Upload"
-        case .queryParams, .multipleRequests: "Other"
+        case .queryParams, .multipleRequests, .fragilePost: "Other"
         }
     }
 
@@ -45,6 +46,7 @@ enum APITest: String, CaseIterable, Identifiable {
         case .status404: "questionmark"
         case .status500, .status503: "xmark.octagon"
         case .multipleRequests: "arrow.triangle.2.circlepath"
+        case .fragilePost: "hammer"
         }
     }
 
@@ -145,12 +147,24 @@ struct ContentView: View {
         case .status500: await testHTTPStatus(500)
         case .status503: await testHTTPStatus(503)
         case .multipleRequests: await multipleRequestsTest()
+        case .fragilePost: await fragilePost()
         }
 
         isLoading = false
     }
 
     // MARK: - Network Helpers
+
+    /// Trusts the response and crashes when a field it reads is not what it expects, to try Break My App on.
+    private func fragilePost() async {
+        do {
+            let (data, _) = try await URLSession.shared.data(from: URL(string: "https://jsonplaceholder.typicode.com/posts/2")!)
+            let post = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+            responseText = "\(post["title"] as! String), by user \(post["userId"] as! Int)"
+        } catch {
+            responseText = "Error: \(error.localizedDescription)"
+        }
+    }
 
     private func testHTTPStatus(_ statusCode: Int) async {
         await executeRequest(URLRequest(url: URL(string: "https://httpbin.org/status/\(statusCode)")!))

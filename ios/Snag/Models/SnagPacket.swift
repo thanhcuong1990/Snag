@@ -19,7 +19,7 @@ public struct SnagPacket: Sendable {
 
     /// Roughly the memory this packet holds: its bodies and log text, plus an allowance for the rest.
     var approximateBytes: Int {
-        1_024 + (requestInfo?.requestBody?.count ?? 0) + (requestInfo?.responseData?.count ?? 0) + (log?.message.utf8.count ?? 0)
+        1_024 + (requestInfo?.requestBody?.count ?? 0) + (requestInfo?.responseData?.count ?? 0) + (log?.message.utf8.count ?? 0) + (control?.screenshot?.image?.count ?? 0)
     }
 }
 

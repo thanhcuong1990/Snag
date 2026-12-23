@@ -3,11 +3,13 @@ package com.snag
 import android.content.Context
 import com.snag.core.SnagConfiguration
 import com.snag.core.SnagMockTable
+import com.snag.core.SnagScreen
 import com.snag.core.SnagSimulator
 import com.snag.core.log.SnagLogcatManager
 import com.snag.core.log.SnagInternalLogger
 import com.snag.core.log.snagExceptionHandler
 import com.snag.core.SnagAppMetadataProvider
+import com.snag.interceptors.SnagCaller
 import com.snag.interceptors.SnagInterceptor
 import com.snag.models.*
 import com.snag.network.SnagBrowser
@@ -19,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 object Snag {
     internal var appContext: Context? = null
@@ -26,6 +29,8 @@ object Snag {
     private lateinit var project: SnagProject
     private var startScope: CoroutineScope? = null
     private var allowsMocks = false
+    private var allowsScreenshots = false
+    private val isTakingScreenshot = AtomicBoolean(false)
 
     @JvmStatic
     @JvmOverloads
@@ -39,6 +44,7 @@ object Snag {
             SnagInternalLogger.setEnabled(config.enableInternalLogging)
             SnagInterceptor.configure(config.maxBodyCaptureBytes)
             allowsMocks = config.allowsMocks
+            allowsScreenshots = config.allowsScreenshots
             com.snag.core.SnagLocalNetworkPermission.requestWhenNeeded(appCtx)
 
             val browser = SnagBrowserImpl(
@@ -154,6 +160,7 @@ object Snag {
             // Prevent duplicate interceptors
             if (builder.interceptors().none { it is SnagInterceptor }) {
                 builder.addInterceptor(SnagInterceptor.getInstance())
+                SnagCaller.watch(builder)
             }
         } catch (_: Exception) { }
     }
@@ -195,6 +202,21 @@ object Snag {
             "logStreamingControl" -> {
                 SnagLogcatManager.setStreamingEnabled(control.shouldStreamLogs ?: false)
             }
+            "screenshotRequest" -> takeScreenshot(control.screenshot?.hash)
+        }
+    }
+
+    /** One at a time, so a slow device skips pictures instead of falling behind. */
+    private fun takeScreenshot(knownHash: String?) {
+        val scope = startScope ?: return
+        if (!allowsScreenshots || !isTakingScreenshot.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.Default) {
+            try {
+                val control = SnagControl(type = "screenshot", screenshot = SnagScreen.capture(knownHash))
+                SnagBrowser.getInstance().sendPacket(SnagPacket(control = control, device = device, project = project))
+            } finally {
+                isTakingScreenshot.set(false)
+            }
         }
     }
 
@@ -202,7 +224,7 @@ object Snag {
         val ctx = appContext ?: return
         if (!::device.isInitialized || !::project.isInitialized) return
 
-        val appInfo = SnagAppMetadataProvider.appInfo(ctx, allowsMocks = allowsMocks)
+        val appInfo = SnagAppMetadataProvider.appInfo(ctx, allowsMocks = allowsMocks, allowsScreenshots = allowsScreenshots)
         try {
             SnagBrowser.getInstance().sendPacket(SnagPacket(
                 control = SnagControl(type = "appInfoResponse", appInfo = appInfo),

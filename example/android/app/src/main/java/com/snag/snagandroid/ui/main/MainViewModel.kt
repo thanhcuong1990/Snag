@@ -10,8 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -24,6 +28,14 @@ class MainViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState = _uiState.asStateFlow()
+
+    /** Trusts the response and crashes when a field it reads is not what it expects, to try Break My App on. */
+    private fun fragileSummary(body: String): String {
+        val post = Json.parseToJsonElement(body).jsonObject
+        val title = post.getValue("title").jsonPrimitive
+        require(title.isString) { "The title is not a text" }
+        return "${title.content}, by user ${post.getValue("userId").jsonPrimitive.int}"
+    }
 
     fun runTest(testName: String) {
         if (testName == "Multiple Requests Test") {
@@ -104,6 +116,7 @@ class MainViewModel @Inject constructor(
                 "500 Internal Server Error" -> repository.testHttpStatus(500)
                 "503 Service Unavailable" -> repository.testHttpStatus(503)
                 "Query Params" -> repository.requestWithQueryParams(mapOf("search" to "swift network", "page" to "1"))
+                "Fragile Post" -> repository.getOtherPost().map(::fragileSummary)
                 else -> Result.success("Unknown test")
             }
 

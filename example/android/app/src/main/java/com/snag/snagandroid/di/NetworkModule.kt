@@ -1,7 +1,7 @@
 package com.snag.snagandroid.di
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
-import com.snag.interceptors.SnagInterceptor
+import com.snag.Snag
 import com.snag.snagandroid.remote.NetworkService
 import dagger.Module
 import dagger.Provides
@@ -45,17 +45,11 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideSnagInterceptor(): SnagInterceptor =
-        SnagInterceptor.getInstance()
-
-    @Provides
-    @Singleton
     fun provideApiClient(
-        logger: HttpLoggingInterceptor,
-        snagInterceptor: SnagInterceptor
+        logger: HttpLoggingInterceptor
     ): OkHttpClient =
         OkHttpClient.Builder()
-            .addInterceptor(snagInterceptor)
+            .apply(Snag::addInterceptor)
             .addInterceptor(logger)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)

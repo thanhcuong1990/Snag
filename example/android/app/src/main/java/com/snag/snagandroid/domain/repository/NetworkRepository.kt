@@ -7,6 +7,7 @@ import okhttp3.RequestBody
 interface NetworkRepository {
 
     suspend fun getPost(): Result<String>
+    suspend fun getOtherPost(): Result<String>
     suspend fun createPost(body: JsonObject): Result<String>
     suspend fun updatePost(body: JsonObject): Result<String>
     suspend fun patchPost(body: JsonObject): Result<String>

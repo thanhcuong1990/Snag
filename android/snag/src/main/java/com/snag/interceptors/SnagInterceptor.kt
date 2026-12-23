@@ -38,6 +38,7 @@ class SnagInterceptor private constructor() : Interceptor {
         val request = chain.request()
         val packetId = UUID.randomUUID().toString()
         val startDateSeconds = System.currentTimeMillis() / 1000.0
+        val caller = SnagCaller.of(chain)
 
         browser.sendPacket(
             requestInfo = SnagRequestInfo(
@@ -45,7 +46,8 @@ class SnagInterceptor private constructor() : Interceptor {
                 requestMethod = request.method,
                 requestHeaders = request.sentHeaders(),
                 requestBody = null,
-                startDate = startDateSeconds
+                startDate = startDateSeconds,
+                caller = caller
             ),
             packetId = packetId
         )
@@ -66,7 +68,7 @@ class SnagInterceptor private constructor() : Interceptor {
             }
 
             val cap = maxBodyCaptureBytes
-            val capture = Capture(request, packetId, startDateSeconds, mockId = mock?.id, simulated = plan?.label)
+            val capture = Capture(request, packetId, startDateSeconds, mockId = mock?.id, simulated = plan?.label, caller = caller)
             val body = response.body
             if (body != null && response.isStreamed()) return stream(response, body, cap, capture)
 
@@ -96,7 +98,8 @@ class SnagInterceptor private constructor() : Interceptor {
                     statusCode = "ERR",
                     mockId = mock?.id,
                     error = describe(e),
-                    simulated = plan?.label
+                    simulated = plan?.label,
+                    caller = caller
                 ),
                 packetId = packetId
             )
@@ -156,7 +159,8 @@ class SnagInterceptor private constructor() : Interceptor {
         val packetId: String,
         val startDate: Double,
         val mockId: String?,
-        val simulated: String?
+        val simulated: String?,
+        val caller: List<String>?
     ) {
         fun info(response: Response) = SnagRequestInfo(
             url = request.url.toString(),
@@ -166,7 +170,8 @@ class SnagInterceptor private constructor() : Interceptor {
             startDate = startDate,
             statusCode = response.code.toString(),
             mockId = mockId,
-            simulated = simulated
+            simulated = simulated,
+            caller = caller
         )
     }
 

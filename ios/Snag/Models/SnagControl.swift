@@ -15,6 +15,7 @@ public struct SnagControl: Codable, Sendable {
     var mockRules: [SnagMockRule]?
     /// The conditions the desktop app wants; replaces the ones it sent before.
     var simulation: SnagSimulation?
+    var screenshot: SnagScreenshot?
     
     public init(type: String, 
                 appInfo: SnagAppInfo? = nil, 

@@ -12,6 +12,7 @@ import com.snag.models.SnagDevice
 import com.snag.models.SnagProject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.UUID
 
 object SnagAppMetadataProvider {
 
@@ -202,11 +203,15 @@ object SnagAppMetadataProvider {
         return File(context.cacheDir, "snag_app_icon.b64")
     }
 
-    internal fun appInfo(context: Context, allowsMocks: Boolean) = SnagAppInfo(
+    private val launchId = UUID.randomUUID().toString()
+
+    internal fun appInfo(context: Context, allowsMocks: Boolean, allowsScreenshots: Boolean) = SnagAppInfo(
         bundleId = context.packageName,
         isReactNative = isReactNative(),
         supportsMocks = allowsMocks,
-        supportsSimulation = allowsMocks
+        supportsSimulation = allowsMocks,
+        supportsScreenshots = allowsScreenshots && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+        launchId = launchId
     )
 
     fun isReactNative(): Boolean {

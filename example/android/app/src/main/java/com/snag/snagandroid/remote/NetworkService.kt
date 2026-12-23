@@ -22,6 +22,9 @@ interface NetworkService {
     @GET("https://jsonplaceholder.typicode.com/posts/1")
     suspend fun getPost(): Response<ResponseBody>
 
+    @GET("https://jsonplaceholder.typicode.com/posts/2")
+    suspend fun getOtherPost(): Response<ResponseBody>
+
     @POST("https://jsonplaceholder.typicode.com/posts")
     suspend fun createPost(@Body body: JsonObject): Response<ResponseBody>
 

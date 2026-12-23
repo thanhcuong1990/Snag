@@ -23,5 +23,6 @@ data class SnagPacket(
 ) {
     /** Roughly the memory this packet holds: its bodies and log text, plus an allowance for the rest. */
     internal fun approximateBytes(): Long =
-        1_024L + (requestInfo?.requestBody?.length ?: 0) + (requestInfo?.responseData?.length ?: 0) + (log?.message?.length ?: 0)
+        1_024L + (requestInfo?.requestBody?.length ?: 0) + (requestInfo?.responseData?.length ?: 0) + (log?.message?.length ?: 0) +
+            (control?.screenshot?.image?.length ?: 0)
 }

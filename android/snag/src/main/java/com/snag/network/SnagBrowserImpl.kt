@@ -161,7 +161,7 @@ internal class SnagBrowserImpl(
         val helloControl = com.snag.models.SnagControl(
             type = "hello",
             deviceId = dev.deviceId,
-            appInfo = SnagAppMetadataProvider.appInfo(context, allowsMocks = config.allowsMocks)
+            appInfo = SnagAppMetadataProvider.appInfo(context, allowsMocks = config.allowsMocks, allowsScreenshots = config.allowsScreenshots)
         )
         val packet = SnagPacket(control = helloControl, device = dev, project = proj)
         connectionManager.send(packet, preferredServiceName = normalizeServiceName(serviceName))

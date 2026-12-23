@@ -43,6 +43,8 @@ class NetworkRepositoryImpl @Inject constructor(
 
     override suspend fun getPost(): Result<String> = safeApiCall { networkService.getPost() }
 
+    override suspend fun getOtherPost(): Result<String> = safeApiCall { networkService.getOtherPost() }
+
     override suspend fun createPost(body: JsonObject): Result<String> = safeApiCall { networkService.createPost(body) }
 
     override suspend fun updatePost(body: JsonObject): Result<String> = safeApiCall { networkService.updatePost(body) }

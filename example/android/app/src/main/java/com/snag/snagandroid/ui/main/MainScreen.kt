@@ -201,7 +201,7 @@ val testCategories = mapOf(
     "Image & JSON" to listOf("GET Image", "GET Large JSON", "POST Large JSON", "Slow Request (Timeout Test)"),
     "Auth & Status" to listOf("Auth Bearer", "Auth Fail (401)", "401 Unauthorized", "403 Forbidden", "404 Not Found", "500 Internal Server Error", "503 Service Unavailable"),
     "Upload" to listOf("Multipart Upload"),
-    "Other" to listOf("Query Params", "Multiple Requests Test")
+    "Other" to listOf("Query Params", "Multiple Requests Test", "Fragile Post")
 )
 
 fun getIconForTest(test: String): ImageVector {

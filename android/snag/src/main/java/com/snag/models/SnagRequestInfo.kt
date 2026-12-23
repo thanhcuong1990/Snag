@@ -35,5 +35,8 @@ data class SnagRequestInfo(
     val error: String? = null,
     /** What the desktop app's test conditions did: delayed, failed, replayed or not_recorded. */
     @SerialName("simulated")
-    val simulated: String? = null
+    val simulated: String? = null,
+    /** The app's functions that led to this request, innermost first, such as `com.shop.Cart.load(Cart.kt:12)`. */
+    @SerialName("caller")
+    val caller: List<String>? = null
 )

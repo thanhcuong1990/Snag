@@ -14,5 +14,11 @@ data class SnagAppInfo(
     val supportsMocks: Boolean? = null,
     /** Whether this SDK follows the desktop app's bad day and replay settings. */
     @SerialName("supportsSimulation")
-    val supportsSimulation: Boolean? = null
+    val supportsSimulation: Boolean? = null,
+    /** Whether this SDK sends pictures of the app's screen when the desktop app asks. */
+    @SerialName("supportsScreenshots")
+    val supportsScreenshots: Boolean? = null,
+    /** Another one each time the app starts, so the desktop app can tell a restart from a lost connection. */
+    @SerialName("launchId")
+    val launchId: String? = null
 )

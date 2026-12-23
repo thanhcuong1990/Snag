@@ -14,6 +14,7 @@ class SnagCarrier {
     var error: String?
     var mockId: String?
     var simulated: String?
+    var caller: [String]?
 
     var isCompleted: Bool = false
     var hasSentInitialPacket: Bool = false
@@ -180,6 +181,7 @@ class SnagCarrier {
         requestInfo.mockId = self.mockId
         requestInfo.simulated = self.simulated
         requestInfo.error = self.error
+        requestInfo.caller = self.caller
         requestInfo.startDate = self.startDate
         requestInfo.endDate = self.endDate
 
