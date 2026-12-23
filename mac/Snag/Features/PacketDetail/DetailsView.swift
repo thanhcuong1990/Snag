@@ -172,6 +172,7 @@ enum BodySummary {
     @MainActor static func text(_ data: DataRepresentation) -> String {
         let size = OverviewRepresentation.formatBytes(data.originalData?.count ?? 0)
         guard let image = (data as? DataImageRepresentation)?.image else { return size }
-        return "\(Int(image.size.width))×\(Int(image.size.height)), \(size)"
+        // An SVG can declare a size that no Int holds.
+        return String(format: "%.0f×%.0f, ", image.size.width, image.size.height) + size
     }
 }

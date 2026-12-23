@@ -28,7 +28,7 @@ struct InsightQuery: Equatable, Sendable {
 
     /// Nil when the query's command is not one of these.
     static func parse(_ data: Data, now: Date) throws(QueryError) -> InsightQuery? {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: data), let fields = object as? [String: Any],
               let command = (fields["command"] as? String).flatMap({ Command(rawValue: $0.lowercased()) }) else { return nil }
         let reader = FieldReader(fields: fields)
         let own: [String] = switch command {

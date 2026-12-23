@@ -106,7 +106,7 @@ struct MockRule: Codable, Equatable, Identifiable, Sendable {
     /// Sets `Content-Type` from the body when no header names one.
     nonisolated mutating func fillContentType() {
         guard !body.isEmpty, !headers.keys.contains(where: { $0.lowercased() == "content-type" }) else { return }
-        let isJSON = (try? JSONSerialization.jsonObject(with: body)) != nil
+        let isJSON = (try? JSONSerialization.boundedObject(with: body)) != nil
         headers["Content-Type"] = isJSON ? "application/json" : "text/plain; charset=utf-8"
     }
 

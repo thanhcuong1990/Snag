@@ -100,4 +100,17 @@ final class TrafficCheckTests: XCTestCase {
         XCTAssertEqual(found.last?.values, ["access_token"])
         XCTAssertFalse(TrafficCheck([call("http://api.test/me?access_token=abc123", at: 0)], rules: SecretRules()).markdown(source: "App").contains("abc123"))
     }
+
+    func testARequestWithAnImpossibleDateIsRefused() throws {
+        func decode(end: String) throws -> SnagRequestInfo {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            return try decoder.decode(SnagRequestInfo.self, from: Data(#"{"url":"https://a.com/x","startDate":0,"endDate":\#(end)}"#.utf8))
+        }
+        XCTAssertThrowsError(try decode(end: "1e300"))
+        // A clock in milliseconds is wrong but must still be shown.
+        let info = try decode(end: "1766480000000")
+        _ = TrafficCheck([RunComparison.Call(id: "1", info: info)], rules: SecretRules())
+        XCTAssertEqual(info.endDate?.timeIntervalSince1970, 1_766_480_000_000)
+    }
 }

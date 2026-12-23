@@ -21,7 +21,7 @@ enum PostmanCollectionImporter: BatchImporter {
         }
 
         let json: Any
-        do { json = try JSONSerialization.jsonObject(with: data, options: []) }
+        do { json = try JSONSerialization.boundedObject(with: data, options: []) }
         catch { throw ImportError.malformedJSON(error.localizedDescription) }
 
         guard let root = json as? [String: Any] else {

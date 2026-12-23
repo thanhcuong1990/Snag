@@ -38,4 +38,12 @@ class ImageNormalizationTests: XCTestCase {
             XCTAssertEqual(CGFloat(cgImage.height), parsedImage.size.height)
         }
     }
+
+    @MainActor
+    func testSummaryOfAnImageLargerThanAnIntHolds() throws {
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="1e30" height="1e30"><rect width="1" height="1"/></svg>"#
+        let image = try XCTUnwrap(DataRepresentationParser.parse(data: Data(svg.utf8), contentType: "image/svg+xml"))
+        XCTAssertTrue(image is DataImageRepresentation)
+        XCTAssertTrue(BodySummary.text(image).contains("×"))
+    }
 }

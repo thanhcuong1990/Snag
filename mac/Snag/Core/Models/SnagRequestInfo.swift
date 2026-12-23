@@ -163,14 +163,26 @@ final class SnagRequestInfo: Codable, Sendable {
             responseHeaders: try container.decodeIfPresent([String: String].self, forKey: .responseHeaders),
             responseData: try container.decodeIfPresent(String.self, forKey: .responseData),
             statusCode: statusCode,
-            startDate: try container.decodeIfPresent(Date.self, forKey: .startDate),
-            endDate: try container.decodeIfPresent(Date.self, forKey: .endDate),
+            startDate: try Self.date(in: container, forKey: .startDate),
+            endDate: try Self.date(in: container, forKey: .endDate),
             responseBodyTruncated: try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated),
             mockId: try container.decodeIfPresent(String.self, forKey: .mockId),
             simulated: try container.decodeIfPresent(String.self, forKey: .simulated),
             resentFrom: try container.decodeIfPresent(String.self, forKey: .resentFrom),
             error: try container.decodeIfPresent(String.self, forKey: .error)
         )
+    }
+
+    /// Durations in milliseconds overflow an Int for dates further away than this.
+    private static let maxDateInterval: TimeInterval = 1e14
+
+    private static func date(in container: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) throws -> Date? {
+        guard let date = try container.decodeIfPresent(Date.self, forKey: key) else { return nil }
+        guard abs(date.timeIntervalSinceReferenceDate) <= maxDateInterval else {
+            throw DecodingError.dataCorruptedError(
+                forKey: key, in: container, debugDescription: "The date \(date.timeIntervalSince1970) is out of range.")
+        }
+        return date
     }
 
     func encode(to encoder: Encoder) throws {

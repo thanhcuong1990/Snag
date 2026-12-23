@@ -77,7 +77,7 @@ struct MockRuleDraft: Equatable {
         headers = rule.headers.keys.sorted { $0.lowercased() < $1.lowercased() }
             .map { "\($0): \(rule.headers[$0] ?? "")" }.joined(separator: "\n")
         if let text = String(data: rule.body, encoding: .utf8) {
-            body = Self.pretty(text)
+            body = JSONText.pretty(rule.body) ?? text
         } else {
             body = ""
             binaryBody = rule.body
@@ -111,49 +111,5 @@ struct MockRuleDraft: Equatable {
         rule.fillContentType()
         try rule.validate()
         return rule
-    }
-
-    /// Indents JSON and keeps the order of its keys. Other text is returned as it is.
-    private static func pretty(_ text: String) -> String {
-        guard let first = text.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
-              (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil else { return text }
-        var result = ""
-        var depth = 0
-        var inString = false, escaped = false
-        var characters = Array(text)[...]
-        func newline() { result += "\n" + String(repeating: "  ", count: depth) }
-        while let character = characters.popFirst() {
-            if inString {
-                result.append(character)
-                if escaped { escaped = false } else if character == "\\" { escaped = true } else if character == "\"" { inString = false }
-                continue
-            }
-            switch character {
-            case "\"":
-                inString = true
-                result.append(character)
-            case "{", "[":
-                result.append(character)
-                characters = characters.drop(while: \.isWhitespace)
-                if let next = characters.first, next == "}" || next == "]" {
-                    result.append(characters.removeFirst())
-                } else {
-                    depth += 1
-                    newline()
-                }
-            case "}", "]":
-                depth -= 1
-                newline()
-                result.append(character)
-            case ",":
-                result.append(character)
-                newline()
-            case ":":
-                result += ": "
-            default:
-                if !character.isWhitespace { result.append(character) }
-            }
-        }
-        return result
     }
 }

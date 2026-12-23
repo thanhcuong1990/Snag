@@ -52,4 +52,10 @@ final class JSONTextTests: XCTestCase {
         let curl = try XCTUnwrap(info.toCurlCommand())
         XCTAssertTrue(curl.contains("token=••••••••lue1&q=a%20b"), curl)
     }
+
+    func testUTF16WithoutAByteOrderMarkIsReadAsCharacters() throws {
+        // “∀” is 0x2200, so its bytes hold an ASCII quote.
+        let data = try XCTUnwrap("[\"\u{2200}}}}\"]".data(using: .utf16LittleEndian))
+        XCTAssertEqual(JSONText.pretty(data), "[\n  \"\u{2200}}}}\"\n]")
+    }
 }

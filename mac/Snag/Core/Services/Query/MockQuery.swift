@@ -28,7 +28,7 @@ enum MockQuery: Equatable, Sendable {
 
     /// Nil when the query's command is not about mocks.
     static func parse(_ data: Data) throws(QueryError) -> MockQuery? {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: data), let fields = object as? [String: Any],
               let command = (fields["command"] as? String)?.lowercased(), commandNames.contains(command) else { return nil }
         let reader = FieldReader(fields: fields)
         switch command {

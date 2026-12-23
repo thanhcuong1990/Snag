@@ -20,7 +20,7 @@ enum SimulationQuery: Equatable, Sendable {
 
     /// Nil when the query's command is not one of these.
     static func parse(_ data: Data, now: Date) throws(QueryError) -> SimulationQuery? {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: data), let fields = object as? [String: Any],
               let command = (fields["command"] as? String)?.lowercased(), commandNames.contains(command) else { return nil }
         let reader = FieldReader(fields: fields)
         switch command {

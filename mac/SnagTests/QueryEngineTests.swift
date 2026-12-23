@@ -79,6 +79,7 @@ final class QueryEngineTests: XCTestCase {
     }
 
     func testParsesRelativeAndAbsoluteSince() throws {
+        XCTAssertThrowsError(try QueryRequest.parseSince("infs", now: Date()))
         XCTAssertEqual(try parse(#"{"command":"logs","since":"5m"}"#).since, now.addingTimeInterval(-300))
         XCTAssertEqual(try parse(#"{"command":"logs","since":"2027-01-15T08:00:00Z"}"#).since,
                        try Date.ISO8601FormatStyle().parse("2027-01-15T08:00:00Z"))

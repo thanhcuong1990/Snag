@@ -94,4 +94,30 @@ final class APIShapeTests: XCTestCase {
         try await library.save()
         XCTAssertEqual(try Data(contentsOf: url), Data("newer format".utf8))
     }
+
+    func testDeeplyNestedBodiesDoNotOverflowTheStack() async {
+        func body(_ depth: Int, _ value: Int) -> Data {
+            Data((String(repeating: "{\"a\":", count: depth) + "\(value)" + String(repeating: "}", count: depth)).utf8)
+        }
+        func call(_ data: Data) -> RunComparison.Call {
+            RunComparison.Call(id: "1", info: SnagRequestInfo(
+                url: "https://a.com/x", requestMethod: .get, responseHeaders: ["Content-Type": "application/json"],
+                responseData: data.base64EncodedString(), statusCode: "200"))
+        }
+        for depth in [128, 510] {
+            await Task.detached {
+                if let value = JSONValue(data: body(depth, 1)) {
+                    XCTAssertEqual(APIShape(value).responses, 1)
+                    XCTAssertFalse(value.text.isEmpty)
+                }
+                _ = RunComparison(a: [call(body(depth, 1))], b: [call(body(depth, 2))], rules: SecretRules())
+                _ = call(body(depth, 1)).info.masked(SecretRules())
+                _ = JSONText.pretty(body(depth, 1))
+            }.value
+        }
+        XCTAssertNotNil(JSONValue(data: body(128, 1)))
+        XCTAssertNil(JSONValue(data: body(510, 1)))
+        let brackets = String(repeating: "[", count: 300)
+        XCTAssertNotNil(JSONValue(data: Data("[\"\\\"\(brackets)\"]".utf8)), "brackets inside a string are not nesting")
+    }
 }

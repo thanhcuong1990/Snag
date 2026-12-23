@@ -9,9 +9,9 @@ enum JSONValue: Equatable, Sendable {
     case bool(Bool)
     case null
 
-    /// Nil when `data` is not JSON.
+    /// Nil when `data` is not JSON or is nested too deeply.
     nonisolated init?(data: Data) {
-        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+        guard let object = try? JSONSerialization.boundedObject(with: data, options: [.fragmentsAllowed]) else {
             return nil
         }
         self.init(object as AnyObject)

@@ -51,7 +51,7 @@ struct QueryRequest: Equatable, Sendable {
     static func parse(_ data: Data, now: Date) throws(QueryError) -> QueryRequest {
         let object: Any
         do {
-            object = try JSONSerialization.jsonObject(with: data)
+            object = try JSONSerialization.boundedObject(with: data)
         } catch {
             throw .badRequest("The query is not valid JSON: \(error.localizedDescription)")
         }
@@ -131,7 +131,7 @@ struct QueryRequest: Equatable, Sendable {
     /// Accepts an ISO 8601 time or an age such as `90s`, `5m`, `2h` or `1d`.
     static func parseSince(_ text: String, now: Date) throws(QueryError) -> Date {
         let units: [Character: Double] = ["s": 1, "m": 60, "h": 3_600, "d": 86_400]
-        if let unit = text.last, let seconds = units[unit], let amount = Double(text.dropLast()), amount >= 0 {
+        if let unit = text.last, let seconds = units[unit], let amount = Double(text.dropLast()), amount >= 0, amount.isFinite {
             return now.addingTimeInterval(-amount * seconds)
         }
         let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)

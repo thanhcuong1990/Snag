@@ -17,7 +17,7 @@ struct ResendQuery: Equatable, Sendable {
 
     /// Nil when the query's command is not `resend`.
     static func parse(_ data: Data) throws(QueryError) -> ResendQuery? {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: data), let fields = object as? [String: Any],
               (fields["command"] as? String)?.lowercased() == commandName else { return nil }
         let reader = FieldReader(fields: fields)
         try reader.allow(["id", "method", "url", "headers", "body", "maxBodyBytes", "reveal"])

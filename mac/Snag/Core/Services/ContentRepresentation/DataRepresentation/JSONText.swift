@@ -5,9 +5,9 @@ enum JSONText {
 
     /// Nil when `data` is not a JSON object or array.
     nonisolated static func pretty(_ data: Data) -> String? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) else { return nil }
-        if String(data: data, encoding: .utf8) != nil { return layOut(Array(data)) }
-        // JSON can also arrive as UTF-16 or UTF-32.
+        guard let object = try? JSONSerialization.boundedObject(with: data) else { return nil }
+        // JSON can also arrive as UTF-16 or UTF-32, whose zero bytes are valid UTF-8 too.
+        if !data.contains(0), String(data: data, encoding: .utf8) != nil { return layOut(Array(data)) }
         guard let encoded = try? JSONSerialization.data(withJSONObject: object) else { return nil }
         return layOut(Array(encoded))
     }

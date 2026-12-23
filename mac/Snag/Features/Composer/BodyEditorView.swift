@@ -87,14 +87,14 @@ struct BodyEditorView: View {
     private var canFormatJSON: Bool {
         guard let str = currentBodyString(), !str.isEmpty else { return false }
         let sanitized = Self.sanitizeSmartQuotes(str)
-        return (try? JSONSerialization.jsonObject(with: Data(sanitized.utf8),
+        return (try? JSONSerialization.boundedObject(with: Data(sanitized.utf8),
                                                    options: [.fragmentsAllowed])) != nil
     }
 
     private func formatJSON() {
         guard let str = currentBodyString() else { return }
         let sanitized = Self.sanitizeSmartQuotes(str)
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(sanitized.utf8),
+        guard let obj = try? JSONSerialization.boundedObject(with: Data(sanitized.utf8),
                                                           options: [.fragmentsAllowed]),
               let pretty = try? JSONSerialization.data(withJSONObject: obj,
                                                        options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]),

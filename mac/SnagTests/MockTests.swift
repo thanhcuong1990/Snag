@@ -164,4 +164,11 @@ final class MockTests: XCTestCase {
         edited.headers = "X-Test"
         XCTAssertTrue(message { _ = try edited.makeRule() }?.contains("no colon") == true)
     }
+
+    @MainActor func testABodyWhoseStringStartsWithACombiningMarkOpensInTheEditor() {
+        let rule = MockRule(
+            target: .init(bundleId: "a", deviceId: "b"), url: "https://a.com", statusCode: 200, headers: [:],
+            body: Data("{\"a\":\"\u{0301}}}}\"}".utf8), delayMs: 0)
+        XCTAssertEqual(Array(MockRuleDraft(rule).body.unicodeScalars), Array("{\n  \"a\": \"\u{0301}}}}\"\n}".unicodeScalars))
+    }
 }
