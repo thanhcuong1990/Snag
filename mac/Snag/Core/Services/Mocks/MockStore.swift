@@ -19,6 +19,9 @@ final class MockStore: ObservableObject {
 
     var onCount: Int { rules.count(where: \.isOn) }
 
+    /// Rules that go before the listed ones for as long as a run needs them, by client key. Never saved.
+    private var temporary: [String: MockRule] = [:]
+
     private let fileURL: URL
     private let send: ([MockRuleMessage], String) -> Void
     /// False when the file could not be read, so saving does not replace it.
@@ -66,9 +69,15 @@ final class MockStore: ObservableObject {
         commit(Set(removed.map(\.target.clientKey)))
     }
 
+    /// Nil removes it.
+    func setTemporary(_ rule: MockRule?, clientKey: String) {
+        temporary[clientKey] = rule
+        push(clientKey)
+    }
+
     /// Sends an app that has just connected the rules that are on for it.
     func appConnected(clientKey: String) {
-        guard rules.contains(where: { $0.isOn && $0.target.clientKey == clientKey }) else { return }
+        guard temporary[clientKey] != nil || rules.contains(where: { $0.isOn && $0.target.clientKey == clientKey }) else { return }
         push(clientKey)
     }
 
@@ -81,7 +90,8 @@ final class MockStore: ObservableObject {
     }
 
     private func push(_ clientKey: String) {
-        send(rules.filter { $0.isOn && $0.target.clientKey == clientKey }.map(MockRuleMessage.init), clientKey)
+        let own = rules.filter { $0.isOn && $0.target.clientKey == clientKey }
+        send(((temporary[clientKey].map { [$0] } ?? []) + own).map(MockRuleMessage.init), clientKey)
     }
 
     private func load() {

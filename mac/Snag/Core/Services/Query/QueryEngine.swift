@@ -321,6 +321,8 @@ private struct RequestRow: Encodable {
     let resentFrom: String?
     /// Why the request failed.
     let error: String?
+    /// The app's function that sent the request.
+    let sentBy: String?
     let app: String?
     let bundleId: String?
     let device: String
@@ -352,6 +354,7 @@ private struct RequestRow: Encodable {
         simulated = info.simulated
         resentFrom = info.resentFrom
         error = secrets.flatMap { rules in info.error.map { SecretMasking.maskText($0, rules: rules) } } ?? info.error
+        sentBy = CallSite.main(info.caller)?.title
         app = packet.app
         bundleId = packet.bundleId
         self.device = device.name
@@ -368,6 +371,8 @@ private struct ComparisonResult: Encodable {
 
 private struct RequestDetail: Encodable {
     let summary: RequestRow
+    /// The app's functions that led to the request, innermost first.
+    let callers: [CallSite]
     let requestHeaders: [String: String]
     let responseHeaders: [String: String]
     let requestBody: QueryBody?
@@ -377,6 +382,7 @@ private struct RequestDetail: Encodable {
     /// `secrets` nil shows the request as captured.
     init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date, secrets: SecretRules?) {
         summary = RequestRow(packet: packet, device: device, now: now, secrets: secrets)
+        callers = CallSite.all(packet.info.caller)
         let info = secrets.map(packet.info.masked) ?? packet.info
         requestHeaders = info.requestHeaders ?? [:]
         responseHeaders = info.responseHeaders ?? [:]

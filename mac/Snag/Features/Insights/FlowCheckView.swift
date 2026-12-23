@@ -29,9 +29,16 @@ struct FlowCheckView: View {
             Text(check.passed ? "Nothing went wrong".localized : check.problems == 1 ? "1 check failed".localized
                 : "%d checks failed".localized(with: check.problems))
                 .font(.snag(.title, .semibold))
+                .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            ToolbarMenu(title: "Save as Test".localized) {
+                ForEach(FlowTest.Language.allCases, id: \.self) { language in
+                    Button(language.title + "…") { InsightsController.shared.saveTest(language) }
+                }
+            }
+            .help("Save this run as a unit test that gets the recorded answers and needs no network".localized)
         }
         .padding(12)
-        .accessibilityElement(children: .combine)
     }
 }
 

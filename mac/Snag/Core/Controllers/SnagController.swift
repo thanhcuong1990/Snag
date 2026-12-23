@@ -142,6 +142,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
             entry.device.setConnected(clientKeys.contains(clientKey))
         }
         connectedClients = clientKeys
+        BreakRun.shared.connectionsChanged(clientKeys)
     }
 
     func didGetPacket(publisher: SnagPublisher, packet: SnagPacket) {
@@ -156,6 +157,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
             self.packetUpdatedPublisher.send(packet)
         }
         noteFailure(packet)
+        BreakRun.shared.record(packet)
 
         // A fixture holds what the app received.
         if packet.requestInfo?.resentFrom == nil { FixtureCaptureService.shared.record(packet) }

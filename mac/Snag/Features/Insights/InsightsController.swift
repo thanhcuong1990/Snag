@@ -41,6 +41,8 @@ final class InsightsController: NSObject, ObservableObject {
             refresh()
         }
     }
+    /// A spec is being drafted.
+    @Published private(set) var isDrafting = false
     @Published private(set) var count = 0
 
     private var window: NSWindow?
@@ -138,6 +140,82 @@ final class InsightsController: NSObject, ObservableObject {
     }
 
     func forgetSpec() { specURL = nil }
+
+    /// Saves the run as a unit test that needs no network.
+    func saveTest(_ language: FlowTest.Language) {
+        let calls = run.calls(RunFilter(url: search)), rules = SecretVisibility.shared.rules
+        Task {
+            do {
+                let test = try await Task.detached(priority: .userInitiated) { try FlowTest(calls, language: language, rules: rules) }.value
+                save(test)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    private func save(_ test: FlowTest) {
+        let panel = NSSavePanel()
+        panel.title = "Save as Test".localized
+        let left = test.skipped == 0 ? "" : " " + "%d requests without a complete answer, or whose answer Snag changed, are left out.".localized(with: test.skipped)
+        panel.message = "A folder with a test and %d recorded answers. Tokens, passwords and cookies are hidden.".localized(with: test.calls) + left
+        panel.nameFieldStringValue = "RecordedFlow"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                // The panel asked before replacing. The old folder goes to the Trash, because it can hold edited tests.
+                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+                try test.write(to: url)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    /// Writes the endpoints that the chosen spec does not have, or all of them when none is chosen, to a file.
+    func draftSpec() {
+        guard !isDrafting else { return }
+        isDrafting = true
+        let calls = run.calls(RunFilter(url: search)), title = run.source?.project.projectName ?? "API", specURL = specURL
+        Task {
+            defer { isDrafting = false }
+            do {
+                let draft = try await Task.detached(priority: .userInitiated) {
+                    SpecDraft(calls, title: title, missingFrom: try specURL.map { try OpenAPISpecFile.shared.load($0).spec })
+                }.value
+                if draft.endpoints.isEmpty { nothingToDraft(hasSpec: specURL != nil) } else { save(draft) }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    private func nothingToDraft(hasSpec: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "Nothing to draft".localized
+        alert.informativeText = hasSpec
+            ? "The spec already has every endpoint the app called on its servers.".localized
+            : "Snag has no answered API request from this app yet.".localized
+        alert.runModal()
+    }
+
+    private func save(_ draft: SpecDraft) {
+        let panel = NSSavePanel()
+        panel.title = "Save Draft".localized
+        panel.message = (draft.endpoints.count == 1 ? "1 endpoint, with names and types but no values. Review it before you use it.".localized
+            : "%d endpoints, with names and types but no values. Review them before you use them.".localized(with: draft.endpoints.count))
+        panel.allowedContentTypes = [.yaml]
+        panel.nameFieldStringValue = "openapi-draft.yaml"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try draft.yaml.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
 
     /// The report of the open tab, with secrets hidden even while the window shows them.
     func copyReport() {

@@ -135,6 +135,13 @@ struct OpenAPISpec: Sendable {
         return isListed ? .undocumented : .otherServer
     }
 
+    /// The path the spec's server puts before an endpoint that is missing from the spec. Nil when it is there, or on another server.
+    func basePath(ofMissing method: String, url: String) -> [String]? {
+        guard case .undocumented = match(method: method, url: url), let components = URLComponents(string: url) else { return nil }
+        let parts = components.percentEncodedPath.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
+        return basePaths.first { parts.starts(with: $0) } ?? []
+    }
+
     /// What `value` stands for, following `$ref`.
     func resolve(_ value: JSONValue) -> JSONValue { Self.resolve(value, references) }
 

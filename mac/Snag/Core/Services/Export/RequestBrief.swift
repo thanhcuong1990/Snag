@@ -33,6 +33,8 @@ enum RequestBrief {
         if let source = source(app: app, bundleId: bundleId, device: device) {
             lines.append("- From: \(source)")
         }
+        let callers = CallSite.all(info.caller)
+        if !callers.isEmpty { lines.append("- Sent by, innermost first: \(callers.map { "`\($0.title)`" }.joined(separator: " ← "))") }
         lines.append("- Snag link: \(RequestLink.url(for: id).absoluteString)")
 
         appendHeaders("Request headers", info.requestHeaders, to: &lines)

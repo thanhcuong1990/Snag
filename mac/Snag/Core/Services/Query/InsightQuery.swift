@@ -7,7 +7,9 @@ struct InsightQuery: Equatable, Sendable {
         case check, events
         case apiChanges = "api_changes"
         case specCheck = "spec_check"
+        case specDraft = "spec_draft"
         case flowCheck = "flow_check"
+        case flowTest = "flow_test"
     }
 
     var command: Command
@@ -19,8 +21,12 @@ struct InsightQuery: Equatable, Sendable {
     var spec: String?
     /// Also list fields that the spec does not have.
     var showExtra = false
+    /// Draft every endpoint, also the ones the spec has.
+    var draftsAll = false
     /// What a checked flow must have sent.
     var expecting = FlowCheck.Expectations()
+    /// The language to write a recorded flow’s test in.
+    var language: FlowTest.Language?
     var limit: Int?
     var reveal = false
 
@@ -34,7 +40,9 @@ struct InsightQuery: Equatable, Sendable {
         let own: [String] = switch command {
         case .events: ["search"]
         case .specCheck: ["spec", "showExtra"]
+        case .specDraft: ["spec", "all"]
         case .flowCheck: ["spec", "expectEvents", "expectUrls"]
+        case .flowTest: ["language"]
         case .check, .apiChanges: []
         }
         try reader.allow(Set(["bundle", "device", "since", "until", "url", "limit", "reveal"]).union(own))
@@ -44,8 +52,15 @@ struct InsightQuery: Equatable, Sendable {
         query.search = try reader.string("search")
         query.spec = try reader.string("spec")
         query.showExtra = try reader.bool("showExtra") ?? false
+        query.draftsAll = try reader.bool("all") ?? false
         query.expecting.events = try reader.strings("expectEvents")
         query.expecting.urls = try reader.strings("expectUrls")
+        if command == .flowTest {
+            guard let language = try reader.string("language").flatMap(FlowTest.Language.init) else {
+                throw .badRequest("“language” must be swift or kotlin.")
+            }
+            query.language = language
+        }
         query.limit = try reader.integer("limit", in: 1...QueryRequest.maxLimit)
         query.reveal = try reader.bool("reveal") ?? false
         return query
@@ -79,12 +94,23 @@ extension QueryEngine {
                 source: run.summary, spec: .init(path: file.path, title: spec.title, endpoints: spec.operationCount),
                 requests: check.requests, checked: check.checked, extraFields: check.extraFields,
                 findings: findings.prefix(limit).map(SpecResult.Row.init), omitted: max(0, findings.count - limit)))
+        case .specDraft:
+            if query.draftsAll, query.spec != nil { throw .badRequest("“all” drafts every endpoint, so it takes no “spec”.") }
+            let spec = query.draftsAll ? nil : try spec(for: query)
+            let draft = SpecDraft(run.calls, title: run.summary.app ?? "API", missingFrom: spec?.spec)
+            return Self.encode(DraftResult(
+                source: run.summary, missingFrom: spec?.file.path, endpoints: draft.endpoints, graphQL: draft.graphQL, yaml: draft.yaml))
         case .flowCheck:
             let spec = try spec(for: query).map { FlowCheck.Spec.checked(SpecCheck(run.calls, spec: $0.spec)) } ?? .none
             let check = FlowCheck(
                 run.calls, rules: snapshot.secrets, spec: spec, changes: changes,
                 expecting: query.expecting, limit: query.limit ?? FlowCheck.defaultLimit)
             return Self.encode(FlowResult(source: run.summary, passed: check.passed, steps: check.steps.map(FlowResult.Row.init)))
+        case .flowTest:
+            guard let language = query.language else { throw .badRequest("“language” must be swift or kotlin.") }
+            let test: FlowTest
+            do { test = try FlowTest(run.calls, language: language, rules: snapshot.secrets) } catch { throw .badRequest(error.localizedDescription) }
+            return Self.encode(TestResult(source: run.summary, calls: test.calls, skipped: test.skipped, files: test.files.map(TestResult.File.init)))
         case .apiChanges:
             throw .badRequest("“api_changes” is answered from what Snag learned, not from a snapshot.")
         }
@@ -154,6 +180,39 @@ extension QueryEngine {
         let extraFields: Int
         let findings: [Row]
         let omitted: Int
+    }
+
+    private struct TestResult: Encodable {
+
+        struct File: Encodable {
+            let path: String
+            let text: String?
+            /// For a file that is not text.
+            let base64: String?
+
+            init(_ file: FlowTest.File) {
+                path = file.path
+                text = String(data: file.data, encoding: .utf8)
+                base64 = text == nil ? file.data.base64EncodedString() : nil
+            }
+        }
+
+        let source: RunSummary
+        let calls: Int
+        /// Requests left out, because they have no complete answer or Snag changed it.
+        let skipped: Int
+        let files: [File]
+    }
+
+    private struct DraftResult: Encodable {
+        let source: RunSummary
+        /// The spec whose missing endpoints were drafted. Nil when every endpoint was.
+        let missingFrom: String?
+        let endpoints: [SpecDraft.Endpoint]
+        /// GraphQL requests, which were left out.
+        let graphQL: Int
+        /// Empty when there was nothing to draft.
+        let yaml: String
     }
 
     private struct CheckResult: Encodable {

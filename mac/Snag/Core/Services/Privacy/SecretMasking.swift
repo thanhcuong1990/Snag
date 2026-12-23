@@ -269,6 +269,7 @@ extension SnagRequestInfo {
             simulated: simulated,
             resentFrom: resentFrom,
             error: error.map { SecretMasking.maskText($0, rules: rules) },
+            caller: caller,
             requestBodyByteCount: requestBodyByteCount,
             responseDataByteCount: responseDataByteCount)
     }

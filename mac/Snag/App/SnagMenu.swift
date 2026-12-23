@@ -213,6 +213,14 @@ class SnagMenu {
         mocksItem.target = MocksWindowController.shared
         captureMenu.addItem(mocksItem)
 
+        let breakItem = NSMenuItem(title: "Break My App…".localized, action: #selector(BreakController.show(_:)), keyEquivalent: "")
+        breakItem.target = BreakController.shared
+        captureMenu.addItem(breakItem)
+
+        let storyItem = NSMenuItem(title: "Flow Story…".localized, action: #selector(StoryController.show(_:)), keyEquivalent: "")
+        storyItem.target = StoryController.shared
+        captureMenu.addItem(storyItem)
+
         let runsItem = NSMenuItem(title: "Compare Runs…".localized,
                                   action: #selector(RunComparisonController.show(_:)),
                                   keyEquivalent: "")

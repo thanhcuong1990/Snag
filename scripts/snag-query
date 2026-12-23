@@ -28,6 +28,11 @@ Usage:
   snag-query api-changes [--bundle ID] [--since 1d|ISO] [--url TEXT] [--limit N] [--json]
   snag-query spec-check [--spec FILE] [--bundle ID] [--device NAME|ID] [--since 5m|ISO]
                       [--until 1m|ISO] [--url TEXT] [--show-extra] [--limit N] [--json]
+  snag-query spec-draft [--spec FILE | --all] [--bundle ID] [--device NAME|ID] [--since 5m|ISO]
+                      [--until 1m|ISO] [--url TEXT] [--output FILE] [--json]
+  snag-query flow-test --language swift|kotlin --output FOLDER [--bundle ID]
+                      [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO] [--url TEXT] [--json]
+  snag-query story    start [--bundle ID] [--device NAME|ID] [--replace] | status | stop | save --output FOLDER [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
   snag-query wait     [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
@@ -40,6 +45,10 @@ Usage:
                       [--header 'Name: value']... [--body TEXT|@FILE] [--json]
   snag-query mock list [--json]
   snag-query mock on|off|remove (ID|all) [--json]
+  snag-query break start ID [--change null,missing,empty,long,negative,unknown,type]
+                      [--field TEXT] [--limit N] [--settle SECONDS] [--json]
+  snag-query break status|skip|stop [--json]
+  snag-query break mark NOTE [--number N] [--json]
   snag-query bad-day on  --bundle ID [--device NAME|ID] [--url PATTERN] [--delay MS]
                       [--lost PERCENT] [--errors PERCENT] [--status 500,503] [--json]
   snag-query bad-day off --bundle ID [--device NAME|ID] [--json]
@@ -105,6 +114,24 @@ endpoints and statuses it does not have. Fields it does not have are counted, an
 with --show-extra. Without --spec it uses the file chosen
 in Snag. Formats, patterns, lengths and what the app sends are not checked.
 
+spec-draft writes an OpenAPI 3 file for the endpoints the app called that the spec does
+not have, or for all of them with --all or when no spec is chosen. It holds names and
+types, no values. Review it: it knows only what was seen.
+
+flow-test saves one run of a flow as a unit test in a new folder: the recorded answers, with
+secrets hidden, and the code that gives them to the app's own code without a network
+(URLProtocol and XCTest, or an OkHttp interceptor and JUnit). It passes as it is; put the
+code to test in the marked line. For Kotlin, move the files in resources to the test resources.
+
+story start records what is on an app's screen, beside the requests and analytics events it
+sends, until story stop. story save writes the pictures, story.md and story.html to a new
+folder. Pictures show everything on the app's screen. The app needs the latest Snag SDK.
+
+break start changes one field of a captured JSON response each time the app asks for
+that endpoint again: null, missing, empty or a long text. After each it looks whether the
+app keeps running. Load the endpoint in the app until break status says finished, and open
+the app again when it stopped. break mark notes a problem you see on the screen.
+
 bad-day makes one app's requests slow or fail. session save keeps the responses of
 a flow, and session replay answers the app from them instead of the server, in the
 same order. A request that is not in the session fails, or goes to the server with
@@ -126,6 +153,7 @@ Exit codes: 0 ok, 1 the app refused the query or a wait ran out, 2 usage error, 
 """
 
 import argparse
+import base64
 import json
 import os
 import socket
@@ -236,6 +264,9 @@ def print_request(detail):
     if summary.get("error"):
         print(f"error {summary['error']}")
     print(f"started {summary['time']}, received {summary['receivedAt']}")
+    callers = [f"{row['name']}{' (' + row['line'] + ')' if row.get('line') else ''}" for row in detail["callers"]]
+    if callers:
+        print("sent by " + "\n     <- ".join(callers))
     print(f"link {summary['link']}")
     if summary.get("serverRequestId"):
         print(f"server request id {summary['serverRequestId']}")
@@ -434,6 +465,54 @@ def print_spec_check(result):
         print(f"{result['extraFields']} field(s) are not in the spec (--show-extra lists them)")
 
 
+def print_spec_draft(result):
+    # Only the file goes to standard output, so it can be piped.
+    print(result.get("yaml", ""), end="")
+    names = [f"{row['method']} {row['path']}  ({row['requests']} request(s))" for row in result["endpoints"]]
+    missing = f" missing from {result['missingFrom']}" if result.get("missingFrom") else ""
+    print("\n".join([f"{len(names)} endpoint(s){missing}"] + names), file=sys.stderr)
+    if result["graphQL"]:
+        print(f"{result['graphQL']} GraphQL request(s) left out, because OpenAPI cannot describe them", file=sys.stderr)
+
+
+def write_files(result, folder):
+    """Writes the files into a new folder, and leaves only their paths in the result."""
+    folder = os.path.abspath(folder)
+    os.makedirs(folder)
+    for file in result["files"]:
+        path = os.path.join(folder, file["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(file["text"].encode() if file.get("text") is not None else base64.b64decode(file["base64"]))
+    result["folder"] = folder
+    result["files"] = [file["path"] for file in result["files"]]
+
+
+def print_story(result):
+    if result["phase"] == "idle":
+        print("no story yet (story start records one)")
+        return
+    kinds = [item["kind"] for scene in result["scenes"] for item in scene["items"]]
+    print(f"{result['phase']}: {result['app']} on {result['device']}, {len(result['scenes'])} screen(s), "
+          f"{kinds.count('request')} request(s), {kinds.count('event')} event(s)")
+    if result.get("note"):
+        print(result["note"])
+    for scene in result["scenes"]:
+        seconds = f", {scene['seconds']:.1f}s" if scene.get("seconds") is not None else ""
+        print(f"{scene['number']}. {scene['time']}{seconds}  {scene['screen']}")
+        for item in scene["items"]:
+            print(f"  {'!' if item['failed'] else ' '} {'event ' if item['kind'] == 'event' else ''}{item['title']}  {item['detail']}  {item['requestId']}")
+    if result.get("folder"):
+        print(f"saved in {result['folder']}")
+
+
+def print_flow_test(result):
+    skipped = f", {result['skipped']} left out (no complete answer, or Snag changed it)" if result["skipped"] else ""
+    print(f"{result['calls']} recorded request(s){skipped}, in {result['folder']}")
+    for path in result["files"]:
+        print(f"  {path}")
+
+
 def print_simulations(result):
     for row in result["on"]:
         waiting = "" if row["appSeen"] else " (once the app connects)"
@@ -486,6 +565,25 @@ def print_runs(result):
     print("\nboth runs sent the same requests" if result["identical"] else f"\n{found['matching']} request(s) match")
     if found["ignored"]:
         print(f"{found['ignored']} difference(s) in values that change on every run left out (--show-ignored lists them)")
+
+
+def print_break(result):
+    if result["phase"] == "idle":
+        print("no run yet")
+        return
+    end = result["endpoint"]
+    print(f"{result['phase']}  {end['method']} {end['server']}{end['path']} in {result.get('app') or result['bundleId']}")
+    left_out = f", {result['omitted']} more left out by the limit" if result["omitted"] else ""
+    print(f"{result['tested']} of {result['total']} changes tried, {len(result['problems'])} with a problem{left_out}")
+    for row in result["problems"]:
+        asked = f", asked {row['requests']} times" if row["requests"] > 1 else ""
+        note = f": {row['note']}" if row.get("note") else ""
+        request = f"  {row['requestId']}" if row.get("requestId") else ""
+        print(f"  {row['outcome']:<8} #{row['number']} {row['what']}{asked}{note}{request}")
+    if result.get("current"):
+        print(f"now  #{result['current']['number']} {result['current']['what']}")
+    if result.get("next"):
+        print(f"next {result['next']}")
 
 
 def print_logs(rows):
@@ -542,6 +640,16 @@ def mock_query(args):
 def bad_day_query(args):
     args["on"] = args.pop("action") == "on"
     return {**args, "command": "bad_day"}
+
+
+def break_query(args):
+    command = "break_" + args.pop("action")
+    return {**args, "command": command}
+
+
+def story_query(args):
+    command = "story_" + args.pop("action")
+    return {**args, "command": command}
 
 
 def session_query(args):
@@ -601,20 +709,27 @@ def parser():
         if name == "compare-runs":
             runs.add_argument("--all-types", action="store_true", dest="allTypes")
             runs.add_argument("--limit", type=int)
-    for name in ("flow-check", "check", "events", "api-changes", "spec-check"):
+    for name in ("flow-check", "check", "events", "api-changes", "spec-check", "spec-draft", "flow-test"):
         sub = command(name)
         sub.add_argument("--bundle")
         for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
             sub.add_argument(flag)
-        sub.add_argument("--limit", type=int)
+        if name not in ("spec-draft", "flow-test"):
+            sub.add_argument("--limit", type=int)
         if name == "events":
             sub.add_argument("--search")
             sub.add_argument("--reveal", action="store_true")
-        if name in ("flow-check", "spec-check"):
+        if name in ("flow-check", "spec-check", "spec-draft"):
             sub.add_argument("--spec", type=os.path.abspath)
         if name == "flow-check":
             sub.add_argument("--expect-event", action="append", dest="expectEvents", metavar="NAME")
             sub.add_argument("--expect-url", action="append", dest="expectUrls", metavar="TEXT")
+        if name == "flow-test":
+            sub.add_argument("--language", required=True, choices=("swift", "kotlin"))
+            sub.add_argument("--output", required=True, metavar="FOLDER")
+        if name == "spec-draft":
+            sub.add_argument("--all", action="store_true")
+            sub.add_argument("--output", metavar="FILE")
         if name == "spec-check":
             sub.add_argument("--show-extra", action="store_true", dest="showExtra")
     logs = command("logs")
@@ -650,6 +765,23 @@ def parser():
     actions.add_parser("list")
     for action in actions.choices.values():
         action.add_argument("--json", action="store_true")
+    breaks = commands.add_parser("break").add_subparsers(dest="action", required=True)
+    for name in ("start", "status", "skip", "mark", "stop"):
+        breaks.add_parser(name).add_argument("--json", action="store_true")
+    breaks.choices["start"].add_argument("id")
+    breaks.choices["start"].add_argument("--change", type=lambda text: text.split(","), dest="changes", metavar="null,missing")
+    breaks.choices["start"].add_argument("--field")
+    breaks.choices["start"].add_argument("--limit", type=int)
+    breaks.choices["start"].add_argument("--settle", type=int, dest="settleSeconds", metavar="SECONDS")
+    breaks.choices["mark"].add_argument("note")
+    breaks.choices["mark"].add_argument("--number", type=int)
+    stories = commands.add_parser("story").add_subparsers(dest="action", required=True)
+    for name in ("start", "status", "stop", "save"):
+        stories.add_parser(name).add_argument("--json", action="store_true")
+    stories.choices["start"].add_argument("--bundle")
+    stories.choices["start"].add_argument("--device")
+    stories.choices["start"].add_argument("--replace", action="store_true")
+    stories.choices["save"].add_argument("--output", required=True, metavar="FOLDER")
     days = commands.add_parser("bad-day").add_subparsers(dest="action", required=True)
     for name in ("on", "off"):
         sub = days.add_parser(name)
@@ -689,6 +821,10 @@ PRINTERS = {
     "events": print_events,
     "api-changes": print_changes,
     "spec-check": print_spec_check,
+    "spec-draft": print_spec_draft,
+    "flow-test": print_flow_test,
+    "story": print_story,
+    "break": print_break,
     "bad-day": print_simulations,
     "session": print_simulations,
     "logs": print_logs,
@@ -834,6 +970,67 @@ MCP_TOOLS = [
      "properties": {**RUN, "spec": {"type": "string", "description": "Absolute path of the spec, one YAML or JSON file. "
                                                                      "Default: the one chosen in Snag."},
                     "showExtra": {"type": "boolean", "description": "Also list fields the spec does not have, with canBreak false."}}},
+    {"name": "snag_spec_draft", "command": "spec_draft",
+     "description": "Draft an OpenAPI 3 file (yaml) from one app's real requests: paths, parameters, bodies, statuses and types, "
+                    "without values. Covers the endpoints missing from the spec chosen in Snag or passed in spec, or every endpoint "
+                    "with all or when there is no spec. It knows only what was seen, so review types, required and enums before merging it.",
+     "properties": {**{key: value for key, value in RUN.items() if key != "limit"},
+                    "spec": {"type": "string", "description": "Absolute path of the spec that may lack endpoints."},
+                    "all": {"type": "boolean", "description": "Draft every endpoint the app called."}}},
+    {"name": "snag_flow_test", "command": "flow_test", "changes": True,
+     "description": "Save one run of a flow as a unit test in a new folder: its recorded answers with secrets hidden, and the code "
+                    "that gives them to the app's own code without a network. swift needs XCTest, kotlin needs OkHttp and JUnit 4. "
+                    "It passes as it is. Then move it into the project's tests, replace the marked replay line with the code "
+                    "that runs the flow, and assert its result. Pass since so it holds only that flow.",
+     "properties": {**{key: value for key, value in RUN.items() if key != "limit"},
+                    "language": {"type": "string", "enum": ["swift", "kotlin"], "description": "The test's language."},
+                    "output": {"type": "string", "description": "Absolute path of the folder to create. It must not exist yet."}},
+     "required": ["language", "output"]},
+    {"name": "snag_story_start", "command": "story_start", "changes": True,
+     "description": "Record a flow: what is on the app's screen, beside the requests and analytics events it sends. Then use the "
+                    "app, and end with snag_story_stop. Pictures show everything on the app's screen, so ask the user before "
+                    "recording an app with real people's data. Pass replace only when the last story may be lost.",
+     "properties": {"bundle": SCOPE["bundle"], "device": SCOPE["device"],
+                    "replace": {"type": "boolean", "description": "Remove the last story when it is not saved."}}},
+    {"name": "snag_story_status", "command": "story_status",
+     "description": "The recorded story so far: each screen with its time, and the requests and events sent while it was open. "
+                    "note says why pictures are missing. Save it to look at the pictures.",
+     "properties": {}},
+    {"name": "snag_story_stop", "command": "story_stop", "changes": True,
+     "description": "End the recording, and return the story like snag_story_status.", "properties": {}},
+    {"name": "snag_story_save", "command": "story_save", "changes": True,
+     "description": "Write the recorded story to a new folder: screens as JPEG files, story.md and story.html. Read the pictures "
+                    "to check what the app showed at each step.",
+     "properties": {"output": {"type": "string", "description": "Absolute path of the folder to create. It must not exist yet."}},
+     "required": ["output"]},
+    {"name": "snag_break_start", "command": "break_start", "changes": True,
+     "description": "Find responses that crash an app. Each time the app asks for the endpoint of a captured request, it gets "
+                    "the real response with one field changed, and Snag looks whether the app keeps running. Then make the "
+                    "app load the endpoint again and read snag_break_status, until phase is finished. When phase is reopen, "
+                    "open the app again. Look at the app's screen after each change too, and report what looks wrong with "
+                    "snag_break_mark. The request must be a success with a JSON body.",
+     "properties": {"id": {"type": "string", "description": "The request id from snag_requests."},
+                    "changes": {"type": "array", "items": {"type": "string",
+                                "enum": ["null", "missing", "empty", "long", "negative", "unknown", "type"]},
+                                "description": "Kinds of change. Default: null, missing, empty and long."},
+                    "field": {"type": "string", "description": "Only fields whose path contains this, e.g. price."},
+                    "limit": {"type": "integer", "description": "At most this many changes, up to 500. Default 40."},
+                    "settleSeconds": {"type": "integer", "description": "How long the app has to keep running after a change, 1 to 30. Default 3."}},
+     "required": ["id"]},
+    {"name": "snag_break_status", "command": "break_status",
+     "description": "How the Break My App run stands: what has to happen next, the change the app gets now, and which changes "
+                    "crashed the app. crashed means it came back as a new start; stopped means it is gone and has not come "
+                    "back. requests above 1 means the app asked again and again for one change.",
+     "properties": {}},
+    {"name": "snag_break_mark", "command": "break_mark", "changes": True,
+     "description": "Note something wrong on the app's screen, with the change the app got last.",
+     "properties": {"note": {"type": "string", "description": "What looks wrong, e.g. the price shows as NaN."},
+                    "number": {"type": "integer", "description": "The change's number, when it is not the last one."}},
+     "required": ["note"]},
+    {"name": "snag_break_skip", "command": "break_skip", "changes": True,
+     "description": "Go to the next change without a result for this one.", "properties": {}},
+    {"name": "snag_break_stop", "command": "break_stop", "changes": True,
+     "description": "End the run. The app gets the server's responses again, and the results stay.", "properties": {}},
     {"name": "snag_simulations", "command": "simulations",
      "description": "Which apps have a bad day or a replay on, and the saved sessions with their ids.",
      "properties": {}},
@@ -949,12 +1146,23 @@ def mcp_call(params):
     arguments = params.get("arguments") or {}
     if not isinstance(arguments, dict):
         return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
+    folder = None
+    if tool["command"] in ("flow_test", "story_save"):
+        arguments = dict(arguments)
+        folder = arguments.pop("output", None)
+        if not isinstance(folder, str) or not os.path.isabs(folder) or os.path.exists(folder):
+            return {"content": [{"type": "text", "text": "output must be the absolute path of a folder that does not exist yet."}], "isError": True}
     try:
         _, reply = ask({"command": tool["command"], **arguments})
     except Unreachable as error:
         return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     if not reply.get("ok"):
         return {"content": [{"type": "text", "text": reply["error"]["message"]}], "isError": True}
+    if folder:
+        try:
+            write_files(reply["result"], folder)
+        except OSError as error:
+            return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     text = json.dumps(reply["result"], indent=2, ensure_ascii=False)
     content = [{"type": "text", "text": text}]
     if reply.get("note"):
@@ -974,8 +1182,8 @@ def mcp_answer(message):
             "serverInfo": {"name": "snag", "version": "1"},
             "instructions": "The HTTP traffic and logs the Snag Mac app has captured from iOS and Android apps. "
                             "Start with snag_requests, then snag_request for one id. To check a change, use snag_wait "
-                            "while the action runs in the app. The snag_mock tools, snag_bad_day and snag_replay change what an app receives, and "
-                            "snag_resend sends a real request; snag_session_save and snag_session_remove change saved sessions; the others only read.",
+                            "while the action runs in the app. The snag_mock and snag_break tools, snag_bad_day and snag_replay change what an app receives, and "
+                            "snag_resend sends a real request; snag_flow_test and snag_story_save write a new folder; snag_story_start takes pictures of the app's screen; snag_session_save and snag_session_remove change saved sessions; the others only read.",
         }}
     if method == "ping":
         return {"result": {}}
@@ -1023,24 +1231,40 @@ def main():
     if args["command"] == "mcp":
         return serve_mcp()
     as_json = args.pop("json")
+    output = args.pop("output", None)
     query = {key: value for key, value in args.items() if value is not None}
     if args["command"] == "mock":
         query = mock_query(query)
+    elif args["command"] == "break":
+        query = break_query(query)
+    elif args["command"] == "story":
+        query = story_query(query)
     elif args["command"] == "bad-day":
         query = bad_day_query(query)
     elif args["command"] == "session":
         query = session_query(query)
-    elif args["command"] in ("compare-runs", "compare-events", "flow-check", "api-changes", "spec-check"):
+    elif args["command"] in ("compare-runs", "compare-events", "flow-check", "api-changes", "spec-check", "spec-draft", "flow-test"):
         query["command"] = args["command"].replace("-", "_")
     elif query.get("headers"):
         query["headers"] = dict(query["headers"])
+    writes_files = query["command"] in ("flow_test", "story_save")
+    if writes_files and os.path.exists(output):
+        print(f"snag-query: {output} already exists; choose a new folder", file=sys.stderr)
+        return 1
     try:
         raw, reply = ask(query)
     except Unreachable as error:
         print(f"snag-query: {error}", file=sys.stderr)
         return 3
+    if writes_files and reply.get("ok"):
+        write_files(reply["result"], output)
+        raw = json.dumps(reply, ensure_ascii=False)
     if as_json:
         print(raw.rstrip("\n"))
+    if args["command"] == "spec-draft" and output and reply.get("ok") and reply["result"]["yaml"]:
+        with open(output, "w", encoding="utf-8") as file:
+            file.write(reply["result"].pop("yaml"))
+        print(f"wrote {output}", file=sys.stderr)
     if not reply.get("ok"):
         if not as_json:
             print(f"snag-query: {reply['error']['message']}", file=sys.stderr)

@@ -33,6 +33,10 @@ class SnagDeviceController: NSObject, ObservableObject {
     @Published private(set) var supportsMocks: Bool?
     /// Nil until the app connects to this run of Snag.
     @Published private(set) var supportsSimulation: Bool?
+    /// Nil until the app connects to this run of Snag.
+    @Published private(set) var supportsScreenshots: Bool?
+    /// Which start of the app is connected. Nil from an older SDK.
+    private(set) var launchId: String?
     @Published var hostName: String?
     @Published var ipAddress: String?
     @Published var hostMachine: String?
@@ -226,7 +230,10 @@ class SnagDeviceController: NSObject, ObservableObject {
         case "hello":
             self.supportsMocks = control.appInfo?.supportsMocks ?? false
             self.supportsSimulation = control.appInfo?.supportsSimulation ?? false
+            self.supportsScreenshots = control.appInfo?.supportsScreenshots ?? false
+            self.launchId = control.appInfo?.launchId
             if let clientKey {
+                BreakRun.shared.appConnected(clientKey: clientKey, launchId: launchId)
                 MockStore.shared.appConnected(clientKey: clientKey)
                 SimulationStore.shared.appConnected(clientKey: clientKey)
             }
@@ -240,6 +247,8 @@ class SnagDeviceController: NSObject, ObservableObject {
                     userInfo: ["bundleId": control.appInfo?.bundleId as Any]
                 )
             }
+        case "screenshot":
+            if let clientKey, let screenshot = control.screenshot { StoryRecorder.shared.receive(screenshot, from: clientKey) }
         case "logStreamingStatusRequest":
             self.sendStreamingControl()
             if self.appInfo == nil {

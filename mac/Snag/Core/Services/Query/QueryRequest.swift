@@ -69,7 +69,8 @@ struct QueryRequest: Equatable, Sendable {
         }
         guard let command = Command(rawValue: commandName.lowercased()) else {
             let names = (Command.allCases.map(\.rawValue) + MockQuery.commandNames + [ResendQuery.commandName, RunQuery.commandName]
-                + InsightQuery.Command.allCases.map(\.rawValue) + SimulationQuery.commandNames).joined(separator: ", ")
+                + InsightQuery.Command.allCases.map(\.rawValue) + SimulationQuery.commandNames
+                + BreakQuery.commandNames + StoryQuery.commandNames).joined(separator: ", ")
             throw .badRequest("Unknown command “\(commandName)”. Use one of: \(names).")
         }
 

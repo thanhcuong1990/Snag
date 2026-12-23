@@ -21,6 +21,7 @@ struct RequestActions: View {
         }
         if !isSaved {
             Button("Mock Response…".localized) { MocksWindowController.shared.mock(packet) }
+            Button("Break My App…".localized) { BreakController.shared.open(packet) }
         }
         Divider()
         Button("Copy URL".localized) {

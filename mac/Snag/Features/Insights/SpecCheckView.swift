@@ -36,8 +36,12 @@ struct SpecCheckView: View {
         if controller.specURL == nil {
             EmptyMessage(
                 icon: "doc.text.magnifyingglass", title: "No API spec yet".localized,
-                detail: "Choose your server's OpenAPI file, and Snag lists the responses that differ from it.".localized) {
-                    Button("Choose Spec…".localized, action: controller.chooseSpec)
+                detail: "Choose your server's OpenAPI file, and Snag lists the responses that differ from it. Without one, Snag can draft it from the app's requests.".localized) {
+                    HStack(spacing: 8) {
+                        Button("Choose Spec…".localized, action: controller.chooseSpec)
+                        Button("Draft Spec…".localized, action: controller.draftSpec)
+                            .disabled(controller.count == 0 || controller.isDrafting)
+                    }
                 }
         } else if let check = controller.specCheck {
             let groups = groups
@@ -81,6 +85,11 @@ struct SpecCheckView: View {
             if let extra = controller.specCheck?.extraFields, extra > 0 {
                 Toggle("Show %d Extra Fields".localized(with: extra), isOn: $controller.showsExtraFields)
                     .help("Fields the server sends and the spec does not have. They seldom break an app.".localized)
+            }
+            if controller.specCheck?.findings.contains(where: { $0.mismatch.kind == .endpoint }) == true {
+                Button("Draft Missing Endpoints…".localized, action: controller.draftSpec)
+                    .disabled(controller.isDrafting)
+                    .help("Write the endpoints the spec does not have to a new file, from the app's requests.".localized)
             }
             Button("Stop Using".localized, action: controller.forgetSpec)
                 .help("Check against no spec. The file stays where it is.".localized)

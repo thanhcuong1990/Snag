@@ -20,4 +20,6 @@ struct SnagControl: Codable {
 
     /// The conditions the app runs under; replaces the ones sent before.
     var simulation: SimulationMessage?
+
+    var screenshot: ScreenshotMessage?
 }

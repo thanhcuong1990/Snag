@@ -37,6 +37,8 @@ final class SnagRequestInfo: Codable, Sendable {
     let resentFrom: String?
     /// Why the request failed. Nil when it did not, or when the app's SDK is older than 2.4.0.
     let error: String?
+    /// The app's functions that led to this request, innermost first, as the device named them.
+    let caller: [String]?
 
     let requestBodyByteCount: Int
     let responseDataByteCount: Int
@@ -108,6 +110,7 @@ final class SnagRequestInfo: Codable, Sendable {
         case simulated
         case resentFrom
         case error
+        case caller
     }
 
     init(url: String? = nil,
@@ -124,6 +127,7 @@ final class SnagRequestInfo: Codable, Sendable {
          simulated: String? = nil,
          resentFrom: String? = nil,
          error: String? = nil,
+         caller: [String]? = nil,
          requestBodyByteCount: Int? = nil,
          responseDataByteCount: Int? = nil) {
         self.url = url
@@ -140,6 +144,7 @@ final class SnagRequestInfo: Codable, Sendable {
         self.simulated = simulated
         self.resentFrom = resentFrom
         self.error = error
+        self.caller = caller
         self.requestBodyByteCount = requestBodyByteCount ?? storedRequestBody?.byteCount ?? 0
         self.responseDataByteCount = responseDataByteCount ?? storedResponseBody?.byteCount ?? 0
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
@@ -169,7 +174,8 @@ final class SnagRequestInfo: Codable, Sendable {
             mockId: try container.decodeIfPresent(String.self, forKey: .mockId),
             simulated: try container.decodeIfPresent(String.self, forKey: .simulated),
             resentFrom: try container.decodeIfPresent(String.self, forKey: .resentFrom),
-            error: try container.decodeIfPresent(String.self, forKey: .error)
+            error: try container.decodeIfPresent(String.self, forKey: .error),
+            caller: try container.decodeIfPresent([String].self, forKey: .caller)
         )
     }
 
@@ -201,5 +207,6 @@ final class SnagRequestInfo: Codable, Sendable {
         try container.encodeIfPresent(simulated, forKey: .simulated)
         try container.encodeIfPresent(resentFrom, forKey: .resentFrom)
         try container.encodeIfPresent(error, forKey: .error)
+        try container.encodeIfPresent(caller, forKey: .caller)
     }
 }

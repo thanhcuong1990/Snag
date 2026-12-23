@@ -32,6 +32,11 @@
 		C0FFEE0151A900000000004E /* TrafficCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000004F /* TrafficCheckTests.swift */; };
 		C0FFEE0151A900000000000D /* TrafficStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000000E /* TrafficStoreTests.swift */; };
 		C0FFEE0151A900000000000F /* MockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000010 /* MockTests.swift */; };
+		C0FFEE0151A90000000000B9 /* StoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000BA /* StoryTests.swift */; };
+		C0FFEE0151A90000000000B7 /* FlowTestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000B8 /* FlowTestTests.swift */; };
+		C0FFEE0151A90000000000B5 /* SpecDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000B6 /* SpecDraftTests.swift */; };
+		C0FFEE0151A90000000000B3 /* CallSiteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000B4 /* CallSiteTests.swift */; };
+		C0FFEE0151A90000000000B1 /* BreakTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000B2 /* BreakTests.swift */; };
 		A5C0FE922F18BAC1001B195F /* FixtureCaptureFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */; };
 		A5CF1A002F50000000000001 /* CurlImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5CF1A012F50000000000001 /* CurlImportTests.swift */; };
 		A5EF2A002F50000000000002 /* ExportRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5EF2A012F50000000000002 /* ExportRoundTripTests.swift */; };
@@ -87,6 +92,11 @@
 		C0FFEE0151A900000000004F /* TrafficCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrafficCheckTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000000E /* TrafficStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrafficStoreTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000010 /* MockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000BA /* StoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000B8 /* FlowTestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowTestTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000B6 /* SpecDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpecDraftTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000B4 /* CallSiteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallSiteTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000B2 /* BreakTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakTests.swift; sourceTree = "<group>"; };
 		A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureCaptureFilterTests.swift; sourceTree = "<group>"; };
 		A5CF1A012F50000000000001 /* CurlImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurlImportTests.swift; sourceTree = "<group>"; };
 		A5EF2A012F50000000000002 /* ExportRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportRoundTripTests.swift; sourceTree = "<group>"; };
@@ -218,6 +228,11 @@
 				C0FFEE0151A900000000004F /* TrafficCheckTests.swift */,
 				C0FFEE0151A900000000000E /* TrafficStoreTests.swift */,
 				C0FFEE0151A9000000000010 /* MockTests.swift */,
+				C0FFEE0151A90000000000BA /* StoryTests.swift */,
+				C0FFEE0151A90000000000B8 /* FlowTestTests.swift */,
+				C0FFEE0151A90000000000B6 /* SpecDraftTests.swift */,
+				C0FFEE0151A90000000000B4 /* CallSiteTests.swift */,
+				C0FFEE0151A90000000000B2 /* BreakTests.swift */,
 				A5C0FE932F18BAC1001B195F /* FixtureCaptureFilterTests.swift */,
 				BCD0E039210F5E0D00CE5C7B /* SnagTests.swift */,
 				BCD0E03B210F5E0D00CE5C7B /* Info.plist */,
@@ -419,6 +434,11 @@
 				C0FFEE0151A900000000004E /* TrafficCheckTests.swift in Sources */,
 				C0FFEE0151A900000000000D /* TrafficStoreTests.swift in Sources */,
 				C0FFEE0151A900000000000F /* MockTests.swift in Sources */,
+				C0FFEE0151A90000000000B9 /* StoryTests.swift in Sources */,
+				C0FFEE0151A90000000000B7 /* FlowTestTests.swift in Sources */,
+				C0FFEE0151A90000000000B5 /* SpecDraftTests.swift in Sources */,
+				C0FFEE0151A90000000000B3 /* CallSiteTests.swift in Sources */,
+				C0FFEE0151A90000000000B1 /* BreakTests.swift in Sources */,
 				A5C0FE922F18BAC1001B195F /* FixtureCaptureFilterTests.swift in Sources */,
 				BCD0E03A210F5E0D00CE5C7B /* SnagTests.swift in Sources */,
 			);

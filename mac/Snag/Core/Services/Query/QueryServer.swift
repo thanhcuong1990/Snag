@@ -173,6 +173,13 @@ final class QueryServer {
             }
             return try QueryEngine(snapshot: snapshot).reply(to: insight, changes: changes)
         }
+        if let breaking = try BreakQuery.parse(line) {
+            return QueryEngine.encode(try answer(breaking))
+        }
+        if let story = try StoryQuery.parse(line) {
+            let outcome = try onMain { () throws(QueryError) in try story.perform(with: .shared) }
+            return QueryEngine.encode(outcome.report(withFiles: story == .save))
+        }
         if let simulation = try SimulationQuery.parse(line, now: Date()) {
             return QueryEngine.encode(try answer(simulation))
         }
@@ -180,6 +187,15 @@ final class QueryServer {
         if request.command == .wait { return try wait(for: request) }
         let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
         return try QueryEngine(snapshot: snapshot).reply(to: request)
+    }
+
+    nonisolated private static func answer(_ query: BreakQuery) throws(QueryError) -> BreakReport {
+        guard case .start(let start) = query else {
+            return try onMain { () throws(QueryError) in try BreakQueryRunner.live().perform(query) }
+        }
+        let source = try onMain { () throws(QueryError) in try BreakQueryRunner.live().source(start.id) }
+        let cases = BreakCase.cases(for: source.value, changes: start.changes, field: start.field)
+        return try onMain { () throws(QueryError) in try BreakQueryRunner.live().start(start, source, cases: cases) }
     }
 
     nonisolated private static func answer(_ query: SimulationQuery) throws(QueryError) -> SimulationResult {

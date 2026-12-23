@@ -58,6 +58,7 @@ struct OverviewDetails: View {
         add("Started".localized, packet.startedAt.formatted(
             .dateTime.year().month().day().hour().minute().second().secondFraction(.fractional(3))))
         add("App".localized, packet.project?.projectName)
+        add("Sent By".localized, CallSite.all(info.caller).prefix(6).map(\.title).joined(separator: "\n← "))
         add("Device".localized, [packet.device?.deviceName, packet.device?.deviceDescription]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         return rows

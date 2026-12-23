@@ -98,18 +98,22 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Compare two runs** — **Capture → Compare Runs…**, or right-click a device. Do the same steps in two apps, such as the old and the new version, or twice in one app, and see which endpoints only one run called, which were called more often, and what differs in the query, headers and request bodies. A difference that many requests share, such as a missing header, is listed once. Times, tokens, random IDs and headers the system writes are left out and counted; **Changing Values** shows them. A run ends after a minute without requests, and **New Run** starts one now. Response bodies are not part of it: **Compare** on a row opens both requests in full. **Analytics** compares the events of the two runs instead: the ones only one run sent, and properties that are missing, have another value, or are text in one run and a number in the other.
 - **Insights** — the stethoscope in the toolbar opens a window with five tabs for one app. **Copy for AI** copies any of them as Markdown.
   - **Flow Check** says whether one run went well. Press **New Run**, use a feature, and see whether requests failed, responses broke the API spec or changed, and analytics events were delivered once. What Snag could not check is marked, not passed.
+    **Save as Test** writes the run as a Swift (`URLProtocol`, XCTest) or Kotlin (OkHttp interceptor, JUnit) test that answers the app's client from the recorded responses, with secrets hidden. It takes the first 200 calls.
   - **Traffic Check** lists calls worth fixing: requests that fail, are sent twice, run once per item, run one after another, are slow or large, or send secrets in a URL or without encryption.
   - **API Changes** lists responses that no longer fit what an endpoint returned before: a field that changed type, turned null, went missing or is new. The toolbar shows how many arrived since you last looked. Snag learns each endpoint from the JSON responses it receives and keeps field names and types, not values, in `~/Library/Application Support/Snag/API`. **Watch for API Changes** turns it off.
   - **API Spec** compares responses with your server's OpenAPI 3 spec and lists wrong types, nulls and missing fields the spec does not allow, values it does not list, and endpoints and statuses it does not have, each with the schema to look at. Fields the spec does not have are counted, and listed with **Show Extra Fields**. Choose one YAML or JSON file with everything in it; Snag reads it again when it changes. Only servers named in the spec and local ones are checked. Formats, patterns, lengths and what the app sends are not.
+    Without a spec, **Draft Spec…** writes an OpenAPI 3 file from the captured JSON; with one, **Draft Missing Endpoints…** writes only what it lacks. It is a draft: it knows only the responses Snag saw, says nothing about authentication, and calls a field required after five responses that all had it.
   - **Analytics** lists the events inside captured requests, with their properties, and marks events that were sent twice or not delivered. Events that an SDK sends in a binary format, such as Firebase, cannot be read.
 - **Test conditions** — the cloud in the toolbar makes one app on one device meet a bad network or an old session. Requests it touched are marked **SLOWED**, **BAD DAY** or **REPLAY**, and it ends when you turn it off or Snag quits.
   - **Bad Day** delays requests, loses connections or answers with error codes, for all requests or the URLs you choose.
   - **Replay** saves the captured responses of a flow and answers the app from them, in the same order, without the server. Requests that are not in the session fail, or go to the server if you allow it. Sessions are stored as captured, tokens included, in `~/Library/Application Support/Snag/Sessions`, which only your user account can read and backups skip.
   - Both need Snag SDK 2.5.0 or later and reach the same clients as mocks. They start once the app has connected to Snag, so the first requests after a launch can miss them. Requests to `localhost` are left alone.
+- **Break My App** — right-click a request with a JSON response and choose **Break My App…**. Each time the app asks for that response again, Snag changes one field of the real one (null, missing, empty or another type) and watches whether the app keeps running. The list shows which changes ended the app. A screen that only looks wrong is yours to mark. It answers the app as a mock does, so it needs Snag SDK 2.6.0 or later and does not change anything on the server.
+- **Flow Story** — **Capture → Flow Story…** records what is on the app's screen, once a second, beside the requests and analytics events it sends, and saves it as one web page to share. Tokens are hidden in requests, but **pictures show everything that was on the screen**. The app takes pictures only while you record, and it can refuse. Needs Snag SDK 2.6.0 or later, and Android 10 or later. Screens marked `FLAG_SECURE` are left out, and dialogs appear from Android 14.
 - **Keep traffic after quit** — off by default. **Capture → Keep Traffic After Quit** stores captured requests on your Mac, so they and their `snag://` links are still there after a restart. They are stored as captured, tokens included, in `~/Library/Application Support/Snag/History`, which only your user account can read and backups skip. Snag deletes them after 1, 7 or 30 days, and keeps at most 2,000 requests per app and 200 MB. Clearing an app's requests also deletes its stored ones, **Capture → Clear All Traffic…** deletes everything, and turning the setting off deletes the file. Logs are not stored.
 - **Mock responses** — right-click a request and choose **Mock Response…** to return a status, body or delay of your choice, so you can test error, empty and slow states without the backend. The app gets it on its next request, and the request is marked **MOCK** in the list. A mock applies to one app on one device. The masks button in the toolbar shows how many are on, and **Capture → Mocks…** lists them. Mocks stop when Snag quits or disconnects, and start turned off the next time. They need Snag SDK 2.3.0 or later and work with `URLSession` (default, ephemeral and shared sessions) and OkHttp clients that have the Snag interceptor. Snag stores them, bodies included, in `~/Library/Application Support/Snag/Mocks`, which only your user account can read and backups skip.
 - **Request links** — `snag://request/<id>` opens a captured request in Snag. Copy one from a request's menu; `snag-query` prints one for every request.
-- **Request overview** — shows how long a request took and what it sent and received, next to the app's last 20 calls to the same endpoint. It says when a request was much slower than usual or when the endpoint last worked, and opens **Compare** with that call. Numeric and UUID path parts are ignored, so `/items/1` and `/items/2` count as one endpoint. GraphQL requests have no history, because every operation shares one URL. It also shows the ID the server logs the request under, from `X-Request-Id`, `X-Correlation-Id` or `traceparent`. Enter your log search as **Settings → Server log address**, such as `https://logs.example.com/search?q={id}`, and a button beside the ID opens it.
+- **Request overview** — shows how long a request took and what it sent and received, next to the app's last 20 calls to the same endpoint. It says when a request was much slower than usual or when the endpoint last worked, and opens **Compare** with that call. Numeric and UUID path parts are ignored, so `/items/1` and `/items/2` count as one endpoint. GraphQL requests have no history, because every operation shares one URL. It also shows the ID the server logs the request under, from `X-Request-Id`, `X-Correlation-Id` or `traceparent`. Enter your log search as **Settings → Server log address**, such as `https://logs.example.com/search?q={id}`, and a button beside the ID opens it. **Sent By** names the functions in the app that sent the request, with file and line on Android. It needs Snag SDK 2.6.0 or later. Release builds that strip symbols or shorten names show less.
 - **Failed requests** — a request that got no response shows as **Failed** with the reason, such as “Host not found” or “Could not connect to the server”. A response that broke off keeps its status and shows the reason above its headers. The reason also appears in **Copy for AI**, **Compare**, search and `snag-query`. Needs Snag SDK 2.4.0 or later in the app.
 - **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
 - **Settings** — appearance, language, where details appear, which devices to show, extra secret names, and how AI tools connect (⌘,).
@@ -160,6 +164,8 @@ scripts/snag-query check --bundle com.example.app          # calls that fail, re
 scripts/snag-query events --bundle com.example.app --search checkout
 scripts/snag-query api-changes --since 1d                  # response fields that changed
 scripts/snag-query spec-check --spec openapi.yaml --bundle com.example.app   # responses that differ from the spec
+scripts/snag-query spec-draft --bundle com.example.app --output draft.yaml   # an OpenAPI file from the captured JSON
+scripts/snag-query flow-test --bundle com.example.app --since 2m --language kotlin --output ./CartFlowTest
 scripts/snag-query logs --device <simulator UDID> --level error --since 5m
 scripts/snag-query wait --url /api/cart --timeout 60       # the app's next request to it, in full, once it is answered
 scripts/snag-query resend <id> --header 'X-Debug: 1'       # send it again from the Mac and print the result
@@ -171,6 +177,9 @@ scripts/snag-query bad-day on --bundle com.example.app --errors 30 --status 500,
 scripts/snag-query bad-day off --bundle com.example.app
 scripts/snag-query session save --bundle com.example.app --since 5m --name 'Cart flow'
 scripts/snag-query session replay <session id> --bundle com.example.app  # also: list, stop, remove
+scripts/snag-query break start <id>                        # change that response field by field; also: status, skip, mark, stop
+scripts/snag-query story start --bundle com.example.app    # then use the app; also: status, stop
+scripts/snag-query story save --output ./cart-story        # screens as JPEG, story.md and story.html
 ```
 
 - Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
@@ -187,13 +196,13 @@ scripts/snag-query session replay <session id> --bundle com.example.app  # also:
 
 #### Use it from an AI agent (MCP)
 
-`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare`, `snag_compare_runs`, `snag_compare_events`, `snag_flow_check`, `snag_logs`, `snag_wait`, `snag_resend`, `snag_mocks`, `snag_mock_add`, `snag_mock_set`, `snag_mock_remove`, `snag_check`, `snag_events`, `snag_api_changes`, `snag_spec_check`, `snag_simulations`, `snag_bad_day`, `snag_session_save`, `snag_replay` and `snag_session_remove`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`, and `statusCode`, `delayMs` and `headers` for a mock's `--status`, `--delay` and `--header`, and `timeoutSeconds` for `--timeout`), so an agent sees secrets masked unless it asks for them. **Settings → Connect an AI tool** in Snag copies the command for Claude Code or Codex, or the JSON for other tools. For Claude Code it is:
+`snag-query mcp` is an MCP server over stdio with the tools `snag_status`, `snag_devices`, `snag_requests`, `snag_request`, `snag_compare`, `snag_compare_runs`, `snag_compare_events`, `snag_flow_check`, `snag_logs`, `snag_wait`, `snag_resend`, `snag_mocks`, `snag_mock_add`, `snag_mock_set`, `snag_mock_remove`, `snag_check`, `snag_events`, `snag_api_changes`, `snag_spec_check`, `snag_simulations`, `snag_bad_day`, `snag_session_save`, `snag_replay`, `snag_session_remove`, `snag_spec_draft`, `snag_flow_test`, `snag_break_start`, `snag_break_status`, `snag_break_skip`, `snag_break_mark`, `snag_break_stop`, `snag_story_start`, `snag_story_status`, `snag_story_stop` and `snag_story_save`. They take the same arguments as the CLI flags (`maxBodyBytes` for `--max-body`, `reveal` for `--reveal`, and `statusCode`, `delayMs` and `headers` for a mock's `--status`, `--delay` and `--header`, and `timeoutSeconds` for `--timeout`), so an agent sees secrets masked unless it asks for them. **Settings → Connect an AI tool** in Snag copies the command for Claude Code or Codex, or the JSON for other tools. For Claude Code it is:
 
 ```bash
 claude mcp add --scope user snag -- /Applications/Snag.app/Contents/Resources/snag-query mcp
 ```
 
-Only `mock`, `bad-day`, `session` and `resend` change anything: the first three decide what an app receives, and `resend` sends a real request. None of them alters captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
+Only `mock`, `bad-day`, `session`, `break`, `story` and `resend` do more than read: `story` takes pictures of the app's screen, the first four decide what an app receives, and `resend` sends a real request. None of them alters captured traffic. Queries go over the Unix socket `~/Library/Application Support/Snag/query.sock`, which has mode `0600`, so only your user account can connect. When two copies of Snag run, the first keeps the socket, because it also holds the device ports. `SNAG_QUERY_SOCKET` points the CLI at another socket.
 
 ### Release a version
 
@@ -310,6 +319,10 @@ Snag.start(configuration: config)
 
 Snag for Mac can answer this app's requests with mock responses, and slow, fail or replay them. To refuse all of it, set `SnagMocksEnabled` to `false` in `Info.plist`, or `config.allowsMocks = false` before a manual start.
 
+### Screenshots
+
+While you record a Flow Story, Snag for Mac asks the app for pictures of its own windows. To refuse, set `SnagScreenshotsEnabled` to `false` in `Info.plist`, or `config.allowsScreenshots = false` before a manual start.
+
 ### Logging
 
 Snag automatically captures logs from your application and displays them in the desktop viewer.
@@ -368,6 +381,8 @@ val builder = OkHttpClient.Builder()
 Snag.addInterceptor(builder) // Safe to call multiple times
 ```
 
+Use this instead of `builder.addInterceptor(SnagInterceptor.getInstance())`, so Snag can also show which function of your app sent each request. If you set your own `eventListenerFactory`, set it before this call.
+
 ### Enable/Configure via Manifest (e.g. for Staging)
 
 By default, Snag only runs in debug builds or simulators, and security is enabled. To force-enable it or disable transport security, add this to your `AndroidManifest.xml`:
@@ -389,6 +404,14 @@ Snag for Mac can answer this app's requests with mock responses, and slow, fail 
 ```xml
 <meta-data
     android:name="com.snag.MOCKS_ENABLED"
+    android:value="false" />
+```
+
+While you record a Flow Story, Snag for Mac asks the app for pictures of its own windows. To refuse:
+
+```xml
+<meta-data
+    android:name="com.snag.SCREENSHOTS_ENABLED"
     android:value="false" />
 ```
 
