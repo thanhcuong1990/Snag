@@ -136,11 +136,9 @@ actor SnagLogInterceptor {
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
                 
                 while !Task.isCancelled {
+                    let began = ContinuousClock.now
                     do {
-                        let position = store.position(date: lastDate)
-                        let entries = try store.getEntries(at: position)
-                        
-                        for entry in entries {
+                        for entry in try Self.entries(in: store, after: lastDate) {
                             if Task.isCancelled { return }
                             if entry.date <= lastDate { continue }
                             
@@ -159,7 +157,7 @@ actor SnagLogInterceptor {
                         Snag.internalDebugLog("Snag: Log stream error: \(error)")
                     }
                     
-                    try? await Task.sleep(nanoseconds: 200_000_000) // 200ms polling
+                    try? await Task.sleep(for: Self.pause(after: ContinuousClock.now - began))
                 }
             } catch {
                 Snag.internalDebugLog("Snag: Failed to setup OSLogStore: \(error)")
@@ -167,6 +165,14 @@ actor SnagLogInterceptor {
         }
     }
     
+    /// The system reads an app's log from its start even when given a position, so the date has to filter it.
+    static func entries(in store: OSLogStore, after date: Date) throws -> AnySequence<OSLogEntry> {
+        try store.getEntries(matching: NSPredicate(format: "date > %@", date as NSDate))
+    }
+
+    /// Every read costs more the longer the app's log is, so a slow one is followed by a longer pause.
+    static func pause(after reading: Duration) -> Duration { min(max(.milliseconds(200), reading * 2), .seconds(5)) }
+
     private static func levelString(for level: OSLogEntryLog.Level) -> String {
         switch level {
         case .debug: return "debug"
