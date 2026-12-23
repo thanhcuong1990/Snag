@@ -137,7 +137,7 @@ build_mac() {
         -configuration Debug \
         -destination "platform=macOS" \
         -parallelizeTargets \
-        OTHER_SWIFT_FLAGS="-warnings-as-errors -Wwarning DeprecatedDeclaration" \
+        SNAG_SWIFT_FLAGS="-warnings-as-errors -Wwarning DeprecatedDeclaration" \
         ${signing_args[@]+"${signing_args[@]}"} \
         build 2>&1 | tee "$log" | xcbeautify --renderer terminal
     local xc_status=${PIPESTATUS[0]}

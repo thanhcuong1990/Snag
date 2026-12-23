@@ -19,6 +19,8 @@ Usage:
   snag-query events   [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
                       [--url TEXT] [--search TEXT] [--limit N] [--reveal] [--json]
   snag-query api-changes [--bundle ID] [--since 1d|ISO] [--url TEXT] [--limit N] [--json]
+  snag-query spec-check [--spec FILE] [--bundle ID] [--device NAME|ID] [--since 5m|ISO]
+                      [--until 1m|ISO] [--url TEXT] [--show-extra] [--limit N] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
   snag-query wait     [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
@@ -80,6 +82,12 @@ carried them, with each event's properties.
 
 api-changes lists responses that no longer fit what the endpoint returned
 before: a field that changed type, turned null, went missing or is new.
+
+spec-check compares responses with an OpenAPI 3 spec (one YAML or JSON file): wrong
+types, nulls and missing fields the spec does not allow, values it does not list, and
+endpoints and statuses it does not have. Fields it does not have are counted, and listed
+with --show-extra. Without --spec it uses the file chosen
+in Snag. Formats, patterns, lengths and what the app sends are not checked.
 
 bad-day makes one app's requests slow or fail. session save keeps the responses of
 a flow, and session replay answers the app from them instead of the server, in the
@@ -334,6 +342,27 @@ def print_changes(result):
         print(f"{result['omitted']} more not listed (--limit)")
 
 
+def print_spec_check(result):
+    print(f"{result['requests']} request(s) to the servers of {result['spec']['path']}, {result['checked']} checked")
+    if not result["findings"]:
+        print("no differences from the spec" if result["checked"] else "nothing to check")
+    last = None
+    for row in result["findings"]:
+        finding = row["finding"]
+        mismatch = finding["mismatch"]
+        name = endpoint_name(finding["endpoint"])
+        if name != last:
+            last = name
+            print(name)
+        place = mismatch["path"] or mismatch["kind"]
+        schema = f"  schema {mismatch['schema']}" if mismatch.get("schema") else ""
+        print(f"  {'!' if row['canBreak'] else '+'} {place}: {row['message']}{schema}  {finding['count']}x, such as {finding['ids'][0]}")
+    if result["omitted"]:
+        print(f"{result['omitted']} more not listed (--limit)")
+    if result["extraFields"]:
+        print(f"{result['extraFields']} field(s) are not in the spec (--show-extra lists them)")
+
+
 def print_simulations(result):
     for row in result["on"]:
         waiting = "" if row["appSeen"] else " (once the app connects)"
@@ -497,7 +526,7 @@ def parser():
     runs.add_argument("--show-ignored", action="store_true", dest="showIgnored")
     runs.add_argument("--limit", type=int)
     runs.add_argument("--reveal", action="store_true")
-    for name in ("check", "events", "api-changes"):
+    for name in ("check", "events", "api-changes", "spec-check"):
         sub = command(name)
         sub.add_argument("--bundle")
         for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
@@ -506,6 +535,9 @@ def parser():
         if name == "events":
             sub.add_argument("--search")
             sub.add_argument("--reveal", action="store_true")
+        if name == "spec-check":
+            sub.add_argument("--spec", type=os.path.abspath)
+            sub.add_argument("--show-extra", action="store_true", dest="showExtra")
     logs = command("logs")
     logs.add_argument("--device")
     for flag in ("--level", "--search", "--since"):
@@ -575,6 +607,7 @@ PRINTERS = {
     "check": print_check,
     "events": print_events,
     "api-changes": print_changes,
+    "spec-check": print_spec_check,
     "bad-day": print_simulations,
     "session": print_simulations,
     "logs": print_logs,
@@ -683,6 +716,15 @@ MCP_TOOLS = [
                     "for the first time, went missing, or is new. Newest first. canBreak is false for new fields. Snag "
                     "learns from the traffic it sees, so it cannot report an endpoint it saw for the first time.",
      "properties": {key: RUN[key] for key in ("bundle", "since", "url", "limit")}},
+    {"name": "snag_spec_check", "command": "spec_check",
+     "description": "Where one app's real responses differ from an OpenAPI 3 spec: wrong types, nulls or missing fields the "
+                    "spec does not allow, values it does not list, and endpoints and statuses it does not have. "
+                    "schema names the spec's schema to look at. extraFields counts fields the spec does not have. checked says how many "
+                    "bodies were compared, so 0 means nothing was tested. A difference can be a wrong spec or a wrong "
+                    "server: check the server's code before changing either.",
+     "properties": {**RUN, "spec": {"type": "string", "description": "Absolute path of the spec, one YAML or JSON file. "
+                                                                     "Default: the one chosen in Snag."},
+                    "showExtra": {"type": "boolean", "description": "Also list fields the spec does not have, with canBreak false."}}},
     {"name": "snag_simulations", "command": "simulations",
      "description": "Which apps have a bad day or a replay on, and the saved sessions with their ids.",
      "properties": {}},
@@ -879,7 +921,7 @@ def main():
         query = bad_day_query(query)
     elif args["command"] == "session":
         query = session_query(query)
-    elif args["command"] in ("compare-runs", "api-changes"):
+    elif args["command"] in ("compare-runs", "api-changes", "spec-check"):
         query["command"] = args["command"].replace("-", "_")
     elif query.get("headers"):
         query["headers"] = dict(query["headers"])

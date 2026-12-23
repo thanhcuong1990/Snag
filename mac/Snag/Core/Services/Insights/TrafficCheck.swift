@@ -174,7 +174,7 @@ struct TrafficCheck: Encodable, Equatable, Sendable {
     }
 
     /// A server on the developer's own machine or network.
-    private static func isLocal(_ host: String) -> Bool {
+    static func isLocal(_ host: String) -> Bool {
         let host = host.lowercased()
         return host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".localhost") || host.contains(":")
             || host.firstMatch(of: /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/) != nil

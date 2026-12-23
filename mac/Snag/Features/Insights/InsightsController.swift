@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Insights window: what Snag concludes from the requests of one app.
 @MainActor
@@ -11,6 +12,7 @@ final class InsightsController: NSObject, ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
         case check = "Traffic Check"
         case changes = "API Changes"
+        case spec = "API Spec"
         case events = "Analytics"
 
         var id: Self { self }
@@ -23,16 +25,32 @@ final class InsightsController: NSObject, ObservableObject {
 
     @Published private(set) var check: TrafficCheck?
     @Published private(set) var events: [AnalyticsEvent]?
+    @Published private(set) var specCheck: SpecCheck?
+    /// Whether the API Spec tab lists fields that the spec does not have.
+    @Published var showsExtraFields = UserDefaults.standard.bool(forKey: SnagConstants.showsExtraFieldsKey) {
+        didSet { UserDefaults.standard.set(showsExtraFields, forKey: SnagConstants.showsExtraFieldsKey) }
+    }
+    /// Why the spec could not be read.
+    @Published private(set) var specProblem: String?
+    @Published private(set) var specURL = SpecCheck.chosenFile {
+        didSet {
+            UserDefaults.standard.set(specURL?.path, forKey: SnagConstants.apiSpecPathKey)
+            (specCheck, specProblem) = (nil, nil)
+            refresh()
+        }
+    }
     @Published private(set) var count = 0
 
     private var window: NSWindow?
     private var cancellables = Set<AnyCancellable>()
+    private let specChecker = SpecChecker()
     private lazy var work = LatestWork { [weak self] in await self?.update() }
 
     // MARK: - Opening
 
     @objc func showCheck(_ sender: Any?) { open(.check) }
     @objc func showChanges(_ sender: Any?) { open(.changes) }
+    @objc func showSpec(_ sender: Any?) { open(.spec) }
     @objc func showEvents(_ sender: Any?) { open(.events) }
 
     /// Looks at `device`, or at the one on screen, or keeps the app chosen before.
@@ -69,8 +87,37 @@ final class InsightsController: NSObject, ObservableObject {
             count = calls.count
         case .changes:
             count = run.calls(RunFilter(apiOnly: false)).count
+        case .spec:
+            let calls = run.calls(RunFilter(apiOnly: false))
+            count = calls.count
+            guard let url = specURL else { return }
+            do {
+                let check = try await specChecker.check(calls, with: url)
+                guard url == specURL else { return }
+                (specCheck, specProblem) = (check, nil)
+            } catch {
+                guard url == specURL else { return }
+                (specCheck, specProblem) = (nil, error.localizedDescription)
+            }
         }
     }
+
+    /// The findings whose endpoint or field contains the search text.
+    var shownSpecFindings: [SpecCheck.Finding] {
+        (specCheck?.findings ?? []).filter { ($0.mismatch.kind.canBreak || showsExtraFields) && $0.matches(search) }
+    }
+
+    func chooseSpec() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.yaml, .json]
+        panel.directoryURL = specURL?.deletingLastPathComponent()
+        panel.prompt = "Choose".localized
+        panel.message = "Choose an OpenAPI 3 spec, bundled into one YAML or JSON file.".localized
+        if panel.runModal() == .OK { specURL = panel.url }
+    }
+
+    func forgetSpec() { specURL = nil }
 
     /// The report of the open tab, with secrets hidden even while the window shows them.
     func copyReport() {
@@ -83,6 +130,9 @@ final class InsightsController: NSObject, ObservableObject {
             Pasteboard.copy(AnalyticsEvent.markdown(events, source: run.title))
         case .changes:
             Pasteboard.copy(APIChange.markdown(shownChanges, source: run.title))
+        case .spec:
+            guard let specCheck, let specURL else { return }
+            Pasteboard.copy(specCheck.markdown(shownSpecFindings, source: run.title, spec: specURL.lastPathComponent))
         }
     }
 

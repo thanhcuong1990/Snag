@@ -29,6 +29,7 @@ struct InsightsView: View {
             if controller.tab == .events { SecretsButton() }
             Button("Copy for AI".localized) { controller.copyReport() }
                 .help("Copy the list as Markdown, with tokens, passwords and cookies hidden".localized)
+                .disabled(controller.tab == .spec && controller.specCheck == nil)
         }
         .controlSize(.small)
         .font(.snag(.label))
@@ -38,7 +39,7 @@ struct InsightsView: View {
     private var prompt: String {
         switch controller.tab {
         case .check: "Only URLs with…".localized
-        case .changes: "Endpoint or field…".localized
+        case .changes, .spec: "Endpoint or field…".localized
         case .events: "Event or property…".localized
         }
     }
@@ -52,6 +53,7 @@ struct InsightsView: View {
             switch controller.tab {
             case .check: TrafficCheckView(check: controller.check)
             case .changes: APIChangesView()
+            case .spec: SpecCheckView()
             case .events: AnalyticsEventsView(events: controller.events)
             }
         }

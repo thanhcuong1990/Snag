@@ -222,6 +222,7 @@ class SnagMenu {
         for (title, action) in [
             ("Traffic Check…", #selector(InsightsController.showCheck(_:))),
             ("API Changes…", #selector(InsightsController.showChanges(_:))),
+            ("API Spec…", #selector(InsightsController.showSpec(_:))),
             ("Analytics Events…", #selector(InsightsController.showEvents(_:))),
         ] {
             let item = NSMenuItem(title: title.localized, action: action, keyEquivalent: "")
