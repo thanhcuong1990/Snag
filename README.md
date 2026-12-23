@@ -335,7 +335,7 @@ Minimum supported Android: **API 24 (Android 7.0)**.
 
 ```groovy
 // Use debugImplementation to automatically exclude Snag from release builds
-debugImplementation 'io.github.thanhcuong1990:snag:2.4.0'
+debugImplementation 'io.github.thanhcuong1990:snag:2.5.0'
 ```
 
 > [!TIP]
