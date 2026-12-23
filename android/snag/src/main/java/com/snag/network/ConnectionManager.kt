@@ -16,7 +16,6 @@ import java.net.Socket
 import java.security.MessageDigest
 import kotlin.concurrent.getOrSet
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -36,15 +35,18 @@ internal class ConnectionManager(
     private val onDisconnected: (connection: Any) -> Unit
 ) {
     private val socketConnections = ConcurrentHashMap<String, ConcurrentHashMap<String, Socket>>()
-    private val pendingBuffers = LinkedBlockingQueue<PendingBuffer>(MAX_OFFLINE_BUFFER)
+    private val pendingBuffers = SnagBoundedQueue<PendingBuffer>(
+        maxSize = MAX_OFFLINE_BUFFER,
+        maxBytes = MAX_OFFLINE_BYTES,
+        bytesOf = { it.data.size.toLong() }
+    )
     private val lastReconnectAttempt = AtomicLong(0)
-    private val enqueuedPendingBuffers = AtomicLong(0)
-    private val droppedPendingBuffers = AtomicLong(0)
     private val droppedFromChannel = AtomicLong(0)
 
     // Packet ingestion channel. We use a bounded channel with default suspend overflow
     // and check the trySend result so dropped packets are observable in metrics.
     private val packetChannel = Channel<OutboundPacket>(capacity = MAX_PACKET_BUFFER)
+    private val channelBytes = AtomicLong(0)
     private val trustStore = SnagTrustStore.getInstance(context)
 
     private var config: com.snag.core.SnagConfiguration? = null
@@ -60,17 +62,24 @@ internal class ConnectionManager(
                     processPacket(outbound)
                 } catch (e: Exception) {
                     SnagInternalLogger.e(e, "Snag: Error processing packet in IO loop")
+                } finally {
+                    channelBytes.addAndGet(-outbound.packet.approximateBytes())
                 }
             }
         }
     }
 
     fun send(packet: SnagPacket, preferredServiceName: String? = null) {
-        val result = packetChannel.trySend(OutboundPacket(packet = packet, preferredServiceName = preferredServiceName?.lowercase()))
-        if (!result.isSuccess) {
+        val bytes = packet.approximateBytes()
+        val held = channelBytes.addAndGet(bytes)
+        // A socket that stopped reading must not fill the app's memory. A packet that is alone always goes.
+        val fits = held <= MAX_CHANNEL_BYTES || held == bytes
+        val isQueued = fits && packetChannel.trySend(OutboundPacket(packet = packet, preferredServiceName = preferredServiceName?.lowercase())).isSuccess
+        if (!isQueued) {
+            channelBytes.addAndGet(-bytes)
             val total = droppedFromChannel.incrementAndGet()
             if (total == 1L || total % 100L == 0L) {
-                SnagInternalLogger.w("Snag packet channel full (%d). Dropped packets so far: %d", MAX_PACKET_BUFFER, total)
+                SnagInternalLogger.w("Snag packet channel full (%d packets, %d bytes). Dropped packets so far: %d", MAX_PACKET_BUFFER, held, total)
             }
         }
     }
@@ -254,13 +263,11 @@ internal class ConnectionManager(
 
     private fun flushPending() {
         scope.launch(Dispatchers.IO) {
-            val itemsToProcess = pendingBuffers.size
-            repeat(itemsToProcess) {
-                val pending = pendingBuffers.poll() ?: return@repeat
+            pendingBuffers.drain().forEach { pending ->
                 val targets = targetsForPending(preferredServiceName = pending.preferredServiceName)
                 if (targets.isEmpty()) {
                     enqueuePendingBuffer(pending)
-                    return@repeat
+                    return@forEach
                 }
 
                 val succeeded = targets.any { (serviceName, hostAddress, socket) ->
@@ -275,11 +282,8 @@ internal class ConnectionManager(
     }
 
     private fun enqueuePendingBuffer(buffer: PendingBuffer) {
-        enqueuedPendingBuffers.incrementAndGet()
-        val offered = pendingBuffers.offer(buffer)
-        if (!offered) {
-            droppedPendingBuffers.incrementAndGet()
-            SnagInternalLogger.w("Transport queue full (%d). Dropping packet.", MAX_OFFLINE_BUFFER)
+        if (pendingBuffers.enqueue(buffer).dropped) {
+            SnagInternalLogger.w("Transport queue full (%d packets, %d bytes). Dropping the oldest.", MAX_OFFLINE_BUFFER, MAX_OFFLINE_BYTES)
         }
     }
 
@@ -384,10 +388,11 @@ internal class ConnectionManager(
     }
 
     fun transportQueueMetricsSnapshot(): SnagQueueMetrics {
+        val pending = pendingBuffers.snapshot()
         return SnagQueueMetrics(
-            queuedPackets = pendingBuffers.size,
-            droppedPackets = droppedPendingBuffers.get() + droppedFromChannel.get(),
-            enqueuedPackets = enqueuedPendingBuffers.get()
+            queuedPackets = pending.size,
+            droppedPackets = pending.droppedCount + droppedFromChannel.get(),
+            enqueuedPackets = pending.enqueuedCount
         )
     }
 
@@ -405,7 +410,9 @@ internal class ConnectionManager(
 
     companion object {
         private const val MAX_PACKET_BUFFER = 500
+        private const val MAX_CHANNEL_BYTES = 20_000_000L
         private const val MAX_OFFLINE_BUFFER = 50
+        private const val MAX_OFFLINE_BYTES = 10_000_000L
         private const val RECONNECT_THROTTLE_MS = 2000L
         private const val INBOUND_PACKET_BUFFER = 256
 

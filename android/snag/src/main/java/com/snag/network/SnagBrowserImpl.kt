@@ -84,7 +84,11 @@ internal class SnagBrowserImpl(
 
     private var multicastLock: WifiManager.MulticastLock? = null
     
-    private val pendingPackets = SnagBoundedQueue<SnagPacket>(maxSize = MAX_PENDING_PACKETS)
+    private val pendingPackets = SnagBoundedQueue<SnagPacket>(
+        maxSize = MAX_PENDING_PACKETS,
+        maxBytes = MAX_PENDING_BYTES,
+        bytesOf = SnagPacket::approximateBytes
+    )
     private var lastPendingDropWarningCount: Long = 0
     private val iconRequested = AtomicBoolean(false)
 
@@ -381,6 +385,7 @@ internal class SnagBrowserImpl(
 
     companion object {
         private const val MAX_PENDING_PACKETS = 500
+        private const val MAX_PENDING_BYTES = 10_000_000L
         private const val DROP_WARNING_LOG_INTERVAL = 100L
         private const val DEBUG_HOST_SERVICE = "DebugHost"
         private const val DEBUG_HOST_RETRY_MS = 3_000L

@@ -26,6 +26,19 @@ class SnagBoundedQueueTest {
     }
 
     @Test
+    fun dropsOldestUntilTheBytesFit() {
+        val queue = SnagBoundedQueue<String>(maxSize = 10, maxBytes = 10, bytesOf = { it.length.toLong() })
+        queue.enqueue("aaaa")
+        queue.enqueue("bbbb")
+        assertEquals(2, queue.enqueue("cccccccc").droppedCount)
+        assertEquals(listOf("cccccccc"), queue.drain())
+
+        assertEquals("a drained queue holds no bytes", false, queue.enqueue("dddddddd").dropped)
+        queue.enqueue("an item larger than the limit")
+        assertEquals(listOf("an item larger than the limit"), queue.drain())
+    }
+
+    @Test
     fun enforcesPositiveMaxSize() {
         try {
             SnagBoundedQueue<Int>(maxSize = 0)

@@ -12,25 +12,34 @@ internal data class SnagBoundedQueueEnqueueResult(
     val droppedCount: Long
 )
 
-internal class SnagBoundedQueue<T>(private val maxSize: Int) {
+internal class SnagBoundedQueue<T>(
+    private val maxSize: Int,
+    private val maxBytes: Long = Long.MAX_VALUE,
+    private val bytesOf: (T) -> Long = { 0L }
+) {
     private val queue = ArrayDeque<T>()
+    private var queuedBytes: Long = 0
     private var droppedCount: Long = 0
     private var enqueuedCount: Long = 0
 
     init {
         require(maxSize > 0) { "maxSize must be greater than zero" }
+        require(maxBytes > 0) { "maxBytes must be greater than zero" }
     }
 
+    /** Drops the oldest items to make room. The newest item is kept even when it alone exceeds `maxBytes`. */
     @Synchronized
     fun enqueue(item: T): SnagBoundedQueueEnqueueResult {
+        val itemBytes = bytesOf(item)
         enqueuedCount += 1
         var dropped = false
-        if (queue.size >= maxSize) {
-            queue.removeFirst()
+        while (queue.isNotEmpty() && (queue.size >= maxSize || queuedBytes + itemBytes > maxBytes)) {
+            queuedBytes -= bytesOf(queue.removeFirst())
             droppedCount += 1
             dropped = true
         }
         queue.addLast(item)
+        queuedBytes += itemBytes
         return SnagBoundedQueueEnqueueResult(
             dropped = dropped,
             size = queue.size,
@@ -42,6 +51,7 @@ internal class SnagBoundedQueue<T>(private val maxSize: Int) {
     fun drain(): List<T> {
         val drained = queue.toList()
         queue.clear()
+        queuedBytes = 0
         return drained
     }
 
