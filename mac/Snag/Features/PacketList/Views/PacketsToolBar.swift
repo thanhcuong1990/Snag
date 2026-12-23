@@ -24,6 +24,8 @@ struct PacketsToolBar: View {
                         ForEach(PacketFilterCategory.allCases, id: \.self, content: categoryButton)
                     }
                 }
+                InsightsButton()
+                SimulationButton()
                 MocksButton()
                 SecretsButton()
                 ToolbarIconButton(

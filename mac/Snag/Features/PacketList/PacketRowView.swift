@@ -73,6 +73,9 @@ struct PacketRowView: View {
                 if info?.mockId != nil {
                     badge("MOCK".localized, .statusOrange, help: "Snag returned this response, not the server".localized)
                 }
+                if let simulated = info?.simulated {
+                    simulationBadge(simulated)
+                }
                 if info?.resentFrom != nil {
                     badge("RESENT".localized, .snagAccent, help: "A tool or script sent this from your Mac, not the app".localized)
                 }
@@ -83,6 +86,15 @@ struct PacketRowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(url)
+    }
+
+    private func simulationBadge(_ simulated: String) -> some View {
+        switch simulated {
+        case "delayed": badge("SLOWED".localized, .statusOrange, help: "Bad Day delayed this request".localized)
+        case "replayed": badge("REPLAY".localized, .statusOrange, help: "This response is from a saved session, not the server".localized)
+        case "not_recorded": badge("REPLAY".localized, .statusOrange, help: "The saved session has no answer to this request".localized)
+        default: badge("BAD DAY".localized, .statusOrange, help: "Bad Day made this request fail".localized)
+        }
     }
 
     private func badge(_ text: String, _ color: Color, help: String) -> some View {

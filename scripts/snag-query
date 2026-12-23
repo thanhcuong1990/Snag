@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""snag-query: read the traffic and logs a running Snag has captured, resend requests and mock responses.
+"""snag-query: read the traffic and logs a running Snag has captured, and change what an app receives.
 
 Usage:
   snag-query status   [--json]
@@ -9,6 +9,16 @@ Usage:
                       [--limit N] [--reveal] [--json]
   snag-query request  ID [--max-body BYTES] [--reveal] [--json]
   snag-query compare  A B [--limit N] [--reveal] [--json]
+  snag-query compare-runs (--bundle-a ID | --device-a NAME|ID)
+                      [--bundle-b ID] [--device-b NAME|ID]
+                      [--since-a 5m|ISO] [--until-a 1m|ISO] [--since-b …] [--until-b …]
+                      [--url TEXT] [--all-types] [--show-ignored] [--limit N]
+                      [--reveal] [--json]
+  snag-query check    [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
+                      [--url TEXT] [--limit N] [--json]
+  snag-query events   [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
+                      [--url TEXT] [--search TEXT] [--limit N] [--reveal] [--json]
+  snag-query api-changes [--bundle ID] [--since 1d|ISO] [--url TEXT] [--limit N] [--json]
   snag-query logs     [--device NAME|ID] [--level L] [--search TEXT]
                       [--since 5m|ISO] [--limit N] [--reveal] [--json]
   snag-query wait     [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
@@ -21,6 +31,15 @@ Usage:
                       [--header 'Name: value']... [--body TEXT|@FILE] [--json]
   snag-query mock list [--json]
   snag-query mock on|off|remove (ID|all) [--json]
+  snag-query bad-day on  --bundle ID [--device NAME|ID] [--url PATTERN] [--delay MS]
+                      [--lost PERCENT] [--errors PERCENT] [--status 500,503] [--json]
+  snag-query bad-day off --bundle ID [--device NAME|ID] [--json]
+  snag-query session save [--name NAME] [--bundle ID] [--device NAME|ID]
+                      [--since 5m|ISO] [--until 1m|ISO] [--url TEXT] [--json]
+  snag-query session replay SESSION --bundle ID [--device NAME|ID] [--ask-server] [--json]
+  snag-query session stop --bundle ID [--device NAME|ID] [--json]
+  snag-query session remove SESSION [--json]
+  snag-query session list [--json]
   snag-query mcp      serve the same queries as MCP tools over stdio
 
 Lists are the last N matches, oldest first, by the time the device started each
@@ -45,6 +64,28 @@ and is off until you allow it in Snag's Settings. It is a real request.
 
 logs makes connected apps send their logs for the next 30 minutes, so ask once
 before the action you want logs of.
+
+compare-runs says which requests of the same flow only one of two apps sent, or
+sent differently: endpoints, query, headers and bodies. Without --bundle-b and
+--device-b, run B is from the same app, so give each run its times. Times count
+from when Snag received a request. Values that change on every run (times, tokens,
+random ids) and media are left out; --show-ignored and --all-types include them.
+Response bodies are not compared: use compare with the two ids of a pair.
+
+check looks for traffic worth fixing: calls that fail, repeat, run one after
+another when they could run together, are slow or large, or send secrets unsafely.
+
+events lists the analytics events an app sent, unpacked from the requests that
+carried them, with each event's properties.
+
+api-changes lists responses that no longer fit what the endpoint returned
+before: a field that changed type, turned null, went missing or is new.
+
+bad-day makes one app's requests slow or fail. session save keeps the responses of
+a flow, and session replay answers the app from them instead of the server, in the
+same order. A request that is not in the session fails, or goes to the server with
+--ask-server. Both need the app's Snag SDK to support them, end when Snag quits,
+and start once the app is connected, so its very first requests can miss them.
 
 mock add makes one app on one device receive your response instead of the
 server's. --from copies a captured request's method, URL and response; the other
@@ -144,6 +185,8 @@ def print_requests(rows):
         print(f"{short_time(row['time'])}  {row['status']:>7}  {row.get('method') or '?':<6} "
               f"{duration:>7}  {row.get('url') or ''}")
         mocked = "  (mocked)" if row.get("mockId") else "  (resent)" if row.get("resentFrom") else ""
+        if row.get("simulated"):
+            mocked = f"  (test condition: {row['simulated'].replace('_', ' ')})"
         print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}{mocked}")
         if row.get("error"):
             print(f"    error {row['error']}")
@@ -171,6 +214,8 @@ def print_request(detail):
     print(f"link {summary['link']}")
     if summary.get("mockId"):
         print(f"mocked by {summary['mockId']}: Snag returned this response, not the server")
+    if summary.get("simulated"):
+        print(f"test condition: {summary['simulated'].replace('_', ' ')} by Snag")
     if summary.get("resentFrom"):
         print(f"resent from {summary['resentFrom']}: Snag sent this request, not the app")
     for label, headers in (("Request headers", detail["requestHeaders"]),
@@ -215,6 +260,130 @@ def print_compare(result):
                 print(f"  {item['path']}\n    only in {side.upper()}: {item[side]}")
         if section["omitted"]:
             print(f"  {section['omitted']} more not listed")
+
+
+def print_item(item, indent):
+    part, found = SECTION_TITLES[item["part"]], item["difference"]
+    print(f"{indent}{part}: {found['path']}")
+    if found["kind"] == "changed" and found["a"] == found["b"]:
+        print(f"{indent}  different values, masked as {found['a']} (--reveal shows them)")
+    elif found["kind"] == "changed":
+        print(f"{indent}  A {found['a']}\n{indent}  B {found['b']}")
+    else:
+        side = "a" if found["kind"] == "only_in_a" else "b"
+        print(f"{indent}  only in {side.upper()}: {found[side]}")
+
+
+def endpoint_name(end):
+    operation = f" {end['operation']}" if end.get("operation") else ""
+    return f"{end['method']} {end['server']}{end['path']}{operation}"
+
+
+def print_source(run):
+    print(f"{run.get('bundleId') or '(no app id)'} on {run['device']}, {run['requests']} request(s), "
+          f"{short_time(run['from'])} to {short_time(run['to'])}")
+
+
+def print_check(result):
+    print_source(result["source"])
+    if not result["findings"]:
+        print("\nnothing to fix was found")
+    kind = None
+    for row in result["findings"]:
+        found = row["finding"]
+        if row["kind"] != kind:
+            kind = row["kind"]
+            print(f"\n{row['title']}: {row['advice']}")
+        if found.get("endpoint"):
+            print(f"  {endpoint_name(found['endpoint'])}\n    {row['message']}\n    such as {found['ids'][0]}")
+        else:
+            print(f"  {row['message']}")
+            for end, packet in zip(found.get("path") or [], found["ids"]):
+                print(f"    {endpoint_name(end)}  {packet}")
+    if result["omitted"]:
+        print(f"\n{result['omitted']} more not listed (--limit)")
+
+
+def print_events(result):
+    print_source(result["source"])
+    if result["omitted"]:
+        print(f"{result['omitted']} earlier event(s) not listed (--limit)")
+    if not result["events"]:
+        print("no analytics events")
+    for event in result["events"]:
+        notes = "".join(note for note, is_set in ((", sent twice", event["isRepeat"]), (", not delivered", event["failed"])) if is_set)
+        print(f"\n{short_time(event['time'])}  {event['name']}  ({event['service']}{notes})  request {event['requestId']}")
+        for item in event["properties"]:
+            print(f"    {item['name']}: {item['value']}")
+
+
+def print_changes(result):
+    if not result["watching"]:
+        print("Snag is not watching for API changes; turn it on in Capture > API Changes")
+    if not result["changes"]:
+        print("no API changes")
+    last = None
+    for row in result["changes"]:
+        change = row["change"]
+        name = f"{endpoint_name(change['endpoint'])}  ({change['bundleId']})"
+        if name != last:
+            last = name
+            print(name)
+        print(f"  {'!' if row['canBreak'] else '+'} {change['path']}: {row['message']}  request {change['requestId']}")
+    if result["omitted"]:
+        print(f"{result['omitted']} more not listed (--limit)")
+
+
+def print_simulations(result):
+    for row in result["on"]:
+        waiting = "" if row["appSeen"] else " (once the app connects)"
+        print(f"on  {row['bundleId']} on {row.get('device') or row['deviceId']}{waiting}")
+        if row.get("badDaySummary"):
+            print(f"    bad day: {row['badDaySummary']}")
+        if row.get("replaying"):
+            print(f"    replaying {row['replaying']}{', other requests go to the server' if row['asksServer'] else ''}")
+    if not result["on"]:
+        print("no test conditions are on")
+    if result.get("saved"):
+        print(f"saved {result['saved']['id']}")
+    for row in result["sessions"]:
+        skipped = f", {row['skipped']} left out" if row["skipped"] else ""
+        print(f"session {row['id']}  {row['name']}: {row['requests']} request(s), {row['bytes']} bytes{skipped}")
+
+
+def print_runs(result):
+    def name(row):
+        return endpoint_name(row["endpoint"])
+
+    for side in ("a", "b"):
+        run = result[side]
+        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']}, {run['requests']} request(s), "
+              f"{short_time(run['from'])} to {short_time(run['to'])}")
+    found = result["comparison"]
+    for title, key in (("Only in A", "onlyInA"), ("Only in B", "onlyInB"),
+                       ("Called a different number of times", "differentCounts")):
+        if found[key]:
+            print(f"\n{title}")
+        for row in found[key]:
+            counts = ", ".join(f"{side.upper()} {len(row[side])}x" for side in ("a", "b") if row[side])
+            print(f"  {name(row)}  ({counts})")
+            print("    " + "  ".join(f"{side.upper()} {row[side][0]}" for side in ("a", "b") if row[side]))
+    if found["repeated"]:
+        print("\nDifferent in several requests")
+    for row in found["repeated"]:
+        print(f"  in {row['calls']} requests, such as {row['a']} and {row['b']}")
+        print_item(row["item"], "    ")
+    if found["changed"]:
+        print("\nSent differently")
+    for row in found["changed"]:
+        print(f"  {name(row)}\n    A {row['a']}  B {row['b']}")
+        for item in row["differences"]:
+            print_item(item, "    ")
+        if row["omitted"]:
+            print(f"    {row['omitted']} more not listed")
+    print("\nboth runs sent the same requests" if result["identical"] else f"\n{found['matching']} request(s) match")
+    if found["ignored"]:
+        print(f"{found['ignored']} difference(s) in values that change on every run left out (--show-ignored lists them)")
 
 
 def print_logs(rows):
@@ -268,6 +437,26 @@ def mock_query(args):
     return {**args, "command": "mock_add"}
 
 
+def bad_day_query(args):
+    args["on"] = args.pop("action") == "on"
+    return {**args, "command": "bad_day"}
+
+
+def session_query(args):
+    action = args.pop("action")
+    command = {"list": "simulations", "save": "session_save", "remove": "session_remove"}.get(action, "replay")
+    if action == "stop":
+        args["on"] = False
+    return {**args, "command": command}
+
+
+def status_codes(text):
+    try:
+        return [int(code) for code in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"write it as 500,503, not {text!r}")
+
+
 def parser():
     root = argparse.ArgumentParser(prog="snag-query", description=__doc__,
                                    formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -299,6 +488,24 @@ def parser():
     compare.add_argument("other", metavar="B")
     compare.add_argument("--limit", type=int)
     compare.add_argument("--reveal", action="store_true")
+    runs = command("compare-runs")
+    for side in ("A", "B"):
+        for field in ("bundle", "device", "since", "until"):
+            runs.add_argument(f"--{field}-{side.lower()}", dest=field + side)
+    runs.add_argument("--url")
+    runs.add_argument("--all-types", action="store_true", dest="allTypes")
+    runs.add_argument("--show-ignored", action="store_true", dest="showIgnored")
+    runs.add_argument("--limit", type=int)
+    runs.add_argument("--reveal", action="store_true")
+    for name in ("check", "events", "api-changes"):
+        sub = command(name)
+        sub.add_argument("--bundle")
+        for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
+            sub.add_argument(flag)
+        sub.add_argument("--limit", type=int)
+        if name == "events":
+            sub.add_argument("--search")
+            sub.add_argument("--reveal", action="store_true")
     logs = command("logs")
     logs.add_argument("--device")
     for flag in ("--level", "--search", "--since"):
@@ -332,6 +539,28 @@ def parser():
     actions.add_parser("list")
     for action in actions.choices.values():
         action.add_argument("--json", action="store_true")
+    days = commands.add_parser("bad-day").add_subparsers(dest="action", required=True)
+    for name in ("on", "off"):
+        sub = days.add_parser(name)
+        sub.add_argument("--bundle", required=True)
+        sub.add_argument("--device")
+        sub.add_argument("--json", action="store_true")
+    days.choices["on"].add_argument("--url")
+    for flag, field in (("--delay", "delayMs"), ("--lost", "lostPercent"), ("--errors", "errorPercent")):
+        days.choices["on"].add_argument(flag, type=int, dest=field)
+    days.choices["on"].add_argument("--status", type=status_codes, dest="statusCodes", metavar="500,503")
+    sessions = commands.add_parser("session").add_subparsers(dest="action", required=True)
+    for name in ("list", "save", "replay", "stop", "remove"):
+        sub = sessions.add_parser(name)
+        sub.add_argument("--json", action="store_true")
+        if name in ("replay", "remove"):
+            sub.add_argument("session")
+        if name in ("replay", "stop"):
+            sub.add_argument("--bundle", required=True)
+            sub.add_argument("--device")
+    for flag in ("--name", "--bundle", "--device", "--since", "--until", "--url"):
+        sessions.choices["save"].add_argument(flag)
+    sessions.choices["replay"].add_argument("--ask-server", action="store_true", dest="asksServer")
     commands.add_parser("mcp")
     return root
 
@@ -342,6 +571,12 @@ PRINTERS = {
     "requests": print_requests,
     "request": print_request,
     "compare": print_compare,
+    "compare-runs": print_runs,
+    "check": print_check,
+    "events": print_events,
+    "api-changes": print_changes,
+    "bad-day": print_simulations,
+    "session": print_simulations,
     "logs": print_logs,
     "wait": print_request,
     "resend": print_request,
@@ -371,6 +606,16 @@ FILTERS = {
     "method": {"type": "string", "description": "HTTP method, e.g. POST."},
 }
 MAX_BODY = {"maxBodyBytes": {"type": "integer", "description": "Cut each body to this many bytes."}}
+
+RUN = {
+    **SCOPE, "since": WINDOW["since"], "url": FILTERS["url"], "limit": WINDOW["limit"],
+    "until": {"type": "string", "description": "Only requests before: 1m (a minute ago) or an ISO 8601 time."},
+}
+ONE_APP = {
+    "bundle": {"type": "string", "description": "Bundle id of the app to change."},
+    "device": {"type": "string", "description": "Device name or id; needed when the app is on more than one."},
+    "on": {"type": "boolean", "description": "False turns it off. Default true."},
+}
 
 MCP_TOOLS = [
     {"name": "snag_status", "command": "status",
@@ -402,6 +647,75 @@ MCP_TOOLS = [
                     "other": {"type": "string", "description": "Request B, an id from snag_requests."},
                     "limit": {"type": "integer", "description": "Most differences to list in each section."}},
      "required": ["id", "other"]},
+    {"name": "snag_compare_runs", "command": "compare_runs",
+     "description": "What two runs of the same flow asked of the server differently, such as the old and new version of an "
+                    "app, or one app before and after a change: endpoints only one of them called, call counts, and "
+                    "differences in query, headers and request bodies. Do the same steps in both apps first. Run B is "
+                    "from the same app when bundleB and deviceB are missing; then give each run its times. Values that "
+                    "change on every run and media are left out. Each pair has the ids of its two requests: pass them "
+                    "to snag_compare to see the responses too.",
+     "properties": {**REVEAL,
+                    **{field + side: {"type": "string", "description": text.format(side)}
+                       for side in ("A", "B") for field, text in (
+                           ("bundle", "Bundle id of the app of run {}."),
+                           ("device", "Device name (exact) or id of run {}, needed when the app is on more than one."),
+                           ("since", "Run {} starts here, by when Snag received a request: 5m or an ISO 8601 time."),
+                           ("until", "Run {} ends here: 1m (a minute ago) or an ISO 8601 time."))},
+                    "url": FILTERS["url"],
+                    "allTypes": {"type": "boolean", "description": "Also compare images, video, scripts, styles and fonts."},
+                    "showIgnored": {"type": "boolean",
+                                    "description": "Also report times, tokens and random ids that differ on every run."},
+                    "limit": {"type": "integer", "description": "Most differences to list for each pair. Default 50."}}},
+    {"name": "snag_check", "command": "check",
+     "description": "What is worth fixing in how one app uses the network: calls that fail, repeat, fetch the same data again, "
+                    "run one after another when they could run together, are slow or large, or send secrets in a URL or "
+                    "without encryption. Each finding has request ids to open with snag_request, and advice. Pass since to "
+                    "look at one screen or flow. Findings come from timing and content, so check the app's code before a fix.",
+     "properties": RUN},
+    {"name": "snag_events", "command": "events",
+     "description": "The analytics events one app sent, oldest first, unpacked from the requests that carried them, with each "
+                    "event's properties, when it happened, and whether it was sent twice or not delivered. Use it to check "
+                    "tracking after a flow. Reads JSON events of Amplitude, Segment, Mixpanel, PostHog and own servers, not "
+                    "Firebase's private format.",
+     "properties": {**RUN, **REVEAL, "search": {"type": "string", "description": "Text an event's name, service or a property contains."}}},
+    {"name": "snag_api_changes", "command": "api_changes",
+     "description": "Responses that no longer fit what the same endpoint returned before: a field that changed type, turned null "
+                    "for the first time, went missing, or is new. Newest first. canBreak is false for new fields. Snag "
+                    "learns from the traffic it sees, so it cannot report an endpoint it saw for the first time.",
+     "properties": {key: RUN[key] for key in ("bundle", "since", "url", "limit")}},
+    {"name": "snag_simulations", "command": "simulations",
+     "description": "Which apps have a bad day or a replay on, and the saved sessions with their ids.",
+     "properties": {}},
+    {"name": "snag_bad_day", "command": "bad_day", "changes": True,
+     "description": "Make one app's requests slow or fail at random, to test how it copes. Lost requests get no response, and "
+                    "errors get one of statusCodes without reaching the server. In snag_requests, a changed request has "
+                    "simulated set. Turn it off when the test is done.",
+     "properties": {**ONE_APP,
+                    "url": {"type": "string", "description": "Only URLs that match, e.g. */v1/cart*. Default: every request."},
+                    "delayMs": {"type": "integer", "description": "Added to every request, up to 60000."},
+                    "lostPercent": {"type": "integer", "description": "How many of 100 requests lose their connection."},
+                    "errorPercent": {"type": "integer", "description": "How many of 100 requests get an error status."},
+                    "statusCodes": {"type": "array", "items": {"type": "integer"},
+                                    "description": "Error statuses to pick from, 400 to 599, e.g. [429]."}},
+     "required": ["bundle"]},
+    {"name": "snag_session_save", "command": "session_save", "changes": True,
+     "description": "Keep the responses of one run of a flow on this Mac, so snag_replay can answer the app with them. Pass "
+                    "since so it holds only that flow. saved.skipped counts requests without a complete response.",
+     "properties": {**{key: RUN[key] for key in ("bundle", "device", "since", "until", "url")},
+                    "name": {"type": "string", "description": "What to call it. Default: the app and the time."}}},
+    {"name": "snag_replay", "command": "replay", "changes": True,
+     "description": "Answer an app's requests from a saved session instead of the server, in the recorded order, so a flow can "
+                    "run again with the same data and no backend. It can be another app than the one it was saved from, "
+                    "such as a rewrite. A request that is not in the session fails, which shows what the app asks for "
+                    "differently, unless asksServer is true. Turn it off when the test is done.",
+     "properties": {**ONE_APP,
+                    "session": {"type": "string", "description": "The session's id from snag_simulations."},
+                    "asksServer": {"type": "boolean", "description": "Let requests that are not in the session reach the server."}},
+     "required": ["bundle"]},
+    {"name": "snag_session_remove", "command": "session_remove", "changes": True,
+     "description": "Delete a saved session for good, and end its replays. Ask the user before deleting one you did not save.",
+     "properties": {"session": {"type": "string", "description": "The session's id from snag_simulations."}},
+     "required": ["session"]},
     {"name": "snag_logs", "command": "logs",
      "description": "Logs the device streamed to Snag, newest last. Asking makes connected apps send logs for the next 30 "
                     "minutes, so ask once before the action you want logs of. "
@@ -509,8 +823,8 @@ def mcp_answer(message):
             "serverInfo": {"name": "snag", "version": "1"},
             "instructions": "The HTTP traffic and logs the Snag Mac app has captured from iOS and Android apps. "
                             "Start with snag_requests, then snag_request for one id. To check a change, use snag_wait "
-                            "while the action runs in the app. The snag_mock tools change what an app receives, and "
-                            "snag_resend sends a real request; the others only read.",
+                            "while the action runs in the app. The snag_mock tools, snag_bad_day and snag_replay change what an app receives, and "
+                            "snag_resend sends a real request; snag_session_save and snag_session_remove change saved sessions; the others only read.",
         }}
     if method == "ping":
         return {"result": {}}
@@ -561,6 +875,12 @@ def main():
     query = {key: value for key, value in args.items() if value is not None}
     if args["command"] == "mock":
         query = mock_query(query)
+    elif args["command"] == "bad-day":
+        query = bad_day_query(query)
+    elif args["command"] == "session":
+        query = session_query(query)
+    elif args["command"] in ("compare-runs", "api-changes"):
+        query["command"] = args["command"].replace("-", "_")
     elif query.get("headers"):
         query["headers"] = dict(query["headers"])
     try:

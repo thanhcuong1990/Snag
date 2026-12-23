@@ -249,6 +249,10 @@ struct QueryEngine: Sendable {
     static func encode<Result: Encodable>(_ result: Result, note: String? = nil) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(date.formatted(timestampStyle))
+        }
         do {
             return try encoder.encode(Reply(result: result, note: note))
         } catch {
@@ -312,6 +316,8 @@ private struct RequestRow: Encodable {
     let responseType: String?
     /// The mock rule that answered the request, when one did.
     let mockId: String?
+    /// What a test condition did to the request: delayed, failed, replayed or not_recorded.
+    let simulated: String?
     /// The captured request this one repeats. Snag sent it, not the app.
     let resentFrom: String?
     /// Why the request failed.
@@ -341,6 +347,7 @@ private struct RequestRow: Encodable {
         responseBytes = info.responseDataByteCount
         responseType = info.responseContentType
         mockId = info.mockId
+        simulated = info.simulated
         resentFrom = info.resentFrom
         error = secrets.flatMap { rules in info.error.map { SecretMasking.maskText($0, rules: rules) } } ?? info.error
         app = packet.app

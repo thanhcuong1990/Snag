@@ -35,7 +35,7 @@ extension RequestComparison {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    private nonisolated static func line(_ difference: Difference) -> String {
+    nonisolated static func line(_ difference: Difference) -> String {
         let path = code(difference.path)
         switch difference.kind {
         case .changed where difference.isHidden: return "- \(path): different values, hidden"
@@ -46,7 +46,7 @@ extension RequestComparison {
     }
 
     /// Inline code that survives backticks and line breaks in `text`.
-    private nonisolated static func code(_ text: String) -> String {
+    nonisolated static func code(_ text: String) -> String {
         let flat = text.replacingOccurrences(of: "\n", with: "\\n")
         guard !flat.isEmpty else { return "(empty)" }
         return flat.contains("`") ? "`` \(flat) ``" : "`\(flat)`"

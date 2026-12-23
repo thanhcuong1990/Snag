@@ -9,6 +9,7 @@ struct MockQueryRunner {
         let target: MockRule.Target
         /// Nil when the app has not connected since Snag started.
         let supportsMocks: Bool?
+        var supportsSimulation: Bool?
     }
 
     let store: MockStore
@@ -26,7 +27,7 @@ struct MockQueryRunner {
                     let target = MockRule.Target(
                         bundleId: bundleId, deviceId: deviceId,
                         appName: project.projectName, deviceName: device.deviceName)
-                    return Client(target: target, supportsMocks: device.supportsMocks)
+                    return Client(target: target, supportsMocks: device.supportsMocks, supportsSimulation: device.supportsSimulation)
                 }
             },
             packet: { controller.packet(id: $0) },
@@ -90,7 +91,7 @@ struct MockQueryRunner {
         }
         rule.fillContentType()
 
-        if client(of: rule)?.supportsMocks == false {
+        if client(of: rule.target)?.supportsMocks == false {
             throw .badRequest(MockRule.unsupportedMessage(rule.target.appName ?? rule.target.bundleId))
         }
         do {
@@ -100,11 +101,11 @@ struct MockQueryRunner {
         }
     }
 
-    private func client(of rule: MockRule) -> Client? {
-        clients.first { $0.target.clientKey == rule.target.clientKey }
+    func client(of target: MockRule.Target) -> Client? {
+        clients.first { $0.target.clientKey == target.clientKey }
     }
 
-    private func target(bundle: String, device: String?) throws(QueryError) -> MockRule.Target {
+    func target(bundle: String, device: String?) throws(QueryError) -> MockRule.Target {
         let running = clients.map(\.target).filter { $0.bundleId.caseInsensitiveCompare(bundle) == .orderedSame }
         guard !running.isEmpty else {
             throw .notFound("Snag has not seen an app with id “\(bundle)”. Open it on the device and try again.")
@@ -123,7 +124,7 @@ struct MockQueryRunner {
     }
 
     private func row(_ rule: MockRule) -> MockRow {
-        MockRow(rule, isConnected: client(of: rule)?.supportsMocks != nil, secrets: secrets)
+        MockRow(rule, isConnected: client(of: rule.target)?.supportsMocks != nil, secrets: secrets)
     }
 }
 

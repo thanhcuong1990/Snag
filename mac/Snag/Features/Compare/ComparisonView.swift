@@ -162,7 +162,7 @@ private struct ComparisonView: View {
     }
 }
 
-private struct DifferenceRow: View {
+struct DifferenceRow: View {
     let difference: RequestComparison.Difference
 
     var body: some View {

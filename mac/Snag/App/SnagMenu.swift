@@ -213,6 +213,31 @@ class SnagMenu {
         mocksItem.target = MocksWindowController.shared
         captureMenu.addItem(mocksItem)
 
+        let runsItem = NSMenuItem(title: "Compare Runs…".localized,
+                                  action: #selector(RunComparisonController.show(_:)),
+                                  keyEquivalent: "")
+        runsItem.target = RunComparisonController.shared
+        captureMenu.addItem(runsItem)
+
+        for (title, action) in [
+            ("Traffic Check…", #selector(InsightsController.showCheck(_:))),
+            ("API Changes…", #selector(InsightsController.showChanges(_:))),
+            ("Analytics Events…", #selector(InsightsController.showEvents(_:))),
+        ] {
+            let item = NSMenuItem(title: title.localized, action: action, keyEquivalent: "")
+            item.target = InsightsController.shared
+            captureMenu.addItem(item)
+        }
+
+        for (title, action) in [
+            ("Bad Day…", #selector(SimulationController.showBadDay(_:))),
+            ("Replay a Session…", #selector(SimulationController.showReplay(_:))),
+        ] {
+            let item = NSMenuItem(title: title.localized, action: action, keyEquivalent: "")
+            item.target = SimulationController.shared
+            captureMenu.addItem(item)
+        }
+
         captureMenu.addItem(NSMenuItem.separator())
         HistoryMenuActions.shared.addItems(to: captureMenu)
 

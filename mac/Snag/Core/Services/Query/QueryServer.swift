@@ -155,10 +155,73 @@ final class QueryServer {
         if let resend = try ResendQuery.parse(line) {
             return try answer(resend)
         }
+        if let runs = try RunQuery.parse(line, now: Date()) {
+            var request = QueryRequest(command: .requests)
+            request.reveal = runs.reveal
+            let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
+            return try QueryEngine(snapshot: snapshot).reply(to: runs)
+        }
+        if let insight = try InsightQuery.parse(line, now: Date()) {
+            if insight.command == .apiChanges {
+                return QueryEngine.encode(try onMain { () throws(QueryError) in try insight.changes(from: .shared) })
+            }
+            var request = QueryRequest(command: .requests)
+            request.reveal = insight.reveal
+            let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
+            return try QueryEngine(snapshot: snapshot).reply(to: insight)
+        }
+        if let simulation = try SimulationQuery.parse(line, now: Date()) {
+            return QueryEngine.encode(try answer(simulation))
+        }
         let request = try QueryRequest.parse(line, now: Date())
         if request.command == .wait { return try wait(for: request) }
         let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
         return try QueryEngine(snapshot: snapshot).reply(to: request)
+    }
+
+    nonisolated private static func answer(_ query: SimulationQuery) throws(QueryError) -> SimulationResult {
+        switch query {
+        case .list:
+            return try onMain { () throws(QueryError) in SimulationQueryRunner.live().result() }
+        case .badDay(let app, let badDay):
+            return try onMain { () throws(QueryError) in try SimulationQueryRunner.live().set(badDay, for: app) }
+        case .remove(let id):
+            return try onMain { () throws(QueryError) in try SimulationQueryRunner.live().remove(id) }
+        case .replay(let app, let id, let asksServer):
+            let (target, info) = try onMain { () throws(QueryError) in
+                let runner = SimulationQueryRunner.live()
+                return (try runner.target(app, turningOn: id != nil), try id.map { id throws(QueryError) in try runner.session(id) })
+            }
+            var session: SavedSession?
+            if let info {
+                do {
+                    session = SavedSession(info: info, entries: try SessionFiles.standard.entries(of: info.id))
+                } catch {
+                    throw .badRequest("Snag could not read the session. \(error.localizedDescription)")
+                }
+            }
+            return try onMain { [session] () throws(QueryError) in
+                SimulationStore.shared.setReplay(session.map { .init(session: $0, asksServer: asksServer) }, for: target)
+                return SimulationQueryRunner.live().result()
+            }
+        case .save(let name, let side, let url):
+            let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: QueryRequest(command: .requests)) }
+            let run = try QueryEngine(snapshot: snapshot).run("", side, filter: RunFilter(url: url, apiOnly: false))
+            let info: SavedSession.Info
+            do {
+                let app = run.summary.app, bundleId = run.summary.bundleId
+                let session = try SavedSession(
+                    name: name ?? SimulationController.name(app: app ?? bundleId), app: app, bundleId: bundleId, calls: run.calls)
+                try SessionFiles.standard.write(session)
+                info = session.info
+            } catch {
+                throw .badRequest(error.localizedDescription)
+            }
+            return try onMain { () throws(QueryError) in
+                SimulationStore.shared.add(info)
+                return SimulationQueryRunner.live().result(saved: info)
+            }
+        }
     }
 
     nonisolated private static func answer(_ resend: ResendQuery) throws(QueryError) -> Data {

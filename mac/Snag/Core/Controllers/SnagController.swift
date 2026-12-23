@@ -160,7 +160,8 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         // A fixture holds what the app received.
         if packet.requestInfo?.resentFrom == nil { FixtureCaptureService.shared.record(packet) }
         TrafficHistory.shared.record(packet)
-        
+        APIChangeWatcher.shared.record(packet)
+
         // Ensure log streaming state is correct for new devices
         if packet.device != nil {
             updateLogStreaming()

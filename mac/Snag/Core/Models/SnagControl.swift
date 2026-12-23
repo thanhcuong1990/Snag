@@ -17,4 +17,7 @@ struct SnagControl: Codable {
 
     /// Every mock rule that is on for the app; replaces the ones sent before.
     var mockRules: [MockRuleMessage]?
+
+    /// The conditions the app runs under; replaces the ones sent before.
+    var simulation: SimulationMessage?
 }

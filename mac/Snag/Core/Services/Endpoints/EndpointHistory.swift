@@ -19,8 +19,8 @@ struct EndpointHistory {
               let endpoint = Self.endpoint(of: packet) else { return nil }
         var earlier: [SnagPacket] = []
         for candidate in packets[..<index].reversed() where earlier.count < Self.limit - 1 {
-            // Neither a mock nor a call from the Mac says how the server treats the app.
-            guard candidate.requestInfo?.mockId == nil, candidate.requestInfo?.resentFrom == nil,
+            // Neither an answer from Snag nor a call from the Mac says how the server treats the app.
+            guard candidate.requestInfo?.isSimulated != true, candidate.requestInfo?.resentFrom == nil,
                   Self.endpoint(of: candidate) == endpoint else { continue }
             earlier.append(candidate)
         }
@@ -46,7 +46,7 @@ struct EndpointHistory {
 
     /// How many times slower than usual the current call was, when the difference is worth noticing.
     var slowdown: Double? {
-        guard let info = current.requestInfo, info.mockId == nil, info.succeeded,
+        guard let info = current.requestInfo, !info.isSimulated, info.succeeded,
               let duration = info.duration, let usual = usualDuration, usual > 0,
               duration >= usual * 2, duration - usual >= 0.1 else { return nil }
         return duration / usual
@@ -63,7 +63,8 @@ struct EndpointHistory {
         return "\(info.requestMethod?.rawValue ?? "") \(path)"
     }
 
-    private static func isIdentifier(_ part: Substring) -> Bool {
+    /// A path part that names one item, not a kind of request.
+    nonisolated static func isIdentifier(_ part: Substring) -> Bool {
         part.allSatisfy { $0.isASCII && $0.isNumber } || (part.count == 36 && UUID(uuidString: String(part)) != nil)
     }
 }

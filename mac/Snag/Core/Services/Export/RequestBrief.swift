@@ -25,6 +25,7 @@ enum RequestBrief {
         if let error = info.error { lines.append("- Error: \(error)") }
         if info.resentFrom != nil { lines.append("- Resent: Snag sent this request from the Mac, not the app") }
         if info.mockId != nil { lines.append("- Mocked: Snag returned this response, not the server") }
+        if let simulated = info.simulated { lines.append("- Test condition in Snag: \(simulated.replacing("_", with: " "))") }
         lines.append("- Started: \(startedAt.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)))")
         if let start = info.startDate, let end = info.endDate {
             lines.append("- Duration: \(Int((end.timeIntervalSince(start) * 1_000).rounded())) ms")

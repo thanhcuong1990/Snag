@@ -32,7 +32,7 @@ struct MockRule: Codable, Equatable, Identifiable, Sendable {
     nonisolated static let maxBodyBytes = 5 * 1_048_576
 
     /// Headers that describe how the server sent the body, which a mocked body no longer matches.
-    private nonisolated static let transportHeaders: Set<String> = [
+    nonisolated static let transportHeaders: Set<String> = [
         "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive",
     ]
 

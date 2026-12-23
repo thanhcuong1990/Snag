@@ -260,6 +260,7 @@ extension SnagRequestInfo {
             endDate: endDate,
             responseBodyTruncated: responseBodyTruncated,
             mockId: mockId,
+            simulated: simulated,
             resentFrom: resentFrom,
             error: error.map { SecretMasking.maskText($0, rules: rules) },
             requestBodyByteCount: requestBodyByteCount,

@@ -49,9 +49,12 @@ struct RequestComparison: Encodable, Equatable, Sendable {
     nonisolated static let maxValueCharacters = 400
 
     /// `rules` nil reports values as captured. `limit` caps the differences in each section.
-    nonisolated init(a: SnagRequestInfo, b: SnagRequestInfo, rules: SecretRules?, limit: Int = defaultLimit) {
+    nonisolated init(
+        a: SnagRequestInfo, b: SnagRequestInfo, rules: SecretRules?, limit: Int = defaultLimit,
+        parts: [Part] = Part.allCases
+    ) {
         let differ = Differ(rules: rules)
-        sections = Part.allCases.map { part in
+        sections = parts.map { part in
             let found: [Difference]?
             switch part {
             case .summary: found = differ.summary(a, b)

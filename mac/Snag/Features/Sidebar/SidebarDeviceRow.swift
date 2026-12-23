@@ -49,6 +49,11 @@ struct SidebarDeviceRow: View {
 
     @ViewBuilder
     private var menu: some View {
+        Button("Compare Runs…".localized) { RunComparisonController.shared.open(with: device) }
+            .disabled(device.packets.isEmpty)
+        Button("Insights…".localized) { InsightsController.shared.open(.check, device: device) }
+            .disabled(device.packets.isEmpty)
+        Button("Test Conditions…".localized) { SimulationController.shared.open(.badDay, device: device) }
         Button("Clear Requests and Logs".localized) { device.clear() }
             .disabled(device.packets.isEmpty && device.logs.isEmpty)
         Divider()

@@ -17,6 +17,7 @@ enum SnagConstants {
     static let secretNamesKey = "secretNames"
     static let keepsTrafficKey = "keepsTraffic"
     static let trafficDaysKey = "trafficDays"
+    static let ignoresAPIChangesKey = "ignoresAPIChanges"
 
     // Composer
     static let composerEditorResponseSplitRatioKey = "composerEditorResponseSplitRatio"
