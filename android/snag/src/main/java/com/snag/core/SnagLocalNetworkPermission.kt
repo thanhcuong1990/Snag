@@ -12,9 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Asks for local network access once per process, from the first activity that resumes.
  *
  * Android 17 blocks connections to private addresses (the emulator's host alias, a Mac on the same
- * Wi-Fi) for apps targeting API 37 unless ACCESS_LOCAL_NETWORK is granted, and it is a runtime
- * permission. Without it every connection attempt times out silently. The debug-host retry loop
- * picks the connection up as soon as the user grants it, so no relaunch is needed.
+ * Wi-Fi) unless ACCESS_LOCAL_NETWORK is granted, and it is a runtime permission. Apps that target
+ * API 36 are blocked too, so the target does not matter here. Without it every connection attempt
+ * times out silently. The debug-host retry loop picks the connection up as soon as the user grants
+ * it, so no relaunch is needed.
  */
 internal object SnagLocalNetworkPermission {
     private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -42,6 +43,5 @@ internal object SnagLocalNetworkPermission {
 
     private fun isRequired(context: Context): Boolean =
         Build.VERSION.SDK_INT >= FIRST_ENFORCING_SDK &&
-            context.applicationInfo.targetSdkVersion >= FIRST_ENFORCING_SDK &&
             context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED
 }
