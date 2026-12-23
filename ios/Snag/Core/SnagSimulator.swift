@@ -75,7 +75,8 @@ final class SnagSimulator: Sendable {
             return Self.plan(&entries[last], method: method, url: url.absoluteString, body: request.httpBody, number: number)
         }
         guard var plan else { return nil }
-        let timeoutMs = Int(min(request.timeoutInterval, 86_400) * 1_000)
+        let timeout = request.timeoutInterval
+        let timeoutMs = timeout > 0 ? Int(min(timeout, 86_400) * 1_000) : 0
         if timeoutMs > 0, plan.delayMs > timeoutMs { plan = SnagPlan(delayMs: timeoutMs, outcome: .timedOut) }
         return plan
     }

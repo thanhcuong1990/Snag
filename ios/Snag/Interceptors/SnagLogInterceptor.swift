@@ -9,8 +9,9 @@ actor SnagLogInterceptor {
 
     private let pipe = Pipe()
     private var isCapturing = false
-    private var originalStdout: Int32 = -1
-    private var originalStderr: Int32 = -1
+    /// Each closes its descriptor when its last user lets go, so a late write never reaches a reused one.
+    private var originalStdout: FileHandle?
+    private var originalStderr: FileHandle?
 
     private var stdoutBuffer: String = ""
     private var stdoutBatchScheduled: Bool = false
@@ -47,10 +48,9 @@ actor SnagLogInterceptor {
         let pipeFileDescriptor = pipe.fileHandleForWriting.fileDescriptor
 
         // Save original stdout/stderr to restore/echo
-        let stdoutFd = dup(STDOUT_FILENO)
-        let stderrFd = dup(STDERR_FILENO)
-        originalStdout = stdoutFd
-        originalStderr = stderrFd
+        let echo = Self.duplicate(STDOUT_FILENO)
+        originalStdout = echo
+        originalStderr = Self.duplicate(STDERR_FILENO)
 
         dup2(pipeFileDescriptor, STDOUT_FILENO)
         dup2(pipeFileDescriptor, STDERR_FILENO)
@@ -64,9 +64,11 @@ actor SnagLogInterceptor {
             if data.isEmpty { return }
 
             // Echo back to original stdout so it shows in Xcode console
-            if stdoutFd != -1 {
-                data.withUnsafeBytes { ptr in
-                    _ = write(stdoutFd, ptr.baseAddress, data.count)
+            if let echo {
+                withExtendedLifetime(echo) {
+                    data.withUnsafeBytes { ptr in
+                        _ = write(echo.fileDescriptor, ptr.baseAddress, data.count)
+                    }
                 }
             }
 
@@ -75,6 +77,11 @@ actor SnagLogInterceptor {
                 await self?.appendStdoutChunk(chunk)
             }
         }
+    }
+
+    private static func duplicate(_ descriptor: Int32) -> FileHandle? {
+        let copy = dup(descriptor)
+        return copy == -1 ? nil : FileHandle(fileDescriptor: copy, closeOnDealloc: true)
     }
 
     private func appendStdoutChunk(_ chunk: String) {
@@ -108,16 +115,10 @@ actor SnagLogInterceptor {
         isCapturing = false
 
         // Restore stdout/stderr
-        if originalStdout != -1 {
-            dup2(originalStdout, STDOUT_FILENO)
-            close(originalStdout)
-            originalStdout = -1
-        }
-        if originalStderr != -1 {
-            dup2(originalStderr, STDERR_FILENO)
-            close(originalStderr)
-            originalStderr = -1
-        }
+        if let originalStdout { dup2(originalStdout.fileDescriptor, STDOUT_FILENO) }
+        if let originalStderr { dup2(originalStderr.fileDescriptor, STDERR_FILENO) }
+        originalStdout = nil
+        originalStderr = nil
 
         osLogTask?.cancel()
         osLogTask = nil

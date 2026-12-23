@@ -48,6 +48,13 @@ final class SnagSessionInjector: NSObject, Sendable {
     typealias DidReceiveDataBlock = @convention(c) (AnyObject, Selector, AnyObject) -> Void
     typealias DidFinishWithErrorBlock = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
 
+    /// AVFoundation's download tasks raise an exception when their request or response is read.
+    private static func hidesRequest(_ task: URLSessionTask) -> Bool {
+        ["AVAssetDownloadTask", "AVAggregateAssetDownloadTask"].contains { name in
+            NSClassFromString(name).map { task.isKind(of: $0) } ?? false
+        }
+    }
+
     private func swizzleSessionTaskResume(_ cls: AnyClass) {
         let selector = NSSelectorFromString("resume")
         guard let method = class_getInstanceMethod(cls, selector) else { return }
@@ -56,7 +63,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         let original = unsafeBitCast(originalImp, to: ResumeBlock.self)
         
         let block: @convention(block) (AnyObject) -> Void = { [weak self] (instance) in
-            if let self, let delegate = self.delegate, let task = instance as? URLSessionTask {
+            if let self, let delegate = self.delegate, let task = instance as? URLSessionTask, !Self.hidesRequest(task) {
                 let start = delegate.sessionInjector(self, startOf: task)
                 if start == .waiting { return }
                 delegate.sessionInjector(self, didStart: task)
@@ -85,7 +92,7 @@ final class SnagSessionInjector: NSObject, Sendable {
              
              let block: @convention(block) (AnyObject, AnyObject, Bool, Bool) -> Void = { [weak self] (instance, response, sniff, rewrite) in
                  if let self = self,
-                    let task = instance.value(forKey: "task") as? URLSessionTask,
+                    let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
                     let urlResponse = response as? URLResponse {
                      self.delegate?.sessionInjector(self, didReceiveResponse: task, response: urlResponse)
                  }
@@ -106,7 +113,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         
         let block: @convention(block) (AnyObject, AnyObject, Bool) -> Void = { [weak self] (instance, response, sniff) in
             if let self = self,
-               let task = instance.value(forKey: "task") as? URLSessionTask,
+               let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
                let urlResponse = response as? URLResponse {
                 self.delegate?.sessionInjector(self, didReceiveResponse: task, response: urlResponse)
             }
@@ -127,7 +134,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         
         let block: @convention(block) (AnyObject, AnyObject) -> Void = { [weak self] (instance, dataObj) in
             if let self = self,
-               let task = instance.value(forKey: "task") as? URLSessionTask,
+               let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
                let data = dataObj as? Data {
                 self.delegate?.sessionInjector(self, didReceiveData: task, data: data)
             }
@@ -148,7 +155,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         
         let block: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] (instance, errorObj) in
             if let self = self,
-               let task = instance.value(forKey: "task") as? URLSessionTask {
+               let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task) {
                 self.delegate?.sessionInjector(self, didFinish: task, error: errorObj.map(SnagRequestError.describe))
             }
             

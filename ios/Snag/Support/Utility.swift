@@ -84,14 +84,16 @@ enum SnagUtility {
         
         for ifptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
             let interface = ifptr.pointee
-            let addrFamily = interface.ifa_addr.pointee.sa_family
+            // An interface without an address, such as some tunnels, has none here.
+            guard let socketAddress = interface.ifa_addr else { continue }
+            let addrFamily = socketAddress.pointee.sa_family
             
             if addrFamily == UInt8(AF_INET) || addrFamily == UInt8(AF_INET6) {
                 let name = String(cString: interface.ifa_name)
                 // Focus on common network interfaces (en0/en1 for WiFi/Ethernet, pdp_ip0 for Cellular)
                 if name == "en0" || name == "en1" || name == "pdp_ip0" {
                     var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+                    getnameinfo(socketAddress, socklen_t(socketAddress.pointee.sa_len),
                                 &hostname, socklen_t(hostname.count),
                                 nil, socklen_t(0), NI_NUMERICHOST)
                     let address = string(nulTerminated: hostname)

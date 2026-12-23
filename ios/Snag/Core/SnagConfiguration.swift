@@ -74,7 +74,7 @@ public class SnagConfiguration {
             serviceType: netserviceType,
             serviceDomain: netserviceDomain,
             isSecurityEnabled: isSecurityEnabled,
-            maxBodyCaptureBytes: maxBodyCaptureBytes,
+            maxBodyCaptureBytes: max(0, maxBodyCaptureBytes),
             enableInternalLogging: enableInternalLogging,
             allowsMocks: allowsMocks
         )

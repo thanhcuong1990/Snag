@@ -146,4 +146,11 @@ final class SnagSimulatorTests: XCTestCase {
         XCTAssertEqual(code, .cancelled)
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
+
+    func testARequestWithoutAUsableTimeoutKeepsItsPlan() throws {
+        set(SnagBadDay(lostPercent: 100, errorPercent: 0, statusCodes: [], delayMs: 40))
+        for timeout in [TimeInterval.nan, -.infinity, .infinity] {
+            XCTAssertEqual(simulator.plan(for: try request("https://a.test/a", timeout: timeout)), SnagPlan(delayMs: 40, outcome: .lost))
+        }
+    }
 }
