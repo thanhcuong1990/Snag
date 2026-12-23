@@ -9,7 +9,7 @@ Run build verification for the platforms affected by recent code changes, or for
 
 ## Steps
 
-1. If no argument was given, run `git diff HEAD --name-only` to identify which platforms have changed files:
+1. If no argument was given, run `git status --porcelain --untracked-files=all` to identify which platforms have changed or new files:
    - `mac/**` → mac
    - `ios/**`, `Package.swift` → ios
    - `android/**` → android
@@ -19,15 +19,11 @@ Run build verification for the platforms affected by recent code changes, or for
    bash scripts/verify_build.sh <platform>
    ```
 
-3. Carefully read the full build output. Look for:
-   - Any line containing `error:` — must be fixed
-   - Any line containing `warning:` — must be fixed (builds use `-warnings-as-errors`)
-   - Gradle lines starting with `e:` or `w:` — same treatment
+3. Judge each platform by the script's exit status. It exits non-zero on every
+   error or warning that has to be fixed, and prints it. The `SecKeychain`
+   deprecation warnings on mac are allowlisted in the script, so leave them.
 
-4. If any build fails or has warnings:
-   - Show the relevant error/warning lines
-   - Fix each issue in the source files
-   - Re-run `bash scripts/verify_build.sh <platform>` to confirm clean
-   - Repeat until all builds pass with zero errors and zero warnings
+4. If the script fails, show the diagnostics it printed, fix them in the source
+   files, and re-run it for that platform until it exits 0.
 
 5. Report the final status for each platform: ✅ clean or ❌ with details.
