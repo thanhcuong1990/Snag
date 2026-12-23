@@ -220,6 +220,7 @@ class SnagMenu {
         captureMenu.addItem(runsItem)
 
         for (title, action) in [
+            ("Flow Check…", #selector(InsightsController.showFlow(_:))),
             ("Traffic Check…", #selector(InsightsController.showCheck(_:))),
             ("API Changes…", #selector(InsightsController.showChanges(_:))),
             ("API Spec…", #selector(InsightsController.showSpec(_:))),

@@ -286,7 +286,7 @@ private enum RunPairing {
 // MARK: - Noise
 
 /// Tells values that change on every run from values the app chose.
-private struct RunNoise: Sendable {
+struct RunNoise: Sendable {
 
     let rules: SecretRules
     /// Header names, normalized, with a new value in every call of both runs.
@@ -341,7 +341,7 @@ private struct RunNoise: Sendable {
         }
     }
 
-    private static func changesOnEveryRun(_ a: String, _ b: String) -> Bool {
+    static func changesOnEveryRun(_ a: String, _ b: String) -> Bool {
         let left = a.trimmingCharacters(in: ["\""]), right = b.trimmingCharacters(in: ["\""])
         if isRandomId(left), isRandomId(right) { return true }
         guard let one = time(left), let other = time(right) else { return false }

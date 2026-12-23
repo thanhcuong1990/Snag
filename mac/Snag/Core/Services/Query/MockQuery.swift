@@ -92,6 +92,15 @@ struct FieldReader {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Empty when the field is missing.
+    func strings(_ key: String) throws(QueryError) -> [String] {
+        guard let value = fields[key] else { return [] }
+        guard let texts = value as? [String], !texts.contains("") else {
+            throw .badRequest("“\(key)” must be a list of texts, none of them empty.")
+        }
+        return texts
+    }
+
     func integer(_ key: String, in range: ClosedRange<Int>) throws(QueryError) -> Int? {
         guard let value = fields[key] else { return nil }
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),

@@ -22,11 +22,19 @@ struct RunComparisonView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
+            Picker("", selection: $controller.subject) {
+                ForEach(RunComparisonController.Subject.allCases) { Text($0.rawValue.localized).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
             SearchField(prompt: "Only URLs with…".localized, text: Binding(
                 get: { controller.filter.url ?? "" },
                 set: { controller.filter.url = $0.isEmpty ? nil : $0 }), focus: $isFilterFocused)
-            Toggle("API Only".localized, isOn: $controller.filter.apiOnly)
-                .help("Leave out images, video, scripts, styles and fonts".localized)
+            if controller.subject == .requests {
+                Toggle("API Only".localized, isOn: $controller.filter.apiOnly)
+                    .help("Leave out images, video, scripts, styles and fonts".localized)
+            }
             Toggle("Changing Values".localized, isOn: $controller.showsIgnored)
                 .help("Also show values that change on every run, such as times, tokens and random IDs".localized)
             SecretsButton()
@@ -50,6 +58,12 @@ struct RunComparisonView: View {
                 icon: "arrow.left.arrow.right",
                 title: emptyTitle,
                 detail: "Choose an app and one of its runs for A and for B. To start clean, press New Run, then do the same steps in each app.".localized)
+        } else if controller.subject == .events {
+            if let events = controller.events {
+                EventComparisonView(result: events, count: controller.eventCount)
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         } else if let result = controller.result {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {

@@ -16,23 +16,27 @@ struct RunQuery: Equatable, Sendable {
     var showsIgnored = false
     var limit: Int?
     var reveal = false
+    /// Compare the analytics events the runs sent, not the requests.
+    var comparesEvents = false
 
     static let commandName = "compare_runs"
+    static let eventsCommandName = "compare_events"
 
-    /// Nil when the query's command is not `compare_runs`.
+    /// Nil when the query's command is neither of these.
     static func parse(_ data: Data, now: Date) throws(QueryError) -> RunQuery? {
         guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any],
-              (fields["command"] as? String)?.lowercased() == commandName else { return nil }
+              let command = (fields["command"] as? String)?.lowercased(),
+              [commandName, eventsCommandName].contains(command) else { return nil }
         let reader = FieldReader(fields: fields)
-        try reader.allow([
-            "bundleA", "deviceA", "sinceA", "untilA", "bundleB", "deviceB", "sinceB", "untilB",
-            "url", "allTypes", "showIgnored", "limit", "reveal",
-        ])
         var query = RunQuery()
+        query.comparesEvents = command == eventsCommandName
+        try reader.allow(Set([
+            "bundleA", "deviceA", "sinceA", "untilA", "bundleB", "deviceB", "sinceB", "untilB", "url", "showIgnored", "reveal",
+        ]).union(query.comparesEvents ? [] : ["allTypes", "limit"]))
         query.a = try side("A", reader, now: now)
         query.b = try side("B", reader, now: now)
         guard query.a.bundle != nil || query.a.device != nil else {
-            throw .badRequest("“compare_runs” needs “bundleA” or “deviceA” to say which app run A is from.")
+            throw .badRequest("“\(command)” needs “bundleA” or “deviceA” to say which app run A is from.")
         }
         if query.b.bundle == nil, query.b.device == nil {
             query.b.bundle = query.a.bundle
@@ -42,7 +46,8 @@ struct RunQuery: Equatable, Sendable {
             throw .badRequest("Run A and run B are the same requests. Name another app or device, or other times.")
         }
         query.filter.url = try reader.string("url")
-        query.filter.apiOnly = try !(reader.bool("allTypes") ?? false)
+        let includesAllTypes = try reader.bool("allTypes") ?? query.comparesEvents
+        query.filter.apiOnly = !includesAllTypes
         query.showsIgnored = try reader.bool("showIgnored") ?? false
         query.limit = try reader.integer("limit", in: 1...QueryRequest.maxLimit)
         query.reveal = try reader.bool("reveal") ?? false
@@ -66,6 +71,14 @@ extension QueryEngine {
     func reply(to query: RunQuery) throws(QueryError) -> Data {
         let a = try run("A", query.a, filter: query.filter)
         let b = try run("B", query.b, filter: query.filter)
+        if query.comparesEvents {
+            let left = AnalyticsEvent.events(in: a.calls, rules: snapshot.secrets, reveal: query.reveal)
+            let right = AnalyticsEvent.events(in: b.calls, rules: snapshot.secrets, reveal: query.reveal)
+            let comparison = EventComparison(a: left, b: right, rules: snapshot.secrets, showsIgnored: query.showsIgnored)
+            return Self.encode(EventsResult(
+                a: a.summary, b: b.summary, eventsA: left.count, eventsB: right.count,
+                identical: comparison.isIdentical, comparison: comparison))
+        }
         let comparison = RunComparison(
             a: a.calls, b: b.calls, rules: snapshot.secrets, reveal: query.reveal,
             showsIgnored: query.showsIgnored, limit: query.limit ?? RunComparison.defaultLimit)
@@ -77,6 +90,16 @@ extension QueryEngine {
         let b: RunSummary
         let identical: Bool
         let comparison: RunComparison
+    }
+
+    private struct EventsResult: Encodable {
+        let a: RunSummary
+        let b: RunSummary
+        let eventsA: Int
+        let eventsB: Int
+        /// Also true when neither run sent an event.
+        let identical: Bool
+        let comparison: EventComparison
     }
 
     struct RunSummary: Encodable {

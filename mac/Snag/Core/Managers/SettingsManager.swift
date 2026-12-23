@@ -47,6 +47,13 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// The address of a log search, with `{id}` for the request ID. Empty for none.
+    @Published var serverLogTemplate: String {
+        didSet {
+            defaults.set(serverLogTemplate, forKey: SnagConstants.serverLogTemplateKey)
+        }
+    }
+
     /// Bundle ids of the apps, and sections, folded in the sidebar.
     @Published var collapsedSidebarItems: Set<String> {
         didSet {
@@ -61,6 +68,7 @@ final class SettingsManager: ObservableObject {
         self.showOnlyLocalDevices = defaults.bool(forKey: SnagConstants.showOnlyLocalDevicesKey)
         self.keepsCollectingLogs = defaults.bool(forKey: SnagConstants.keepsCollectingLogsKey)
         self.allowsResendQueries = defaults.bool(forKey: SnagConstants.allowsResendQueriesKey)
+        self.serverLogTemplate = defaults.string(forKey: SnagConstants.serverLogTemplateKey) ?? ""
         self.collapsedSidebarItems = Set(defaults.stringArray(forKey: SnagConstants.collapsedSidebarItemsKey) ?? [])
     }
     

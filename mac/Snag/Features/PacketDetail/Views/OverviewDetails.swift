@@ -5,12 +5,15 @@ struct OverviewDetails: View {
     let packet: SnagPacket
     let info: SnagRequestInfo
     @ObservedObject private var secrets = SecretVisibility.shared
+    @ObservedObject private var settings = SettingsManager.shared
 
     private struct Row {
         let label: String
         let shown: String
         /// The value as captured, which Copy uses.
         let captured: String
+        /// The page Open Logs opens.
+        var logs: URL?
     }
 
     var body: some View {
@@ -20,7 +23,13 @@ struct OverviewDetails: View {
                 .padding(.bottom, 4)
             let nameWidth = NameColumn.width(for: rows.map(\.label))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                KeyValueRow(name: row.label, value: row.shown, copied: row.captured, nameWidth: nameWidth) {}
+                KeyValueRow(name: row.label, value: row.shown, copied: row.captured, nameWidth: nameWidth) {
+                    if let logs = row.logs {
+                        ToolbarIconButton(title: "Open Server Logs".localized, icon: "arrow.up.forward.square") {
+                            NSWorkspace.shared.open(logs)
+                        }
+                    }
+                }
             }
         }
         .padding(.vertical, 12)
@@ -40,6 +49,11 @@ struct OverviewDetails: View {
             } else {
                 rows.append(Row(label: "URL".localized, shown: secrets.url(url) ?? url, captured: url))
             }
+        }
+        if let id = ServerLog.requestId(of: info, rules: secrets.isRevealed ? nil : secrets.rules) {
+            rows.append(Row(
+                label: "Request ID".localized, shown: id, captured: id,
+                logs: ServerLog.url(template: settings.serverLogTemplate, id: id)))
         }
         add("Started".localized, packet.startedAt.formatted(
             .dateTime.year().month().day().hour().minute().second().secondFraction(.fractional(3))))

@@ -14,6 +14,13 @@ Usage:
                       [--since-a 5m|ISO] [--until-a 1m|ISO] [--since-b …] [--until-b …]
                       [--url TEXT] [--all-types] [--show-ignored] [--limit N]
                       [--reveal] [--json]
+  snag-query compare-events (--bundle-a ID | --device-a NAME|ID)
+                      [--bundle-b ID] [--device-b NAME|ID]
+                      [--since-a 5m|ISO] [--until-a 1m|ISO] [--since-b …] [--until-b …]
+                      [--url TEXT] [--show-ignored] [--reveal] [--json]
+  snag-query flow-check [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
+                      [--url TEXT] [--spec FILE] [--expect-event NAME]... [--expect-url TEXT]...
+                      [--limit N] [--json]
   snag-query check    [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
                       [--url TEXT] [--limit N] [--json]
   snag-query events   [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
@@ -74,6 +81,15 @@ from when Snag received a request. Values that change on every run (times, token
 random ids) and media are left out; --show-ignored and --all-types include them.
 Response bodies are not compared: use compare with the two ids of a pair.
 
+compare-events does the same for analytics events: the ones only one run sent, and
+properties that are missing, have another value, or are text in one run and a number
+in the other.
+
+flow-check says whether one run of a flow went well: no failed requests, responses
+that fit the API spec and what they were before, and analytics events delivered once.
+--expect-event (exact name) and --expect-url (part of a URL) say what must have been
+sent. Pass --since with the time the flow began. It exits with 4 when a check fails.
+
 check looks for traffic worth fixing: calls that fail, repeat, run one after
 another when they could run together, are slow or large, or send secrets unsafely.
 
@@ -105,7 +121,8 @@ Environment:
   SNAG_QUERY_SOCKET  socket to query
                      (default ~/Library/Application Support/Snag/query.sock)
 
-Exit codes: 0 ok, 1 the app refused the query or a wait ran out, 2 usage error, 3 Snag is not reachable.
+Exit codes: 0 ok, 1 the app refused the query or a wait ran out, 2 usage error, 3 Snag is not reachable,
+4 the flow check failed.
 """
 
 import argparse
@@ -220,6 +237,8 @@ def print_request(detail):
         print(f"error {summary['error']}")
     print(f"started {summary['time']}, received {summary['receivedAt']}")
     print(f"link {summary['link']}")
+    if summary.get("serverRequestId"):
+        print(f"server request id {summary['serverRequestId']}")
     if summary.get("mockId"):
         print(f"mocked by {summary['mockId']}: Snag returned this response, not the server")
     if summary.get("simulated"):
@@ -271,8 +290,11 @@ def print_compare(result):
 
 
 def print_item(item, indent):
-    part, found = SECTION_TITLES[item["part"]], item["difference"]
-    print(f"{indent}{part}: {found['path']}")
+    print_difference(item["difference"], indent, SECTION_TITLES[item["part"]] + ": ")
+
+
+def print_difference(found, indent, part=""):
+    print(f"{indent}{part}{found['path']}")
     if found["kind"] == "changed" and found["a"] == found["b"]:
         print(f"{indent}  different values, masked as {found['a']} (--reveal shows them)")
     elif found["kind"] == "changed":
@@ -323,6 +345,51 @@ def print_events(result):
         print(f"\n{short_time(event['time'])}  {event['name']}  ({event['service']}{notes})  request {event['requestId']}")
         for item in event["properties"]:
             print(f"    {item['name']}: {item['value']}")
+
+
+def print_flow(result):
+    print_source(result["source"])
+    for row in result["steps"]:
+        step = row["step"]
+        print(f"  {step['status']:<7} {row['title']}: {step['message']}")
+        for line in step["lines"]:
+            print(f"            {line['message']}" + (f"  {line['requestId']}" if line.get("requestId") else ""))
+        if step["omitted"]:
+            print(f"            {step['omitted']} more not listed (--limit)")
+    print("passed" if result["passed"] else "FAILED")
+
+
+def print_event_runs(result):
+    for side in ("a", "b"):
+        run = result[side]
+        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']}, "
+              f"{result['events' + side.upper()]} event(s) in {run['requests']} request(s), "
+              f"{short_time(run['from'])} to {short_time(run['to'])}")
+    if not result["eventsA"] and not result["eventsB"]:
+        print("\nneither run sent an analytics event that Snag can read")
+        return
+    found = result["comparison"]
+    for title, key in (("Only in A", "onlyInA"), ("Only in B", "onlyInB"),
+                       ("Sent a different number of times", "differentCounts")):
+        if found[key]:
+            print(f"\n{title}")
+        for row in found[key]:
+            counts = ", ".join(f"{side.upper()} {len(row[side])}x" for side in ("a", "b") if row[side])
+            print(f"  {row['name']} ({row['service']})  {counts}")
+    if found["repeated"]:
+        print("\nDifferent in several events")
+    for row in found["repeated"]:
+        print(f"  in {row['events']} events")
+        print_difference(row["difference"], "    ")
+    if found["changed"]:
+        print("\nDifferent properties")
+    for row in found["changed"]:
+        print(f"  {row['name']} ({row['service']})\n    A {row['a']}  B {row['b']}")
+        for difference in row["differences"]:
+            print_difference(difference, "    ")
+    print("\nboth runs sent the same events" if result["identical"] else f"\n{found['matching']} event(s) match")
+    if found["ignored"]:
+        print(f"{found['ignored']} difference(s) in values that change on every run left out (--show-ignored lists them)")
 
 
 def print_changes(result):
@@ -517,16 +584,18 @@ def parser():
     compare.add_argument("other", metavar="B")
     compare.add_argument("--limit", type=int)
     compare.add_argument("--reveal", action="store_true")
-    runs = command("compare-runs")
-    for side in ("A", "B"):
-        for field in ("bundle", "device", "since", "until"):
-            runs.add_argument(f"--{field}-{side.lower()}", dest=field + side)
-    runs.add_argument("--url")
-    runs.add_argument("--all-types", action="store_true", dest="allTypes")
-    runs.add_argument("--show-ignored", action="store_true", dest="showIgnored")
-    runs.add_argument("--limit", type=int)
-    runs.add_argument("--reveal", action="store_true")
-    for name in ("check", "events", "api-changes", "spec-check"):
+    for name in ("compare-runs", "compare-events"):
+        runs = command(name)
+        for side in ("A", "B"):
+            for field in ("bundle", "device", "since", "until"):
+                runs.add_argument(f"--{field}-{side.lower()}", dest=field + side)
+        runs.add_argument("--url")
+        runs.add_argument("--show-ignored", action="store_true", dest="showIgnored")
+        runs.add_argument("--reveal", action="store_true")
+        if name == "compare-runs":
+            runs.add_argument("--all-types", action="store_true", dest="allTypes")
+            runs.add_argument("--limit", type=int)
+    for name in ("flow-check", "check", "events", "api-changes", "spec-check"):
         sub = command(name)
         sub.add_argument("--bundle")
         for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
@@ -535,8 +604,12 @@ def parser():
         if name == "events":
             sub.add_argument("--search")
             sub.add_argument("--reveal", action="store_true")
-        if name == "spec-check":
+        if name in ("flow-check", "spec-check"):
             sub.add_argument("--spec", type=os.path.abspath)
+        if name == "flow-check":
+            sub.add_argument("--expect-event", action="append", dest="expectEvents", metavar="NAME")
+            sub.add_argument("--expect-url", action="append", dest="expectUrls", metavar="TEXT")
+        if name == "spec-check":
             sub.add_argument("--show-extra", action="store_true", dest="showExtra")
     logs = command("logs")
     logs.add_argument("--device")
@@ -604,6 +677,8 @@ PRINTERS = {
     "request": print_request,
     "compare": print_compare,
     "compare-runs": print_runs,
+    "compare-events": print_event_runs,
+    "flow-check": print_flow,
     "check": print_check,
     "events": print_events,
     "api-changes": print_changes,
@@ -650,6 +725,13 @@ ONE_APP = {
     "on": {"type": "boolean", "description": "False turns it off. Default true."},
 }
 
+RUN_FIELDS = (
+    ("bundle", "Bundle id of the app of run {}."),
+    ("device", "Device name (exact) or id of run {}, needed when the app is on more than one."),
+    ("since", "Run {} starts here, by when Snag received a request: 5m or an ISO 8601 time."),
+    ("until", "Run {} ends here: 1m (a minute ago) or an ISO 8601 time."),
+)
+
 MCP_TOOLS = [
     {"name": "snag_status", "command": "status",
      "description": "Whether Snag is running, how many apps are connected, and whether logs are being collected and resending is allowed.",
@@ -661,7 +743,8 @@ MCP_TOOLS = [
      "description": "Captured HTTP requests, newest last, without headers or bodies. "
                     "A failed request has status ERR and an error with the reason. "
                     "Search covers URLs, errors, header names and values, and text bodies. "
-                    "Each row has an id for snag_request and a snag:// link that opens it in Snag.",
+                    "Each row has an id for snag_request, a snag:// link that opens it in Snag, and "
+                    "serverRequestId, the id to search the server's own logs for.",
      "properties": {**SCOPE, **WINDOW, **REVEAL, **FILTERS,
                     "status": {"type": "string",
                                "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
@@ -689,16 +772,36 @@ MCP_TOOLS = [
                     "to snag_compare to see the responses too.",
      "properties": {**REVEAL,
                     **{field + side: {"type": "string", "description": text.format(side)}
-                       for side in ("A", "B") for field, text in (
-                           ("bundle", "Bundle id of the app of run {}."),
-                           ("device", "Device name (exact) or id of run {}, needed when the app is on more than one."),
-                           ("since", "Run {} starts here, by when Snag received a request: 5m or an ISO 8601 time."),
-                           ("until", "Run {} ends here: 1m (a minute ago) or an ISO 8601 time."))},
+                       for side in ("A", "B") for field, text in RUN_FIELDS},
                     "url": FILTERS["url"],
                     "allTypes": {"type": "boolean", "description": "Also compare images, video, scripts, styles and fonts."},
                     "showIgnored": {"type": "boolean",
                                     "description": "Also report times, tokens and random ids that differ on every run."},
                     "limit": {"type": "integer", "description": "Most differences to list for each pair. Default 50."}}},
+    {"name": "snag_compare_events", "command": "compare_events",
+     "description": "How the analytics events of two runs of the same flow differ, such as in the old and new version of an "
+                    "app: events only one run sent, counts, and properties that are missing, have another value, or are "
+                    "text in one run and a number in the other. Do the same steps in both apps first. Values are JSON, so "
+                    "text has quotes. eventsA and eventsB say how many events were compared; 0 means nothing was. Reads "
+                    "what snag_events reads, so not Firebase's private format.",
+     "properties": {**REVEAL,
+                    **{field + side: {"type": "string", "description": text.format(side)}
+                       for side in ("A", "B") for field, text in RUN_FIELDS},
+                    "url": FILTERS["url"],
+                    "showIgnored": {"type": "boolean",
+                                    "description": "Also report times, tokens and random ids that differ on every run."}}},
+    {"name": "snag_flow_check", "command": "flow_check",
+     "description": "Whether one run of a flow went well, in one answer: no failed requests, responses that fit the API spec "
+                    "and what they were before, and analytics events delivered once. Note the time, do the steps in the "
+                    "app, then call this with since. Pass expectEvents and expectUrls for what the flow must send, "
+                    "because without them a flow that sent nothing useful can pass. A step with status skipped was not "
+                    "checked, so do not report it as passed.",
+     "properties": {**RUN,
+                    "spec": {"type": "string", "description": "Absolute path of an OpenAPI file. Default: the one chosen in Snag."},
+                    "expectEvents": {"type": "array", "items": {"type": "string"},
+                                     "description": "Exact names of analytics events the flow must send."},
+                    "expectUrls": {"type": "array", "items": {"type": "string"},
+                                   "description": "Text that the URL of some request must contain, e.g. /v1/cart."}}},
     {"name": "snag_check", "command": "check",
      "description": "What is worth fixing in how one app uses the network: calls that fail, repeat, fetch the same data again, "
                     "run one after another when they could run together, are slow or large, or send secrets in a URL or "
@@ -921,7 +1024,7 @@ def main():
         query = bad_day_query(query)
     elif args["command"] == "session":
         query = session_query(query)
-    elif args["command"] in ("compare-runs", "api-changes", "spec-check"):
+    elif args["command"] in ("compare-runs", "compare-events", "flow-check", "api-changes", "spec-check"):
         query["command"] = args["command"].replace("-", "_")
     elif query.get("headers"):
         query["headers"] = dict(query["headers"])
@@ -940,6 +1043,8 @@ def main():
         PRINTERS[args["command"]](reply["result"])
         if reply.get("note"):
             print(f"note: {reply['note']}", file=sys.stderr)
+    if args["command"] == "flow-check" and not reply["result"]["passed"]:
+        return 4
     return 0
 
 

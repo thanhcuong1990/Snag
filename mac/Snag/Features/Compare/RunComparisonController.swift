@@ -13,7 +13,19 @@ final class RunComparisonController: NSObject, ObservableObject {
     @Published var filter = RunFilter() { didSet { refresh() } }
     @Published var showsIgnored = false { didSet { refresh() } }
 
+    enum Subject: String, CaseIterable, Identifiable {
+        case requests = "Requests"
+        case events = "Analytics"
+
+        var id: Self { self }
+    }
+
+    @Published var subject = Subject.requests { didSet { refresh() } }
+
     @Published private(set) var result: RunComparison?
+    @Published private(set) var events: EventComparison?
+    /// The analytics events of both runs together.
+    @Published private(set) var eventCount = 0
     @Published private(set) var countA = 0
     @Published private(set) var countB = 0
 
@@ -61,18 +73,36 @@ final class RunComparisonController: NSObject, ObservableObject {
     }
 
     private func compare() async {
-        let left = a.calls(filter), right = b.calls(filter), showsIgnored = showsIgnored
+        let showsIgnored = showsIgnored, filter = subject == .events ? RunFilter(url: filter.url, apiOnly: false) : filter
+        let left = a.calls(filter), right = b.calls(filter)
         let secrets = SecretVisibility.shared
         let rules = secrets.rules, reveal = secrets.isRevealed
-        result = await Task.detached(priority: .userInitiated) {
-            RunComparison(a: left, b: right, rules: rules, reveal: reveal, showsIgnored: showsIgnored)
-        }.value
+        switch subject {
+        case .requests:
+            result = await Task.detached(priority: .userInitiated) {
+                RunComparison(a: left, b: right, rules: rules, reveal: reveal, showsIgnored: showsIgnored)
+            }.value
+        case .events:
+            (events, eventCount) = await Task.detached(priority: .userInitiated) {
+                let one = AnalyticsEvent.events(in: left, rules: rules, reveal: reveal)
+                let other = AnalyticsEvent.events(in: right, rules: rules, reveal: reveal)
+                return (EventComparison(a: one, b: other, rules: rules, showsIgnored: showsIgnored), one.count + other.count)
+            }.value
+        }
         countA = left.count
         countB = right.count
     }
 
     /// The report, with secrets hidden even while the window shows them.
     func copyReport() {
+        if subject == .events {
+            let rules = SecretVisibility.shared.rules, filter = RunFilter(url: filter.url, apiOnly: false)
+            let left = AnalyticsEvent.events(in: a.calls(filter), rules: rules)
+            let right = AnalyticsEvent.events(in: b.calls(filter), rules: rules)
+            Pasteboard.copy(EventComparison(a: left, b: right, rules: rules, showsIgnored: showsIgnored).markdown(
+                a: .init(source: a.title, requests: left.count), b: .init(source: b.title, requests: right.count)))
+            return
+        }
         let left = a.calls(filter), right = b.calls(filter)
         let report = RunComparison(a: left, b: right, rules: SecretVisibility.shared.rules, showsIgnored: showsIgnored)
         Pasteboard.copy(report.markdown(

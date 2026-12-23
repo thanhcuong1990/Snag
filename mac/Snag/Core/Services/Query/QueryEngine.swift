@@ -327,12 +327,15 @@ private struct RequestRow: Encodable {
     let device: String
     let deviceId: String
     let link: String
+    /// What the server logs the request under.
+    let serverRequestId: String?
 
     /// `secrets` nil shows the URL as captured.
     init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, now: Date, secrets: SecretRules?) {
         let info = packet.info
         id = packet.id
         link = RequestLink.url(for: packet.id).absoluteString
+        serverRequestId = ServerLog.requestId(of: info, rules: secrets)
         time = packet.time.formatted(timestampStyle)
         receivedAt = packet.receivedAt.formatted(timestampStyle)
         method = info.requestMethod?.rawValue

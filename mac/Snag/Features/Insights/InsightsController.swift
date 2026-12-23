@@ -10,6 +10,7 @@ final class InsightsController: NSObject, ObservableObject {
     static let shared = InsightsController()
 
     enum Tab: String, CaseIterable, Identifiable {
+        case flow = "Flow Check"
         case check = "Traffic Check"
         case changes = "API Changes"
         case spec = "API Spec"
@@ -18,11 +19,12 @@ final class InsightsController: NSObject, ObservableObject {
         var id: Self { self }
     }
 
-    @Published var tab = Tab.check { didSet { refresh() } }
+    @Published var tab = Tab.flow { didSet { refresh() } }
     @Published var run = AppRun() { didSet { refresh() } }
     /// Text the URL, or the name or a property of an event, contains.
     @Published var search = "" { didSet { refresh() } }
 
+    @Published private(set) var flow: FlowCheck?
     @Published private(set) var check: TrafficCheck?
     @Published private(set) var events: [AnalyticsEvent]?
     @Published private(set) var specCheck: SpecCheck?
@@ -48,6 +50,7 @@ final class InsightsController: NSObject, ObservableObject {
 
     // MARK: - Opening
 
+    @objc func showFlow(_ sender: Any?) { open(.flow) }
     @objc func showCheck(_ sender: Any?) { open(.check) }
     @objc func showChanges(_ sender: Any?) { open(.changes) }
     @objc func showSpec(_ sender: Any?) { open(.spec) }
@@ -75,6 +78,14 @@ final class InsightsController: NSObject, ObservableObject {
         let secrets = SecretVisibility.shared
         let rules = secrets.rules, reveal = secrets.isRevealed, search = search, run = run
         switch tab {
+        case .flow:
+            let calls = run.calls(RunFilter(url: search, apiOnly: false))
+            count = calls.count
+            let spec = await flowSpec(calls)
+            let changes = APIChangeWatcher.shared.isOn ? shownChanges.filter { run.range.contains($0.time) } : nil
+            flow = await Task.detached(priority: .userInitiated) {
+                FlowCheck(calls, rules: rules, spec: spec, changes: changes, localize: \.localized)
+            }.value
         case .check:
             let calls = run.calls(RunFilter(url: search, apiOnly: false))
             check = await Task.detached(priority: .userInitiated) { TrafficCheck(calls, rules: rules) }.value
@@ -102,6 +113,15 @@ final class InsightsController: NSObject, ObservableObject {
         }
     }
 
+    private func flowSpec(_ calls: [RunComparison.Call]) async -> FlowCheck.Spec {
+        guard let specURL else { return .none }
+        do {
+            return .checked(try await specChecker.check(calls, with: specURL))
+        } catch {
+            return .unreadable(error.localizedDescription)
+        }
+    }
+
     /// The findings whose endpoint or field contains the search text.
     var shownSpecFindings: [SpecCheck.Finding] {
         (specCheck?.findings ?? []).filter { ($0.mismatch.kind.canBreak || showsExtraFields) && $0.matches(search) }
@@ -123,6 +143,8 @@ final class InsightsController: NSObject, ObservableObject {
     func copyReport() {
         let rules = SecretVisibility.shared.rules
         switch tab {
+        case .flow:
+            if let flow { Pasteboard.copy(flow.markdown(source: run.title, requests: count)) }
         case .check:
             Pasteboard.copy(TrafficCheck(run.calls(RunFilter(url: search, apiOnly: false)), rules: rules).markdown(source: run.title))
         case .events:
@@ -178,7 +200,7 @@ struct InsightsButton: View {
     var body: some View {
         HStack(spacing: 0) {
             ToolbarIconButton(title: title, icon: "stethoscope", isOn: watcher.unseen > 0) {
-                InsightsController.shared.open(watcher.unseen > 0 ? .changes : .check)
+                InsightsController.shared.open(watcher.unseen > 0 ? .changes : .flow)
             }
             if watcher.unseen > 0 {
                 Text("\(watcher.unseen)")

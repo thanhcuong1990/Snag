@@ -6,6 +6,8 @@ struct SettingsView: View {
     @ObservedObject private var position = DetailsPosition.shared
     @State private var secretNames = SecretVisibility.shared.extraNames.joined(separator: ", ")
     @FocusState private var isEditingNames: Bool
+    @State private var logTemplate = SettingsManager.shared.serverLogTemplate
+    @FocusState private var isEditingTemplate: Bool
 
     var body: some View {
         Form {
@@ -36,12 +38,36 @@ struct SettingsView: View {
                     .foregroundStyle(Color.secondaryLabelColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            Section {
+                TextField("Server log address".localized, text: $logTemplate, prompt: Text(verbatim: "https://logs.example.com/search?q={id}"))
+                    .focused($isEditingTemplate)
+                    .onSubmit(saveLogTemplate)
+                    .onChange(of: isEditingTemplate) { _, isEditing in if !isEditing { saveLogTemplate() } }
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in saveLogTemplate() }
+            } footer: {
+                Text(isLogTemplateValid
+                    ? "Snag puts a request's ID in place of {id}. Then a button in Overview opens the request in your server's logs.".localized
+                    : "Enter a web address with {id} where the request ID goes.".localized)
+                    .font(.snag(.label))
+                    .foregroundStyle(isLogTemplateValid ? Color.secondaryLabelColor : Color.statusRed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             AIToolsSection()
         }
         .formStyle(.grouped)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .tint(.snagAccent)
+    }
+
+    private var trimmedLogTemplate: String { logTemplate.trimmingCharacters(in: .whitespaces) }
+
+    private var isLogTemplateValid: Bool {
+        trimmedLogTemplate.isEmpty || ServerLog.url(template: trimmedLogTemplate, id: "id") != nil
+    }
+
+    private func saveLogTemplate() {
+        if isLogTemplateValid, settings.serverLogTemplate != trimmedLogTemplate { settings.serverLogTemplate = trimmedLogTemplate }
     }
 
     /// Saved once the names are complete, because half a name can match values it should not.

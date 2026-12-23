@@ -7,6 +7,11 @@ struct AnalyticsEvent: Encodable, Equatable, Identifiable, Sendable {
         /// Nested names are joined with dots, such as `event_data.product_id`.
         let name: String
         let value: String
+        /// Whether it was sent as text, which tells "7" from 7.
+        let isText: Bool
+
+        /// The value as JSON.
+        var json: String { isText ? JSONValue.quoted(value) : value }
     }
 
     /// Unique among the events of an app.
@@ -137,7 +142,7 @@ private enum AnalyticsReader {
             for key in members.keys.sorted() {
                 guard let member = members[key] else { continue }
                 if let rules, rules.isSecret(key) {
-                    result.append(.init(name: name.isEmpty ? key : name + "." + key, value: SecretMasking.dots))
+                    result.append(.init(name: name.isEmpty ? key : name + "." + key, value: SecretMasking.dots, isText: true))
                 } else {
                     flatten(member, name: name.isEmpty ? key : name + "." + key, rules: rules, depth: depth + 1, into: &result)
                 }
@@ -146,9 +151,9 @@ private enum AnalyticsReader {
         }
         guard !name.isEmpty else { return }
         if case .string(let text) = value {
-            result.append(.init(name: name, value: text))
+            result.append(.init(name: name, value: text, isText: true))
         } else {
-            result.append(.init(name: name, value: rules.map { SecretMasking.maskJSON(value.text, rules: $0) } ?? value.text))
+            result.append(.init(name: name, value: rules.map { SecretMasking.maskJSON(value.text, rules: $0) } ?? value.text, isText: false))
         }
     }
 

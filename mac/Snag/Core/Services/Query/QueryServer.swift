@@ -168,7 +168,10 @@ final class QueryServer {
             var request = QueryRequest(command: .requests)
             request.reveal = insight.reveal
             let snapshot = try onMain { () throws(QueryError) in QuerySnapshotBuilder.capture(for: request) }
-            return try QueryEngine(snapshot: snapshot).reply(to: insight)
+            let changes = insight.command != .flowCheck ? nil : try onMain { () throws(QueryError) in
+                APIChangeWatcher.shared.isOn ? insight.matching(APIChangeWatcher.shared.changes) : nil
+            }
+            return try QueryEngine(snapshot: snapshot).reply(to: insight, changes: changes)
         }
         if let simulation = try SimulationQuery.parse(line, now: Date()) {
             return QueryEngine.encode(try answer(simulation))
