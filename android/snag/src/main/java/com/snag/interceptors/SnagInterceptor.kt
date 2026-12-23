@@ -15,6 +15,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okio.Buffer
 import java.util.UUID
 
@@ -64,36 +65,22 @@ class SnagInterceptor private constructor() : Interceptor {
             }
 
             val cap = maxBodyCaptureBytes
+            val capture = Capture(request, packetId, startDateSeconds, mockId = mock?.id, simulated = plan?.label)
+            val body = response.body
+            if (body != null && response.isStreamed()) return stream(response, body, cap, capture)
+
             val (responseBytes, responseTruncated) = captureResponseBytes(response, cap)
             val (requestBytes, requestTruncated) = captureRequestBytes(request.body, cap)
 
-            val endDateSeconds = response.receivedResponseAtMillis / 1000.0
-            val responseHeaders = response.headers.toMap()
-            val statusCode = response.code.toString()
-
-            captureScope.launch {
-                val responseB64 = responseBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
-                val requestB64 = requestBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
-
-                browser.sendPacket(
-                    requestInfo = SnagRequestInfo(
-                        url = request.url.toString(),
-                        requestMethod = request.method,
-                        requestHeaders = request.sentHeaders(),
-                        responseHeaders = responseHeaders,
-                        startDate = startDateSeconds,
-                        endDate = endDateSeconds,
-                        responseData = responseB64,
-                        requestBody = requestB64,
-                        statusCode = statusCode,
-                        requestBodyTruncated = if (requestTruncated) true else null,
-                        responseBodyTruncated = if (responseTruncated) true else null,
-                        mockId = mock?.id,
-                        simulated = plan?.label
-                    ),
-                    packetId = packetId
-                )
-            }
+            sendResponse(
+                capture = capture,
+                response = response,
+                endDate = response.receivedResponseAtMillis / 1000.0,
+                requestBytes = requestBytes,
+                requestTruncated = requestTruncated,
+                responseBytes = responseBytes,
+                responseTruncated = responseTruncated
+            )
 
             response
         } catch (e: Exception) {
@@ -114,6 +101,72 @@ class SnagInterceptor private constructor() : Interceptor {
             )
             throw e
         }
+    }
+
+    /** Reports the status right away and the body once the app has read it. */
+    private fun stream(response: Response, body: ResponseBody, cap: Int, capture: Capture): Response {
+        val (requestBytes, requestTruncated) = captureRequestBytes(capture.request.body, cap)
+        // Sent on this thread, so it never arrives after the packet that ends the stream.
+        browser.sendPacket(requestInfo = capture.info(response), packetId = capture.packetId)
+
+        val streamed = StreamedResponseBody(body, cap) { bytes, truncated, error ->
+            sendResponse(
+                capture = capture,
+                response = response,
+                endDate = System.currentTimeMillis() / 1000.0,
+                requestBytes = requestBytes,
+                requestTruncated = requestTruncated,
+                responseBytes = bytes,
+                responseTruncated = truncated,
+                error = error?.let(::describe)
+            )
+        }
+        return response.newBuilder().body(streamed).build()
+    }
+
+    private fun sendResponse(
+        capture: Capture,
+        response: Response,
+        endDate: Double,
+        requestBytes: ByteArray?,
+        requestTruncated: Boolean,
+        responseBytes: ByteArray?,
+        responseTruncated: Boolean,
+        error: String? = null
+    ) {
+        captureScope.launch {
+            browser.sendPacket(
+                requestInfo = capture.info(response).copy(
+                    endDate = endDate,
+                    responseData = responseBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
+                    requestBody = requestBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
+                    requestBodyTruncated = if (requestTruncated) true else null,
+                    responseBodyTruncated = if (responseTruncated) true else null,
+                    error = error
+                ),
+                packetId = capture.packetId
+            )
+        }
+    }
+
+    /** What every packet about one answered request shares. */
+    private class Capture(
+        val request: Request,
+        val packetId: String,
+        val startDate: Double,
+        val mockId: String?,
+        val simulated: String?
+    ) {
+        fun info(response: Response) = SnagRequestInfo(
+            url = request.url.toString(),
+            requestMethod = request.method,
+            requestHeaders = request.sentHeaders(),
+            responseHeaders = response.headers.toMap(),
+            startDate = startDate,
+            statusCode = response.code.toString(),
+            mockId = mockId,
+            simulated = simulated
+        )
     }
 
     private fun describe(e: Exception): String =
