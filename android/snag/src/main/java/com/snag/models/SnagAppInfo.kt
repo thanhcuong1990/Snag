@@ -11,5 +11,8 @@ data class SnagAppInfo(
     val isReactNative: Boolean = false,
     /** Whether this SDK answers requests from the desktop app's mock rules. */
     @SerialName("supportsMocks")
-    val supportsMocks: Boolean? = null
+    val supportsMocks: Boolean? = null,
+    /** Whether this SDK follows the desktop app's bad day and replay settings. */
+    @SerialName("supportsSimulation")
+    val supportsSimulation: Boolean? = null
 )

@@ -7,9 +7,11 @@ import android.os.Build
 import com.snag.core.SnagAppMetadataProvider
 import com.snag.core.SnagConfiguration
 import com.snag.core.SnagMockTable
+import com.snag.core.SnagSimulator
 import com.snag.discovery.DiscoveryManager
 import com.snag.models.SnagDevice
 import com.snag.models.SnagMockRule
+import com.snag.models.SnagSimulation
 import com.snag.models.SnagPacket
 import com.snag.models.SnagProject
 import com.snag.models.SnagRequestInfo
@@ -57,12 +59,17 @@ internal class SnagBrowserImpl(
                 // Handled
             } else if (packet.control?.type == "mockRules") {
                 handleMockRules(packet.control.mockRules, serviceName, connection)
+            } else if (packet.control?.type == "simulation") {
+                handleSimulation(packet.control.simulation, serviceName, connection)
             } else {
                 packetListeners.forEach { it.onPacketReceived(packet) }
             }
         },
-        // The rules last until their connection closes, so an app never stays mocked after the desktop app is gone.
-        onDisconnected = { connection -> SnagMockTable.removeAll(connection) }
+        // Both last until their connection closes, so an app never stays changed after the desktop app is gone.
+        onDisconnected = { connection ->
+            SnagMockTable.removeAll(connection)
+            SnagSimulator.removeAll(connection)
+        }
     ).apply {
         setConfig(config)
     }
@@ -255,6 +262,12 @@ internal class SnagBrowserImpl(
         if (!config.allowsMocks || rules == null) return
         if (!serviceAuthModes.containsKey(normalizeServiceName(serviceName))) return
         SnagMockTable.set(rules, connection)
+    }
+
+    private fun handleSimulation(simulation: SnagSimulation?, serviceName: String, connection: Any) {
+        if (!config.allowsMocks || simulation == null) return
+        if (!serviceAuthModes.containsKey(normalizeServiceName(serviceName))) return
+        SnagSimulator.set(simulation, connection)
     }
 
     private fun sendEncryptedIfRequired(packet: SnagPacket) {

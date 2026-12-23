@@ -3,6 +3,7 @@ package com.snag
 import android.content.Context
 import com.snag.core.SnagConfiguration
 import com.snag.core.SnagMockTable
+import com.snag.core.SnagSimulator
 import com.snag.core.log.SnagLogcatManager
 import com.snag.core.log.SnagInternalLogger
 import com.snag.core.SnagAppMetadataProvider
@@ -107,6 +108,7 @@ object Snag {
         } catch (_: Exception) { }
         SnagBrowser.shutdown()
         SnagMockTable.clear()
+        SnagSimulator.clear()
 
         try {
             SnagInterceptor.shutdownIfStarted()

@@ -14,6 +14,9 @@ data class SnagControl(
     /** Every rule the desktop app has on for this app; replaces the ones it sent before. */
     @SerialName("mockRules")
     val mockRules: List<SnagMockRule>? = null,
+    /** The conditions the desktop app wants; replaces the ones it sent before. */
+    @SerialName("simulation")
+    val simulation: SnagSimulation? = null,
     
     // Handshake
     @SerialName("deviceId")

@@ -13,6 +13,8 @@ public struct SnagControl: Codable, Sendable {
     public var shouldStreamLogs: Bool?
     /// Every rule the desktop app has on for this app; replaces the ones it sent before.
     var mockRules: [SnagMockRule]?
+    /// The conditions the desktop app wants; replaces the ones it sent before.
+    var simulation: SnagSimulation?
     
     public init(type: String, 
                 appInfo: SnagAppInfo? = nil, 

@@ -14,9 +14,14 @@ struct SnagMockRule: Codable, Equatable, Sendable {
 
     func matches(method requestMethod: String?, url requestURL: String) -> Bool {
         if let method, method.caseInsensitiveCompare(requestMethod ?? "GET") != .orderedSame { return false }
+        return Self.matches(pattern: url, url: requestURL)
+    }
+
+    /// Whether `requestURL` matches `pattern`, which follows the rules of `url`.
+    static func matches(pattern: String, url requestURL: String) -> Bool {
         var target = requestURL.prefix { $0 != "#" }
-        if !url.contains("?") { target = target.prefix { $0 != "?" } }
-        return Self.glob(Array(url.lowercased().utf8), Array(target.lowercased().utf8))
+        if !pattern.contains("?") { target = target.prefix { $0 != "?" } }
+        return glob(Array(pattern.lowercased().utf8), Array(target.lowercased().utf8))
     }
 
     /// Whether `text` matches `pattern`, where `*` stands for any run of bytes.

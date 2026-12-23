@@ -28,7 +28,8 @@ actor SnagController {
         self.appInfo = SnagAppInfo(
             bundleId: Bundle.main.bundleIdentifier,
             isReactNative: NSClassFromString("RCTBridge") != nil,
-            supportsMocks: settings.allowsMocks
+            supportsMocks: settings.allowsMocks,
+            supportsSimulation: settings.allowsMocks
         )
         self.browser = SnagBrowser(settings: settings, appInfo: appInfo, queue: queue)
         self.allowsMocks = settings.allowsMocks
@@ -65,7 +66,12 @@ actor SnagController {
         enqueue { $0.carrier(with: task).mockId = ruleId }
     }
 
-    /// Records a mock's response. URLSession does not report it to the injector reliably.
+    /// Marks the request as changed by a test condition. Callable from any thread.
+    nonisolated func didSimulate(_ task: URLSessionTask, label: String) {
+        enqueue { $0.carrier(with: task).simulated = label }
+    }
+
+    /// Records a mock's or a replayed response. URLSession does not report it to the injector reliably.
     nonisolated func didRespond(to task: URLSessionTask, with response: HTTPURLResponse, body: Data) {
         enqueue { controller in
             let carrier = controller.carrier(with: task)
@@ -233,6 +239,13 @@ extension SnagController: SnagBrowserDelegate {
 // MARK: - SnagSessionInjectorDelegate
 
 extension SnagController: SnagSessionInjectorDelegate {
+    nonisolated func sessionInjector(_ injector: SnagSessionInjector, startOf task: URLSessionTask) -> SnagSimulator.Start {
+        guard allowsMocks else { return .now }
+        let start = SnagSimulator.shared.start(task)
+        if start != .waiting, let plan = SnagSimulator.plan(of: task) { didSimulate(task, label: plan.label) }
+        return start
+    }
+
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask) {
         enqueue { controller in
             controller.sendInitialPacketIfNeeded(controller.carrier(with: dataTask))
@@ -251,7 +264,8 @@ extension SnagController: SnagSessionInjectorDelegate {
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didReceiveData dataTask: URLSessionTask, data: Data) {
         enqueue { controller in
             let carrier = controller.carrier(with: dataTask)
-            guard carrier.mockId == nil else { return }
+            // `didRespond` recorded what Snag answered.
+            guard carrier.mockId == nil, carrier.simulated == nil || carrier.simulated == "delayed" else { return }
             carrier.append(data: data)
         }
     }

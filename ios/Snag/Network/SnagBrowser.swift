@@ -245,6 +245,7 @@ actor SnagBrowser {
     private func removeConnection(_ connection: NWConnection) {
         connections.removeAll { $0 === connection }
         SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
+        SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
     }
 
     private func scheduleReconnect(endpoint: NWEndpoint) {
@@ -267,6 +268,7 @@ actor SnagBrowser {
             connection.stateUpdateHandler = nil
             connection.cancel()
             SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
+            SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
         }
         connections.removeAll()
         pendingPackets.clear()
@@ -390,6 +392,11 @@ actor SnagBrowser {
                 return
             }
 
+            if packet.control?.type == "simulation" {
+                handleSimulation(packet.control?.simulation, from: connection)
+                return
+            }
+
             delegate?.browserDidReceive(packet)
         } catch {
             Snag.internalErrorLog("SnagBrowser: Parse error: \(error)")
@@ -425,6 +432,13 @@ actor SnagBrowser {
         guard settings.allowsMocks, let rules, connectionAuthModes[ObjectIdentifier(connection)] != nil,
               connections.contains(where: { $0 === connection }) else { return }
         SnagMockTable.shared.set(rules, from: ObjectIdentifier(connection))
+    }
+
+    /// The conditions last until this connection closes, like the rules.
+    private func handleSimulation(_ simulation: SnagSimulation?, from connection: NWConnection) {
+        guard settings.allowsMocks, let simulation, connectionAuthModes[ObjectIdentifier(connection)] != nil,
+              connections.contains(where: { $0 === connection }) else { return }
+        SnagSimulator.shared.set(simulation, from: ObjectIdentifier(connection))
     }
 
     // MARK: - Sending

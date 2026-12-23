@@ -22,6 +22,9 @@ public struct SnagRequestInfo: Sendable {
     /// The mock rule that answered this request.
     public var mockId: String?
 
+    /// What the desktop app's test conditions did: delayed, failed, replayed or not_recorded.
+    public var simulated: String?
+
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -37,6 +40,7 @@ public struct SnagRequestInfo: Sendable {
         case requestBodyTruncated
         case responseBodyTruncated
         case mockId
+        case simulated
         case error
     }
 }
@@ -62,6 +66,7 @@ extension SnagRequestInfo: Codable {
         self.requestBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .requestBodyTruncated)
         self.responseBodyTruncated = try container.decodeIfPresent(Bool.self, forKey: .responseBodyTruncated)
         self.mockId = try container.decodeIfPresent(String.self, forKey: .mockId)
+        self.simulated = try container.decodeIfPresent(String.self, forKey: .simulated)
         self.error = try container.decodeIfPresent(String.self, forKey: .error)
     }
 
@@ -79,6 +84,7 @@ extension SnagRequestInfo: Codable {
         try container.encodeIfPresent(requestBodyTruncated, forKey: .requestBodyTruncated)
         try container.encodeIfPresent(responseBodyTruncated, forKey: .responseBodyTruncated)
         try container.encodeIfPresent(mockId, forKey: .mockId)
+        try container.encodeIfPresent(simulated, forKey: .simulated)
         try container.encodeIfPresent(error, forKey: .error)
     }
 }

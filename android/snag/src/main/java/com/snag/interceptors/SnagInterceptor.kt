@@ -2,6 +2,7 @@ package com.snag.interceptors
 
 import android.util.Base64
 import com.snag.core.SnagMockTable
+import com.snag.core.SnagSimulator
 import com.snag.core.log.SnagInternalLogger
 import com.snag.network.SnagBrowser
 import com.snag.models.SnagRequestInfo
@@ -19,7 +20,7 @@ import java.util.UUID
 /**
  * OkHttp Interceptor that captures network requests and responses for Snag.
  *
- * Requests that match a mock rule from the desktop app are answered without the network.
+ * Requests that match a mock rule or a test condition from the desktop app are answered without the network.
  * Every other request passes through unmodified, and request body capture
  * happens AFTER the response is received. Body bytes are buffered in memory bounded by
  * `maxBodyCaptureBytes`; Base64 encoding and packet shipping are dispatched to a
@@ -47,12 +48,18 @@ class SnagInterceptor private constructor() : Interceptor {
         )
 
         val mock = SnagMockTable.rule(method = request.method, url = request.url.toString())
+        val plan = if (mock != null || !SnagSimulator.isActive) null else SnagSimulator.plan(
+            method = request.method,
+            url = request.url.toString(),
+            host = request.url.host,
+            body = captureRequestBytes(request.body, maxBodyCaptureBytes).first
+        )
 
         return try {
-            val response = if (mock == null) {
-                chain.proceed(request)
-            } else {
-                SnagMockResponder.respond(mock, Base64.decode(mock.body, Base64.DEFAULT), chain)
+            val response = when {
+                mock != null -> SnagMockResponder.respond(mock, Base64.decode(mock.body, Base64.DEFAULT), chain)
+                plan != null -> SnagMockResponder.follow(plan, chain)
+                else -> chain.proceed(request)
             }
 
             val cap = maxBodyCaptureBytes
@@ -80,7 +87,8 @@ class SnagInterceptor private constructor() : Interceptor {
                         statusCode = statusCode,
                         requestBodyTruncated = if (requestTruncated) true else null,
                         responseBodyTruncated = if (responseTruncated) true else null,
-                        mockId = mock?.id
+                        mockId = mock?.id,
+                        simulated = plan?.label
                     ),
                     packetId = packetId
                 )
@@ -98,7 +106,8 @@ class SnagInterceptor private constructor() : Interceptor {
                     endDate = System.currentTimeMillis() / 1000.0,
                     statusCode = "ERR",
                     mockId = mock?.id,
-                    error = describe(e)
+                    error = describe(e),
+                    simulated = plan?.label
                 ),
                 packetId = packetId
             )

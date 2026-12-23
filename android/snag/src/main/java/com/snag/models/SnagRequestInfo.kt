@@ -32,5 +32,8 @@ data class SnagRequestInfo(
     val mockId: String? = null,
     /** Why the request failed. */
     @SerialName("error")
-    val error: String? = null
+    val error: String? = null,
+    /** What the desktop app's test conditions did: delayed, failed, replayed or not_recorded. */
+    @SerialName("simulated")
+    val simulated: String? = null
 )

@@ -4,6 +4,8 @@ import ObjectiveC.runtime
 /// Called on whatever thread URLSession uses for the task.
 protocol SnagSessionInjectorDelegate: AnyObject, Sendable {
     func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask)
+    /// When a task the app resumed may start.
+    func sessionInjector(_ injector: SnagSessionInjector, startOf task: URLSessionTask) -> SnagSimulator.Start
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveResponse dataTask: URLSessionTask, response: URLResponse)
     func sessionInjector(_ injector: SnagSessionInjector, didReceiveData dataTask: URLSessionTask, data: Data)
     func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, error: String?)
@@ -40,7 +42,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         }
     }
     
-    typealias ResumeBlock = @convention(c) (AnyObject, Selector) -> Void
+    typealias ResumeBlock = @convention(c) @Sendable (AnyObject, Selector) -> Void
     typealias DidReceiveResponseBlock = @convention(c) (AnyObject, Selector, AnyObject, Bool) -> Void
     typealias DidReceiveResponseRewriteBlock = @convention(c) (AnyObject, Selector, AnyObject, Bool, Bool) -> Void
     typealias DidReceiveDataBlock = @convention(c) (AnyObject, Selector, AnyObject) -> Void
@@ -54,8 +56,16 @@ final class SnagSessionInjector: NSObject, Sendable {
         let original = unsafeBitCast(originalImp, to: ResumeBlock.self)
         
         let block: @convention(block) (AnyObject) -> Void = { [weak self] (instance) in
-            if let self = self, let task = instance as? URLSessionTask {
-                self.delegate?.sessionInjector(self, didStart: task)
+            if let self, let delegate = self.delegate, let task = instance as? URLSessionTask {
+                let start = delegate.sessionInjector(self, startOf: task)
+                if start == .waiting { return }
+                delegate.sessionInjector(self, didStart: task)
+                if case .after(let milliseconds) = start {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds)) {
+                        original(task, NSSelectorFromString("resume"))
+                    }
+                    return
+                }
             }
             
             original(instance, selector)

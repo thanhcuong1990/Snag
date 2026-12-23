@@ -25,32 +25,39 @@ data class SnagMockRule(
 ) {
     fun matches(requestMethod: String, requestUrl: String): Boolean {
         if (method != null && !method.equals(requestMethod, ignoreCase = true)) return false
-        var target = requestUrl.substringBefore('#')
-        if (!url.contains('?')) target = target.substringBefore('?')
-        return glob(url.lowercase(), target.lowercase())
+        return urlMatches(url, requestUrl)
     }
 
-    private fun glob(pattern: String, text: String): Boolean {
-        var p = 0
-        var t = 0
-        var retryPattern = -1
-        var retryText = 0
-        while (t < text.length) {
-            if (p < pattern.length && pattern[p] == '*') {
-                p++
-                retryPattern = p
-                retryText = t
-            } else if (p < pattern.length && pattern[p] == text[t]) {
-                p++
-                t++
-            } else if (retryPattern >= 0) {
-                retryText++
-                p = retryPattern
-                t = retryText
-            } else {
-                return false
-            }
+    companion object {
+        /** Whether [requestUrl] matches [pattern], which follows the rules of [url]. */
+        internal fun urlMatches(pattern: String, requestUrl: String): Boolean {
+            var target = requestUrl.substringBefore('#')
+            if (!pattern.contains('?')) target = target.substringBefore('?')
+            return glob(pattern.lowercase(), target.lowercase())
         }
-        return pattern.substring(p).all { it == '*' }
+
+        private fun glob(pattern: String, text: String): Boolean {
+            var p = 0
+            var t = 0
+            var retryPattern = -1
+            var retryText = 0
+            while (t < text.length) {
+                if (p < pattern.length && pattern[p] == '*') {
+                    p++
+                    retryPattern = p
+                    retryText = t
+                } else if (p < pattern.length && pattern[p] == text[t]) {
+                    p++
+                    t++
+                } else if (retryPattern >= 0) {
+                    retryText++
+                    p = retryPattern
+                    t = retryText
+                } else {
+                    return false
+                }
+            }
+            return pattern.substring(p).all { it == '*' }
+        }
     }
 }

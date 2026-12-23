@@ -205,7 +205,8 @@ object SnagAppMetadataProvider {
     internal fun appInfo(context: Context, allowsMocks: Boolean) = SnagAppInfo(
         bundleId = context.packageName,
         isReactNative = isReactNative(),
-        supportsMocks = allowsMocks
+        supportsMocks = allowsMocks,
+        supportsSimulation = allowsMocks
     )
 
     fun isReactNative(): Boolean {
