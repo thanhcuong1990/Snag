@@ -25,6 +25,8 @@ struct RunComparison: Encodable, Equatable, Sendable {
         let endpoint: Endpoint
         let a: [String]
         let b: [String]
+        /// The path the other run called instead, when it differs only in the API version.
+        var otherVersion: String?
     }
 
     struct Item: Encodable, Equatable, Sendable {
@@ -115,13 +117,26 @@ struct RunComparison: Encodable, Equatable, Sendable {
                 Tally(endpoint: $0, a: group.a?.calls.map(\.id) ?? [], b: group.b?.calls.map(\.id) ?? [])
             }
         }
-        onlyInA = tallies.filter { $0.b.isEmpty }
-        onlyInB = tallies.filter { $0.a.isEmpty }
+        let missingInB = tallies.filter { $0.b.isEmpty }, missingInA = tallies.filter { $0.a.isEmpty }
+        onlyInA = Self.namingOtherVersions(missingInB, among: missingInA)
+        onlyInB = Self.namingOtherVersions(missingInA, among: missingInB)
         differentCounts = tallies.filter { !$0.a.isEmpty && !$0.b.isEmpty && $0.a.count != $0.b.count }
         self.repeated = repeated.sorted { $0.calls > $1.calls }
         self.changed = changed
         matching = pairs.count - changed.count
         self.ignored = ignored
+    }
+
+    private static func namingOtherVersions(_ rows: [Tally], among others: [Tally]) -> [Tally] {
+        func key(_ endpoint: Endpoint) -> [String?] {
+            [endpoint.method, endpoint.path.replacing(/\/v\d+(?=\/|$)/, with: "/v"), endpoint.operation]
+        }
+        let paths = Dictionary(others.map { (key($0.endpoint), $0.endpoint.path) }, uniquingKeysWith: { first, _ in first })
+        return rows.map { row in
+            var row = row
+            row.otherVersion = paths[key(row.endpoint)].flatMap { $0 == row.endpoint.path ? nil : $0 }
+            return row
+        }
     }
 
     // MARK: - Differences of one pair
@@ -349,7 +364,9 @@ struct RunNoise: Sendable {
     }
 
     private static func isRandomId(_ text: String) -> Bool {
-        (text.count == 36 && UUID(uuidString: text) != nil) || (text.count == 32 && text.allSatisfy(\.isHexDigit))
+        if text.count == 32 { return text.allSatisfy(\.isHexDigit) }
+        // Some ids are a UUID with the time added.
+        return UUID(uuidString: String(text.prefix(36))) != nil && text.dropFirst(36).wholeMatch(of: /([-_]\d{10,13})?/) != nil
     }
 
     /// An ISO 8601 time, or a Unix time in seconds or milliseconds.

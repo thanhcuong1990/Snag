@@ -362,13 +362,16 @@ def print_flow(result):
 def print_event_runs(result):
     for side in ("a", "b"):
         run = result[side]
-        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']}, "
+        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']} [{run['deviceId']}], "
               f"{result['events' + side.upper()]} event(s) in {run['requests']} request(s), "
               f"{short_time(run['from'])} to {short_time(run['to'])}")
     if not result["eventsA"] and not result["eventsB"]:
         print("\nneither run sent an analytics event that Snag can read")
         return
     found = result["comparison"]
+    if found.get("runWithoutEvents"):
+        print(f"\nSnag saw no events from run {found['runWithoutEvents']}. Its app may send them through a network client that "
+              "Snag is not added to,\nor in a private format. Check the app before you call them missing.")
     for title, key in (("Only in A", "onlyInA"), ("Only in B", "onlyInB"),
                        ("Sent a different number of times", "differentCounts")):
         if found[key]:
@@ -376,6 +379,7 @@ def print_event_runs(result):
         for row in found[key]:
             counts = ", ".join(f"{side.upper()} {len(row[side])}x" for side in ("a", "b") if row[side])
             print(f"  {row['name']} ({row['service']})  {counts}")
+            print("    " + "  ".join(f"{side.upper()} {row[side][0]}" for side in ("a", "b") if row[side]))
     if found["repeated"]:
         print("\nDifferent in several events")
     for row in found["repeated"]:
@@ -453,7 +457,7 @@ def print_runs(result):
 
     for side in ("a", "b"):
         run = result[side]
-        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']}, {run['requests']} request(s), "
+        print(f"{side.upper()}  {run.get('bundleId') or '(no app id)'} on {run['device']} [{run['deviceId']}], {run['requests']} request(s), "
               f"{short_time(run['from'])} to {short_time(run['to'])}")
     found = result["comparison"]
     for title, key in (("Only in A", "onlyInA"), ("Only in B", "onlyInB"),
@@ -463,6 +467,8 @@ def print_runs(result):
         for row in found[key]:
             counts = ", ".join(f"{side.upper()} {len(row[side])}x" for side in ("a", "b") if row[side])
             print(f"  {name(row)}  ({counts})")
+            if row.get("otherVersion"):
+                print(f"    {'B' if row['a'] else 'A'} calls {row['otherVersion']}")
             print("    " + "  ".join(f"{side.upper()} {row[side][0]}" for side in ("a", "b") if row[side]))
     if found["repeated"]:
         print("\nDifferent in several requests")

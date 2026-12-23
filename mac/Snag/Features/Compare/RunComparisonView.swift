@@ -137,7 +137,11 @@ struct RunComparisonView: View {
     }
 
     private func times(_ row: RunComparison.Tally) -> String {
-        if row.a.isEmpty || row.b.isEmpty { return "\(max(row.a.count, row.b.count))×" }
+        if row.a.isEmpty || row.b.isEmpty {
+            let count = "\(max(row.a.count, row.b.count))×"
+            guard let other = row.otherVersion else { return count }
+            return "%@ calls %@".localized(with: row.a.isEmpty ? "A" : "B", other) + ", " + count
+        }
         return "A \(row.a.count)×, B \(row.b.count)×"
     }
 

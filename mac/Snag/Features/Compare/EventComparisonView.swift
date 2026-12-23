@@ -44,6 +44,12 @@ struct EventComparisonView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(result.isIdentical ? "Both runs sent the same events".localized : headline).font(.snag(.title, .semibold))
             Text(details).font(.snag(.label)).foregroundStyle(Color.secondaryLabelColor)
+            if let run = result.runWithoutEvents {
+                Label(EventComparison.noEventsWarning.localized(with: run), systemImage: "exclamationmark.triangle")
+                    .font(.snag(.label))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+            }
         }
         .padding(12)
     }

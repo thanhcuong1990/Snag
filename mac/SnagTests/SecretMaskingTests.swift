@@ -128,6 +128,17 @@ final class SecretMaskingTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
     }
 
+    func testMasksPasswordsOfURLsInsideJSON() {
+        let dots = SecretMasking.dots
+        for (text, expected) in [
+            (#"{"page":"https://me:pw@a.test/x"}"#, #"{"page":"https://me:\#(dots)@a.test/x"}"#),
+            (#"{"page":"https:\/\/me:pw@a.test\/x"}"#, #"{"page":"https:\/\/me:\#(dots)@a.test\/x"}"#),
+            (#"{"a":"https://a.test:80","b":"me@a.test"}"#, #"{"a":"https://a.test:80","b":"me@a.test"}"#),
+        ] {
+            XCTAssertEqual(SecretMasking.maskJSON(text, rules: rules), expected)
+        }
+    }
+
     func testMaskedCopyKeepsCapturedByteCounts() {
         let info = SnagRequestInfo(
             url: "https://x.com/login",

@@ -12,15 +12,24 @@ struct AppRun: Equatable {
         let project: SnagProjectController
         let device: SnagDeviceController
 
+        let title: String
+
         var id: ObjectIdentifier { ObjectIdentifier(device) }
-        @MainActor var title: String {
-            "\(project.projectName ?? "Unknown") · \(device.deviceName ?? "Unknown Device".localized)"
-        }
     }
 
     @MainActor static var sources: [Source] {
-        SnagController.shared.projectControllers.flatMap { project in
-            project.deviceControllers.map { Source(project: project, device: $0) }
+        let found = SnagController.shared.projectControllers.flatMap { project in
+            project.deviceControllers.map { device in
+                let kind = device.appInfo?.isReactNative == true ? " · React Native" : ""
+                let title = "\(project.projectName ?? "Unknown") · \(device.deviceName ?? "Unknown Device".localized)\(kind)"
+                return Source(project: project, device: device, title: title)
+            }
+        }
+        let uses = Dictionary(found.map { ($0.title, 1) }, uniquingKeysWith: +)
+        return found.map { source in
+            // Two emulators or phones of the same model have the same name.
+            guard uses[source.title, default: 0] > 1, let id = source.device.deviceId else { return source }
+            return Source(project: source.project, device: source.device, title: "\(source.title) (\(id.prefix(4)))")
         }
     }
 

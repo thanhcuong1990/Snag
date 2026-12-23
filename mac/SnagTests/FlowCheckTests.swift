@@ -101,6 +101,23 @@ final class FlowCheckTests: XCTestCase {
         XCTAssertFalse(result.isIdentical)
     }
 
+    func testSaysWhenSnagMayNotSeeTheEventsOfOneRun() {
+        let sent = [track("a", event("View", ""))]
+        XCTAssertEqual(compare(sent, []).runWithoutEvents, "B")
+        XCTAssertEqual(compare([], sent).runWithoutEvents, "A")
+        XCTAssertNil(compare([], []).runWithoutEvents)
+        XCTAssertNil(compare(sent, sent).runWithoutEvents)
+    }
+
+    func testAnIdWithTheTimeAddedIsAChangingValue() {
+        func ids(_ suffix: String, _ other: String) -> [EventComparison.Pair] {
+            compare([track("a", event("View", #""key":"\#(UUID().uuidString)\#(suffix)""#))],
+                    [track("b", event("View", #""key":"\#(UUID().uuidString)\#(other)""#))]).changed
+        }
+        XCTAssertTrue(ids("-1798007801071", "-1798007922063").isEmpty)
+        XCTAssertEqual(ids("-home", "-cart").count, 1)
+    }
+
     // MARK: - Server logs
 
     func testFindsTheIdTheServerLogs() {

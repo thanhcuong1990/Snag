@@ -151,7 +151,7 @@ private enum AnalyticsReader {
         }
         guard !name.isEmpty else { return }
         if case .string(let text) = value {
-            result.append(.init(name: name, value: text, isText: true))
+            result.append(.init(name: name, value: rules.map { SecretMasking.maskURL(text, rules: $0) } ?? text, isText: true))
         } else {
             result.append(.init(name: name, value: rules.map { SecretMasking.maskJSON(value.text, rules: $0) } ?? value.text, isText: false))
         }

@@ -38,6 +38,12 @@ struct EventComparison: Encodable, Equatable, Sendable {
     /// Differences left out because the values change on every run.
     let ignored: Int
 
+    /// Set when only one run has events: the other app may send its own where Snag cannot see them.
+    let runWithoutEvents: String?
+
+    /// English, and the key of its translation.
+    static let noEventsWarning = "Snag saw no events from run %@. Its app may send them through a network client that Snag is not added to, or in a private format. Check the app before you call them missing."
+
     var isIdentical: Bool {
         onlyInA.isEmpty && onlyInB.isEmpty && differentCounts.isEmpty && repeated.isEmpty && changed.isEmpty
     }
@@ -96,6 +102,7 @@ struct EventComparison: Encodable, Equatable, Sendable {
         onlyInA = tallies.filter(\.b.isEmpty)
         onlyInB = tallies.filter(\.a.isEmpty)
         differentCounts = tallies.filter { !$0.a.isEmpty && !$0.b.isEmpty && $0.a.count != $0.b.count }
+        runWithoutEvents = a.isEmpty == b.isEmpty ? nil : a.isEmpty ? "A" : "B"
         self.repeated = repeated.sorted { $0.events > $1.events }
         self.changed = changed
         matching = pairs.count - changed.count
@@ -165,6 +172,7 @@ extension EventComparison {
             lines.append("- \(name): \(side.source), \(side.requests) \(side.requests == 1 ? "event" : "events")")
         }
         if isIdentical { lines += ["", "Both runs sent the same events."] }
+        if let runWithoutEvents { lines += ["", String(format: Self.noEventsWarning, runWithoutEvents)] }
         func name(_ name: String, _ service: String) -> String { RequestComparison.code(name) + " (\(service))" }
         func section(_ title: String, _ rows: [String]) {
             if !rows.isEmpty { lines += ["", "### \(title)", ""] + rows }

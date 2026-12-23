@@ -139,9 +139,15 @@ enum SecretMasking {
     private nonisolated static let jsonMember = try! NSRegularExpression(
         pattern: #""((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"#)
 
-    /// Masks string and number values of secret keys, keeping the text's layout.
+    private nonisolated static let jsonURLPassword = try! NSRegularExpression(
+        pattern: #"(:(?://|\\/\\/)[^/?#@:\s"\\]*:)[^/?#@\s"\\]+@"#)
+
+    /// Masks string and number values of secret keys and passwords in URLs, keeping the text's layout.
     nonisolated static func maskJSON(_ text: String, rules: SecretRules) -> String {
-        replacing(jsonMember, in: text) { match, source in
+        let withoutPasswords = replacing(jsonURLPassword, in: text) { match, source in
+            source.substring(with: match.range(at: 1)) + dots + "@"
+        }
+        return replacing(jsonMember, in: withoutPasswords) { match, source in
             let key = source.substring(with: match.range(at: 1))
             guard rules.isSecret(key) else { return nil }
             let value = source.substring(with: match.range(at: 3))

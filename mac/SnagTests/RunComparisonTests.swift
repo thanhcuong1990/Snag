@@ -102,6 +102,14 @@ final class RunComparisonTests: XCTestCase {
         XCTAssertEqual(result.onlyInA.map(\.endpoint.server), ["one.test"], "the root path says nothing about the endpoint")
     }
 
+    func testNamesTheOtherVersionOfAnEndpoint() {
+        let result = compare(
+            [call("a1", "https://api.test/v1/cart"), call("a2", "https://api.test/v1/old"), call("a3", "https://api.test/v1/add")],
+            [call("b1", "https://api.test/v2/cart"), call("b2", "https://api.test/v2/add", method: .post)])
+        XCTAssertEqual(result.onlyInA.map(\.otherVersion), ["/v2/cart", nil, nil])
+        XCTAssertEqual(result.onlyInB.map(\.otherVersion), ["/v1/cart", nil])
+    }
+
     func testGraphQLOperationsAreSeparateEndpoints() {
         func graph(_ id: String, _ body: String) -> RunComparison.Call { call(id, "https://api.test/graphql", method: .post, body: body) }
         let result = compare(

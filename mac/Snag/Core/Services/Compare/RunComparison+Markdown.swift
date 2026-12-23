@@ -20,8 +20,8 @@ extension RunComparison {
         func section(_ title: String, _ rows: [String]) {
             if !rows.isEmpty { lines += ["", "### \(title)", ""] + rows }
         }
-        section("Only in A", onlyInA.map { "- \(Self.name($0.endpoint)), \(Self.times($0.a.count))" })
-        section("Only in B", onlyInB.map { "- \(Self.name($0.endpoint)), \(Self.times($0.b.count))" })
+        section("Only in A", onlyInA.map { "- \(Self.name($0.endpoint)), \(Self.times($0.a.count))\(Self.version($0, in: "B"))" })
+        section("Only in B", onlyInB.map { "- \(Self.name($0.endpoint)), \(Self.times($0.b.count))\(Self.version($0, in: "A"))" })
         section("Called a different number of times", differentCounts.map {
             "- \(Self.name($0.endpoint)): A \(Self.times($0.a.count)), B \(Self.times($0.b.count))"
         })
@@ -41,6 +41,10 @@ extension RunComparison {
 
     private static func name(_ endpoint: Endpoint) -> String {
         RequestComparison.code(endpoint.name)
+    }
+
+    private static func version(_ row: Tally, in other: String) -> String {
+        row.otherVersion.map { " (\(other) calls \(RequestComparison.code($0)))" } ?? ""
     }
 
     private static func times(_ count: Int) -> String { count == 1 ? "once" : "\(count) times" }
