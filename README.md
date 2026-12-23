@@ -479,6 +479,17 @@ Contributions are welcome! Here's how you can help:
 - Add tests if applicable
 - Make sure all existing tests pass
 
+### Measure what the SDK costs an app
+
+After a change to the iOS or Android SDK, check its CPU and memory with the example apps on a booted simulator or a running emulator:
+
+```bash
+scripts/sdk-benchmark ios
+scripts/sdk-benchmark android --modes off,closed --size 900000 --requests 250 --rate 10
+```
+
+It runs the same requests without the SDK (`off`), with the SDK while the Snag app is closed (`closed`) and while it is running (`open`), then prints the numbers side by side. The example app is built with the SDK in this repository. Large bodies with Snag closed are the hardest case for memory. On iOS, quit Snag before measuring `closed`.
+
 ### Reporting Issues
 
 Found a bug or have a feature request? Please open an [issue](https://github.com/thanhcuong1990/Snag/issues) with a clear description.

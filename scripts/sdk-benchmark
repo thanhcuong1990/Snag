@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Measure the CPU and memory the Snag SDK costs an app, with the example apps.
+
+  scripts/sdk-benchmark ios
+  scripts/sdk-benchmark android --modes off,closed --size 900000 --requests 250 --rate 10
+
+Each mode runs the same requests against a server on this Mac, in about 45 seconds:
+  off      without the SDK
+  closed   with the SDK while the Snag app is closed (on iOS, quit Snag first)
+  open     with the SDK while the Snag app is running; the requests show up in it
+
+It needs one booted iOS simulator or one running Android emulator, or --device.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IOS_BUILD = ROOT / "example/ios/build"
+IOS_APP = IOS_BUILD / "Build/Products/Release-iphonesimulator/Snag Example.app"
+APK = ROOT / "example/android/app/build/outputs/apk/debug/app-debug.apk"
+APP_ID = "com.snag"
+MODES = ("off", "closed", "open")
+TIMEOUT = 120
+ROWS = (
+    ("idleBefore", "CPU idle, before", "%"),
+    ("cpuPerRequest", "CPU per request", "ms"),
+    ("idleAfter", "CPU idle, after", "%"),
+    ("logService", "CPU of the iOS log service", "%"),
+    ("latency", "Time per request", "ms"),
+    ("memory", "Memory after", "MB"),
+    ("peakMemory", "Memory peak (Android: Java heap)", "MB"),
+    ("firstStreamedPiece", "First piece of a stream", "ms"),
+    ("queued", "Packets waiting", ""),
+    ("dropped", "Packets dropped", ""),
+    ("failed", "Requests failed", ""),
+)
+
+
+def fail(message):
+    sys.exit(f"sdk-benchmark: {message}")
+
+
+def run(*command, **options):
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, **options)
+    if done.returncode != 0:
+        output = (done.stdout + done.stderr).splitlines()
+        reasons = [line for line in output if re.search(r"\berror\b|^e: |FAILED|went wrong", line)] or output
+        fail("\n".join([" ".join(map(str, command)), *(line[:400] for line in reasons[-20:])]))
+    return done.stdout
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    wbufsize = -1
+    bodies = {}
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.path == "/stream":
+            return self.stream()
+        size = re.fullmatch(r"/json/(\d+)(\?.*)?", self.path)
+        if not size:
+            return self.send_error(404)
+        body = self.json(int(size[1]))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for index in range(3):
+            piece = b"data: %d\n\n" % index
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+            self.wfile.flush()
+            time.sleep(1)
+        self.wfile.write(b"0\r\n\r\n")
+
+    @classmethod
+    def json(cls, size):
+        if size not in cls.bodies:
+            numbers = random.Random(1)
+            items, length = [], 0
+            while length < size:
+                item = {"id": numbers.randrange(10**9), "name": f"Product {numbers.randrange(9999)}",
+                        "url": f"https://cdn.example.com/{numbers.getrandbits(128):x}.jpg"}
+                items.append(json.dumps(item))
+                length += len(items[-1]) + 1
+            cls.bodies[size] = f"[{','.join(items)}]".encode()
+        return cls.bodies[size]
+
+
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # The app closes the stream once it has the first piece.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
+class IPv6Server(Server):
+    address_family = socket.AF_INET6
+
+
+def serve(kind, host):
+    server = kind((host, 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1]
+
+
+def is_snag_running():
+    return subprocess.run(["pgrep", "-x", "Snag"], capture_output=True).returncode == 0
+
+
+class IOS:
+    def __init__(self, options):
+        self.options = options
+        booted = [device["udid"] for devices in json.loads(run("xcrun", "simctl", "list", "devices", "booted", "-j"))["devices"].values() for device in devices]
+        self.device = options.device or only(booted, "booted simulator")
+        # The SDK leaves out the bodies of localhost and 127.0.0.1.
+        self.server = f"http://[::1]:{serve(IPv6Server, '::1')}"
+
+    def build(self):
+        # In a release build the SDK starts only when asked, which is what makes "off" possible.
+        run("xcodebuild", "-project", ROOT / "example/ios/example.xcodeproj", "-scheme", "example", "-configuration", "Release",
+            "-destination", f"id={self.device}", "-derivedDataPath", IOS_BUILD, "build")
+
+    def install(self):
+        run("xcrun", "simctl", "install", self.device, IOS_APP)
+
+    def measure(self, mode):
+        if mode == "closed" and is_snag_running():
+            fail("quit Snag before measuring 'closed' on iOS: the app finds it by itself")
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "result.json"
+            values = {"SERVER": self.server, "OUTPUT": output, "REQUESTS": self.options.requests, "SIZE": self.options.size, "RATE": self.options.rate}
+            environment = os.environ | {f"SIMCTL_CHILD_SNAG_BENCH_{name}": str(value) for name, value in values.items()}
+            before, start = self.log_service(), time.time()
+            launched = run("xcrun", "simctl", "launch", "--terminate-running-process", self.device, APP_ID,
+                           *([] if mode == "off" else ["-SnagEnabled"]), env=environment)
+            pid = int(launched.split(":")[1])
+            while not output.exists():
+                if not is_alive(pid):
+                    return None
+                if time.time() - start > TIMEOUT + self.options.requests / self.options.rate:
+                    fail("the app did not finish")
+                time.sleep(1)
+            result = json.loads(output.read_text())
+            spent = sum(seconds - before.get(process, 0) for process, seconds in self.log_service().items())
+            result["logService"] = spent / (time.time() - start) * 100
+        run("xcrun", "simctl", "terminate", self.device, APP_ID)
+        return result
+
+    def log_service(self):
+        """CPU seconds of the helper that reads the system log for apps, by process."""
+        found = {}
+        for line in run("ps", "-axo", "pid=,time=,comm=").splitlines():
+            pid, spent, name = line.split(None, 2)
+            if name.endswith("/OSLogService"):
+                minutes, seconds = spent.rsplit(":", 1)
+                hours, minutes = ([0] + minutes.split(":"))[-2:]
+                found[pid] = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        return found
+
+
+class Android:
+    def __init__(self, options):
+        self.options = options
+        running = re.findall(r"^(emulator-\d+)\s+device$", run("adb", "devices"), re.M)
+        self.device = options.device or only(running, "running emulator")
+        self.server = f"http://10.0.2.2:{serve(Server, '127.0.0.1')}"
+
+    def adb(self, *command):
+        return run("adb", "-s", self.device, *command)
+
+    def succeeds(self, *command):
+        return subprocess.run(["adb", "-s", self.device, "shell", *command], capture_output=True).returncode == 0
+
+    def build(self):
+        run("./gradlew", ":app:assembleDebug", cwd=ROOT / "example/android")
+
+    def install(self):
+        self.adb("install", "-r", "-g", APK)
+
+    def measure(self, mode):
+        self.adb("shell", "am", "force-stop", APP_ID)
+        self.adb("shell", "run-as", APP_ID, "rm", "-f", "files/benchmark.json")
+        self.adb("shell", "am", "start", "-W", "-n", f"{APP_ID}/com.snag.snagandroid.benchmark.BenchmarkActivity",
+                 "--es", "mode", mode, "--es", "server", self.server, "--ei", "requests", self.options.requests,
+                 "--ei", "size", self.options.size, "--ei", "rate", self.options.rate)
+        start = time.time()
+        while not self.succeeds("run-as", APP_ID, "ls", "files/benchmark.json"):
+            if not self.succeeds("pidof", APP_ID):
+                return None
+            if time.time() - start > TIMEOUT + self.options.requests / self.options.rate:
+                fail("the app did not finish")
+            time.sleep(1)
+        time.sleep(0.5)
+        result = json.loads(self.adb("exec-out", "run-as", APP_ID, "cat", "files/benchmark.json"))
+        self.adb("shell", "am", "force-stop", APP_ID)
+        return result
+
+
+def is_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def only(devices, kind):
+    if len(devices) != 1:
+        fail(f"expected one {kind}, found {len(devices)}; choose one with --device")
+    return devices[0]
+
+
+def show(results):
+    print(f"\n{'':34}" + "".join(f"{mode:>12}" for mode in results))
+    for key, title, unit in ROWS:
+        if not any(result and key in result for result in results.values()):
+            continue
+        cells = []
+        for result in results.values():
+            value = result and result.get(key)
+            cells.append("crashed" if result is None else f"{value:.1f} {unit}" if unit else str(value))
+        print(f"{title:34}" + "".join(f"{cell:>12}" for cell in cells))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("platform", choices=("ios", "android"))
+    parser.add_argument("--modes", default="off,closed", help="comma-separated: off, closed, open (default: off,closed)")
+    parser.add_argument("--requests", type=int, default=300)
+    parser.add_argument("--size", type=int, default=90_000, help="bytes in each response")
+    parser.add_argument("--rate", type=int, default=20, help="requests per second")
+    parser.add_argument("--device", help="simulator UDID or emulator serial")
+    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--skip-build", action="store_true", help="measure the app that was built last")
+    options = parser.parse_args()
+    modes = options.modes.split(",")
+    if unknown := set(modes) - set(MODES):
+        parser.error(f"unknown modes: {', '.join(sorted(unknown))}")
+    if min(options.requests, options.size, options.rate) < 1:
+        parser.error("--requests, --size and --rate must be at least 1")
+
+    target = (IOS if options.platform == "ios" else Android)(options)
+    if not options.skip_build:
+        print("building the example app", flush=True)
+        target.build()
+    if options.build_only:
+        return
+    if "open" in modes and not is_snag_running():
+        fail("open Snag before measuring 'open'")
+    target.install()
+    results = {}
+    for mode in modes:
+        print(f"measuring {mode}", flush=True)
+        results[mode] = target.measure(mode)
+    show(results)
+    if None in results.values():
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

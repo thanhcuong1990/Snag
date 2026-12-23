@@ -16,7 +16,10 @@ struct ExampleApp: App {
         let balance: Double
     }
 
+    private let benchmark = Benchmark(environment: ProcessInfo.processInfo.environment)
+
     init() {
+        guard benchmark == nil else { return }
         print("Snag Example: Standard print log")
         NSLog("Snag Example: NSLog message")
         Snag.log("Snag Example: Manual Snag.log call")
@@ -42,7 +45,11 @@ struct ExampleApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if let benchmark {
+                Text("Benchmark running").task { await benchmark.run() }
+            } else {
+                ContentView()
+            }
         }
     }
 }
