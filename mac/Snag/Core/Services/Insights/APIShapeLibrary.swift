@@ -61,7 +61,7 @@ actor APIShapeLibrary {
 
     /// The changes this response shows. Learns from it, so each change is reported once.
     func learn(_ response: Response) -> [APIChange] {
-        guard let body = response.info.responseData.flatMap({ Data(base64Encoded: $0) }), let value = JSONValue(data: body) else { return [] }
+        guard let body = response.info.responseBodyData, let value = JSONValue(data: body) else { return [] }
         let key = Key(bundleId: response.bundleId, endpoint: RunComparison.Endpoint(response.info))
         let shape = APIShape(value)
         guard let differences = shapes[key]?.shape.differences(in: shape) else {
@@ -166,7 +166,7 @@ final class APIChangeWatcher: ObservableObject {
     func record(_ packet: SnagPacket) {
         guard isOn, let info = packet.requestInfo, let bundleId = packet.project?.bundleId, info.endDate != nil,
               !info.isSimulated, info.resentFrom == nil, let code = info.statusCode.flatMap({ Int($0) }), (200..<300).contains(code),
-              info.responseData != nil, !info.isResponseBodyIncomplete, info.responseDataByteCount <= APIShapeLibrary.maxBodyBytes,
+              info.hasResponseData, !info.isResponseBodyIncomplete, info.responseDataByteCount <= APIShapeLibrary.maxBodyBytes,
               info.responseContentType?.lowercased().contains("json") == true else { return }
         responses.yield(.init(
             id: packet.id, bundleId: bundleId, app: packet.project?.projectName, info: info, time: packet.discoveryDate))

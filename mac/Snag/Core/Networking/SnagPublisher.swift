@@ -73,6 +73,7 @@ actor SnagPublisher {
     private let jsonDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
+        decoder.userInfo[.skipsRequestInfo] = true
         return decoder
     }()
 

@@ -1,9 +1,17 @@
 import SwiftUI
 
 struct SidebarDeviceRow: View {
-    @ObservedObject var device: SnagDeviceController
+    let device: SnagDeviceController
     let project: SnagProjectController
     let isSelected: Bool
+    @StateObject private var updates: DeviceUpdates
+
+    init(device: SnagDeviceController, project: SnagProjectController, isSelected: Bool) {
+        self.device = device
+        self.project = project
+        self.isSelected = isSelected
+        _updates = StateObject(wrappedValue: DeviceUpdates([device]))
+    }
 
     var body: some View {
         TimelineView(.everyMinute) { _ in

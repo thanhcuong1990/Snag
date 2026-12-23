@@ -115,8 +115,7 @@ final class FixtureCaptureService: ObservableObject {
         guard matchesSelectedDevice(packet) else { return }
         guard let info = packet.requestInfo,
               let url = info.url,
-              let encoded = info.responseData,
-              let body = Data(base64Encoded: encoded),
+              let body = info.responseBodyData,
               !body.isEmpty
         else { return }
         guard matchesHostFilter(url) else { return }
@@ -189,8 +188,7 @@ final class FixtureCaptureService: ObservableObject {
         if let headers = info.responseHeaders {
             payload["responseHeaders"] = headers
         }
-        if let encodedRequest = info.requestBody,
-           let requestBody = Data(base64Encoded: encodedRequest),
+        if let requestBody = info.requestBodyData,
            let text = String(data: requestBody, encoding: .utf8) {
             payload["requestBody"] = text
         }

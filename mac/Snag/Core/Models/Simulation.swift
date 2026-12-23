@@ -149,7 +149,7 @@ struct SavedSession: Equatable, Sendable {
             guard let data = Data(base64Encoded: base64) else { return nil }
             body = data
         }
-        let requestBody = info.requestBody.flatMap { Data(base64Encoded: $0) } ?? Data()
+        let requestBody = info.requestBodyData ?? Data()
         let headers = (info.responseHeaders ?? [:]).filter { !MockRule.transportHeaders.contains($0.key.lowercased()) }
         return Entry(
             method: method, url: url, operation: RunComparison.Endpoint(info).operation,

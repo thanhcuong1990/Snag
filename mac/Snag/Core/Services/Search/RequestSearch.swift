@@ -30,9 +30,7 @@ enum RequestSearch {
     /// Bodies larger than this are not searched.
     nonisolated static let maxBodyBytes = 1_048_576
 
-    nonisolated static func matches(
-        _ info: SnagRequestInfo, _ term: RequestSearchTerm, bodies: () -> [String]
-    ) -> Bool {
+    nonisolated static func matches(_ info: SnagRequestInfo, _ term: RequestSearchTerm) -> Bool {
         if contains(info.url, term.text) { return true }
         guard term.scope == .everywhere else { return false }
         if contains(info.requestMethod?.rawValue, term.text) || contains(info.statusCode, term.text)
@@ -44,36 +42,53 @@ enum RequestSearch {
                 return true
             }
         }
-        return bodies().contains { contains($0, term.text) }
+        return isSearchable(info.requestBodyByteCount) && contains(info.requestBodyData, term.text)
+            || isSearchable(info.responseDataByteCount) && contains(info.responseBodyData, term.text)
     }
 
-    /// The request and response bodies that are valid UTF-8 and within `maxBodyBytes`.
-    nonisolated static func bodyTexts(of info: SnagRequestInfo) -> [String] {
-        [info.requestBody, info.responseData].compactMap { encoded in
-            guard let encoded, encoded.count / 4 * 3 <= maxBodyBytes,
-                  let data = Data(base64Encoded: encoded) else { return nil }
-            return String(data: data, encoding: .utf8)
-        }
-    }
+    private nonisolated static func isSearchable(_ byteCount: Int) -> Bool { (1...maxBodyBytes).contains(byteCount) }
 
     private nonisolated static func contains(_ haystack: String?, _ needle: String) -> Bool {
         haystack?.range(of: needle, options: .caseInsensitive) != nil
+    }
+
+    /// Whether `body` is valid UTF-8 and contains `needle`.
+    private nonisolated static func contains(_ body: Data?, _ needle: String) -> Bool {
+        guard let body else { return false }
+        // Comparing bytes is many times faster than comparing text, and the same for an ASCII needle.
+        guard needle.utf8.allSatisfy({ $0 < 0x80 }) else { return contains(String(data: body, encoding: .utf8), needle) }
+        return containsASCII(body, Array(needle.utf8)) && String(data: body, encoding: .utf8) != nil
+    }
+
+    private nonisolated static func containsASCII(_ body: Data, _ needle: [UInt8]) -> Bool {
+        let needle = needle.map(lowercased)
+        guard let first = needle.first, body.count >= needle.count else { return false }
+        return body.withUnsafeBytes { bytes in
+            needle.withUnsafeBufferPointer { needle in
+                for start in 0...(bytes.count - needle.count) where lowercased(bytes[start]) == first {
+                    var length = 1
+                    while length < needle.count, lowercased(bytes[start + length]) == needle[length] { length += 1 }
+                    if length == needle.count { return true }
+                }
+                return false
+            }
+        }
+    }
+
+    @inline(__always)
+    private nonisolated static func lowercased(_ byte: UInt8) -> UInt8 {
+        byte &- 0x41 < 26 ? byte | 0x20 : byte
     }
 }
 
 extension SnagPacket {
 
-    /// Body texts decoded once per `requestInfo`.
-    func searchableBodies() -> [String] {
-        guard let info = requestInfo else { return [] }
-        if let cached = bodyTextCache, cached.source === info { return cached.texts }
-        let texts = RequestSearch.bodyTexts(of: info)
-        bodyTextCache = (info, texts)
-        return texts
-    }
-
+    /// Remembers the answer for the last term, because the list asks again on every refresh.
     func matches(_ term: RequestSearchTerm) -> Bool {
         guard let info = requestInfo else { return false }
-        return RequestSearch.matches(info, term, bodies: searchableBodies)
+        if let searchCache, searchCache.source === info, searchCache.term == term { return searchCache.matches }
+        let matches = RequestSearch.matches(info, term)
+        searchCache = (info, term, matches)
+        return matches
     }
 }

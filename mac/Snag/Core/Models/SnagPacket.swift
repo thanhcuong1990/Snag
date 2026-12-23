@@ -1,5 +1,10 @@
 import Cocoa
 
+extension CodingUserInfoKey {
+    /// Set on a decoder that only needs to know who sent a packet.
+    nonisolated static let skipsRequestInfo = CodingUserInfoKey(rawValue: "skipsRequestInfo")!
+}
+
 class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
     var packetId: String?
     
@@ -20,7 +25,7 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
     var isUnauthenticated: Bool = false
 
     var kindCache: (source: SnagRequestInfo, kind: RequestKind)?
-    var bodyTextCache: (source: SnagRequestInfo, texts: [String])?
+    var searchCache: (source: SnagRequestInfo, term: RequestSearchTerm, matches: Bool)?
     var maskedInfoCache: (source: SnagRequestInfo, rules: SecretRules, masked: SnagRequestInfo)?
 
     enum CodingKeys: String, CodingKey {
@@ -52,7 +57,9 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
         self.packetId = pId
         self.id = pId ?? UUID().uuidString
         
-        self.requestInfo = try container.decodeIfPresent(SnagRequestInfo.self, forKey: .requestInfo)
+        if decoder.userInfo[.skipsRequestInfo] == nil {
+            self.requestInfo = try container.decodeIfPresent(SnagRequestInfo.self, forKey: .requestInfo)
+        }
         self.project = try container.decodeIfPresent(SnagProjectModel.self, forKey: .project)
         self.device = try container.decodeIfPresent(SnagDeviceModel.self, forKey: .device)
         self.log = try container.decodeIfPresent(SnagLog.self, forKey: .log)

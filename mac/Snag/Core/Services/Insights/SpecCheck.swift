@@ -110,7 +110,7 @@ struct SpecCheck: Sendable {
             }
             guard let schema = schema(of: spec.resolve(response), contentType: info.responseContentType),
                   !info.isResponseBodyIncomplete, info.responseDataByteCount <= maxBodyBytes,
-                  let body = info.responseData.flatMap({ Data(base64Encoded: $0) }), let value = JSONValue(data: body) else {
+                  let body = info.responseBodyData, let value = JSONValue(data: body) else {
                 return Result(endpoint: endpoint, isChecked: false, mismatches: [])
             }
             var validator = SchemaValidator(spec: spec)

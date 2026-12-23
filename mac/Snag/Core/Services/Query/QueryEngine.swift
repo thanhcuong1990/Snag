@@ -96,7 +96,7 @@ struct QueryEngine: Sendable {
 
     private func requests(matching request: QueryRequest) -> [RequestRow] {
         let matches = devices(matching: request).flatMap { device in
-            device.packets.lazy
+            device.packets
                 .filter { self.matches($0, request) }
                 .map { (packet: $0, device: device) }
         }
@@ -158,8 +158,7 @@ struct QueryEngine: Sendable {
            !request.status.contains(where: { Self.status(of: packet, at: snapshot.takenAt, matches: $0) }) {
             return false
         }
-        if let search = request.search, !RequestSearch.matches(
-            info, RequestSearchTerm(text: search, scope: .everywhere), bodies: { RequestSearch.bodyTexts(of: info) }) {
+        if let search = request.search, !RequestSearch.matches(info, RequestSearchTerm(text: search, scope: .everywhere)) {
             return false
         }
         return true

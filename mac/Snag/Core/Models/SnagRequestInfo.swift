@@ -16,11 +16,11 @@ final class SnagRequestInfo: Codable, Sendable {
 
     let url: String?
     let requestHeaders: [String: String]?
-    let requestBody: String?
+    private let storedRequestBody: CapturedBody?
     let requestMethod: RequestMethod?
 
     let responseHeaders: [String: String]?
-    let responseData: String?
+    private let storedResponseBody: CapturedBody?
 
     let statusCode: String?
 
@@ -54,9 +54,15 @@ final class SnagRequestInfo: Codable, Sendable {
         return result
     }
 
-    private static func decodedByteCount(_ base64: String?) -> Int {
-        base64.flatMap { Data(base64Encoded: $0)?.count } ?? 0
-    }
+    /// The bodies in base64. They are kept compressed, so each read costs a decompression.
+    var requestBody: String? { storedRequestBody?.base64 }
+    var responseData: String? { storedResponseBody?.base64 }
+
+    /// The decoded bodies. Nil when there is none or it is not valid base64.
+    var requestBodyData: Data? { storedRequestBody?.data }
+    var responseBodyData: Data? { storedResponseBody?.data }
+
+    var hasResponseData: Bool { storedResponseBody != nil }
 
     func responseHeader(_ name: String) -> String? {
         lowercasedResponseHeaders?[name.lowercased()]
@@ -122,10 +128,10 @@ final class SnagRequestInfo: Codable, Sendable {
          responseDataByteCount: Int? = nil) {
         self.url = url
         self.requestHeaders = requestHeaders
-        self.requestBody = requestBody
+        self.storedRequestBody = requestBody.map { CapturedBody(base64: $0) }
         self.requestMethod = requestMethod
         self.responseHeaders = responseHeaders
-        self.responseData = responseData
+        self.storedResponseBody = responseData.map { CapturedBody(base64: $0) }
         self.statusCode = statusCode
         self.startDate = startDate
         self.endDate = endDate
@@ -134,8 +140,8 @@ final class SnagRequestInfo: Codable, Sendable {
         self.simulated = simulated
         self.resentFrom = resentFrom
         self.error = error
-        self.requestBodyByteCount = requestBodyByteCount ?? Self.decodedByteCount(requestBody)
-        self.responseDataByteCount = responseDataByteCount ?? Self.decodedByteCount(responseData)
+        self.requestBodyByteCount = requestBodyByteCount ?? storedRequestBody?.byteCount ?? 0
+        self.responseDataByteCount = responseDataByteCount ?? storedResponseBody?.byteCount ?? 0
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
         self.lowercasedResponseHeaders = Self.lowercasedHeaders(responseHeaders)
     }

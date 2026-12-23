@@ -230,7 +230,7 @@ extension RunComparison.Endpoint {
 
     private static func operation(of info: SnagRequestInfo, query: [URLQueryItem]) -> String? {
         if let name = query.first(where: { $0.name == "operationName" })?.value { return name }
-        guard let data = info.requestBody.flatMap({ Data(base64Encoded: $0) }),
+        guard let data = info.requestBodyData,
               case .object(let body)? = JSONValue(data: data) else { return nil }
         if case .string(let name)? = body["operationName"], !name.isEmpty { return name }
         guard case .string(let document)? = body["query"],

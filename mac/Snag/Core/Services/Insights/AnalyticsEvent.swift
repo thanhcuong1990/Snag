@@ -72,7 +72,7 @@ private enum AnalyticsReader {
     // MARK: - Body
 
     private static func json(_ info: SnagRequestInfo) -> JSONValue? {
-        guard var data = info.requestBody.flatMap({ Data(base64Encoded: $0) }) else { return nil }
+        guard var data = info.requestBodyData else { return nil }
         if let plain = Gzip.decompress(data) { data = plain }
         if let value = JSONValue(data: data) { return value }
         // Older libraries send JSON, plain or in base64, as one field of a form.

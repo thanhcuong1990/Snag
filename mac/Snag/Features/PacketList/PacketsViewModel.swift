@@ -24,6 +24,7 @@ enum PacketFilterCategory: String, CaseIterable {
 class PacketsViewModel: BaseListViewModel<SnagPacket>  {
     
     // MARK: - Debouncing for Performance
+    private lazy var traffic = RefreshPacer { [weak self] in self?.refreshItems() }
     private var isUpdatePending = false
     private var lastUpdate: Date = .distantPast
     private let updateRateLimit: TimeInterval = 0.15 // 150ms throttle
@@ -63,11 +64,12 @@ class PacketsViewModel: BaseListViewModel<SnagPacket>  {
     
     func register() {
         SnagController.shared.packetReceivedPublisher
-            .sink { [weak self] _ in self?.refreshItems() }
+            .filter { $0.log == nil }
+            .sink { [weak self] _ in self?.traffic.request() }
             .store(in: &cancellables)
 
         SnagController.shared.packetUpdatedPublisher
-            .sink { [weak self] _ in self?.refreshItems() }
+            .sink { [weak self] _ in self?.traffic.request() }
             .store(in: &cancellables)
 
         NotificationCenter.default.addObserver(self, selector: #selector(self.refreshItems), name: SnagNotifications.didSelectProject, object: nil)

@@ -14,17 +14,34 @@ enum JSONValue: Equatable, Sendable {
         guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
             return nil
         }
-        self.init(object)
+        self.init(object as AnyObject)
     }
 
-    private nonisolated init(_ object: Any) {
-        switch object {
-        case let members as [String: Any]: self = .object(members.mapValues(JSONValue.init))
-        case let items as [Any]: self = .array(items.map(JSONValue.init))
-        case let text as String: self = .string(text)
-        case let number as NSNumber:
-            self = CFGetTypeID(number) == CFBooleanGetTypeID() ? .bool(number.boolValue) : .number(number)
-        default: self = .null
+    /// Reads types from Core Foundation, because casts with `as?` took most of the time on large bodies.
+    private nonisolated init(_ object: AnyObject) {
+        switch CFGetTypeID(object) {
+        case CFStringGetTypeID():
+            self = .string(unsafeDowncast(object, to: NSString.self) as String)
+        case CFBooleanGetTypeID():
+            self = .bool(unsafeDowncast(object, to: NSNumber.self).boolValue)
+        case CFNumberGetTypeID():
+            self = .number(unsafeDowncast(object, to: NSNumber.self))
+        case CFDictionaryGetTypeID():
+            let source = unsafeDowncast(object, to: NSDictionary.self)
+            var members: [String: JSONValue] = [:]
+            members.reserveCapacity(source.count)
+            source.enumerateKeysAndObjects { key, value, _ in
+                members[unsafeDowncast(key as AnyObject, to: NSString.self) as String] = JSONValue(value as AnyObject)
+            }
+            self = .object(members)
+        case CFArrayGetTypeID():
+            let source = unsafeDowncast(object, to: NSArray.self)
+            var items: [JSONValue] = []
+            items.reserveCapacity(source.count)
+            source.enumerateObjects { value, _, _ in items.append(JSONValue(value as AnyObject)) }
+            self = .array(items)
+        default:
+            self = .null
         }
     }
 

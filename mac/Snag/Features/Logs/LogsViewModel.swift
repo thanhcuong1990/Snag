@@ -11,6 +11,7 @@ class LogsViewModel: ObservableObject {
         }
     }
     
+    private lazy var traffic = RefreshPacer { [weak self] in self?.reloadLogs() }
     private var isUpdatePending = false
     private let updateRateLimit: TimeInterval = 0.2 // 200ms throttle
     private let processingQueue = DispatchQueue(label: "com.snag.logs.processing", qos: .userInteractive)
@@ -69,7 +70,7 @@ class LogsViewModel: ObservableObject {
 
 
     func onPacketReceived(_ packet: SnagPacket) {
-        if isPaused { return }
+        if isPaused || packet.requestInfo != nil { return }
 
         // Streaming Optimization: Check if we can ignore this packet based on current filter
         if let selected = selectedTag, let log = packet.log {
@@ -86,7 +87,7 @@ class LogsViewModel: ObservableObject {
             }
         }
 
-        self.reloadLogs()
+        traffic.request()
     }
     
     @objc func onDeviceChanged() {

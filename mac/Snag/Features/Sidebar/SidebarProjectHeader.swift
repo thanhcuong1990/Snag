@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 struct SidebarProjectHeader: View {
@@ -21,6 +20,7 @@ struct SidebarProjectHeader: View {
                 Spacer(minLength: 4)
                 if isCollapsed {
                     SidebarAppCounts(devices: devices, isSelected: holdsSelection)
+                        .id(devices.map(ObjectIdentifier.init))
                 }
             }
         }
@@ -76,7 +76,13 @@ struct SidebarProjectHeader: View {
 private struct SidebarAppCounts: View {
     let devices: [SnagDeviceController]
     let isSelected: Bool
-    @State private var refresh = 0
+    @StateObject private var updates: DeviceUpdates
+
+    init(devices: [SnagDeviceController], isSelected: Bool) {
+        self.devices = devices
+        self.isSelected = isSelected
+        _updates = StateObject(wrappedValue: DeviceUpdates(devices))
+    }
 
     var body: some View {
         SidebarCounts(
@@ -84,11 +90,5 @@ private struct SidebarAppCounts: View {
             failures: devices.reduce(0) { $0 + $1.unseenFailures.count },
             isSelected: isSelected
         )
-        .id(refresh)
-        .onReceive(
-            Publishers.MergeMany(devices.map(\.objectWillChange))
-                .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
-                .receive(on: DispatchQueue.main)
-        ) { _ in refresh += 1 }
     }
 }
