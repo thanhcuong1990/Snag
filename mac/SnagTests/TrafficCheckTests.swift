@@ -37,11 +37,11 @@ final class TrafficCheckTests: XCTestCase {
     func testFailuresLeaveOutCancelledPendingAndMockedRequests() {
         let found = check([
             call(api + "/cart", at: 0, status: "500"), call(api + "/cart", at: 5), call(api + "/cart", at: 10, status: "ERR", error: "Host not found"),
-            call(api + "/cart", at: 15, took: nil), call(api + "/cart", at: 20, status: "503", mockId: "m"),
+            call(api + "/cart", at: 12, status: "---"), call(api + "/cart", at: 15, took: nil), call(api + "/cart", at: 20, status: "503", mockId: "m"),
             call(api + "/home", at: 25, status: "ERR", error: "cancelled (NSURLErrorDomain -999)"),
         ])
         XCTAssertEqual(found.map(\.kind), [.failing])
-        XCTAssertEqual(found.first?.message { $0 }, "2 of 4 failed: 500, ERR")
+        XCTAssertEqual(found.first?.message { $0 }, "3 of 5 failed: 500, no response")
     }
 
     func testSameRequestWithinASecondIsADuplicateUnlessItsBodyDiffers() {

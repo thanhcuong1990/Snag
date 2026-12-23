@@ -34,6 +34,8 @@ struct TrafficCheck: Encodable, Equatable, Sendable {
     let requests: Int
 
     static let maxIds = 20
+    /// Stands for a status when no response arrived.
+    static let noResponse = "ERR"
     static let duplicateWindow: TimeInterval = 1
     static let minimumFrequent = 20
     static let minimumOneByOne = 5
@@ -81,7 +83,11 @@ struct TrafficCheck: Encodable, Equatable, Sendable {
             !call.info.isAwaitingResponse && !call.info.succeeded && !wasCancelled(call.info)
         }
         guard !failed.isEmpty else { return nil }
-        let statuses = Set(failed.map { $0.info.failedWithoutResponse ? "ERR" : $0.info.statusCode ?? "ERR" }).sorted()
+        let statuses = Set(failed.map { call in
+            // The SDKs send "---" when a request ended without a status.
+            guard !call.info.failedWithoutResponse, let code = call.info.statusCode, Int(code) != nil else { return Self.noResponse }
+            return code
+        }).sorted()
         return finding(.failing, endpoint, failed) {
             $0.total = calls.count
             $0.values = statuses

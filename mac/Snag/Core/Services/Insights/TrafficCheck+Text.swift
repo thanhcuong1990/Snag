@@ -43,10 +43,12 @@ extension TrafficCheck.Finding {
         let size = OverviewRepresentation.formatBytes(bytes ?? 0)
         let names = (values ?? []).joined(separator: ", ")
         switch kind {
-        case .failing: return text("%1$d of %2$d failed: %3$@", count, total ?? count, names)
+        case .failing:
+            let reasons = (values ?? []).map { $0 == TrafficCheck.noResponse ? localize("no response") : $0 }
+            return text("%1$d of %2$d failed: %3$@", count, total ?? count, reasons.joined(separator: ", "))
         case .insecure: return text("%d over http", count)
         case .secretInURL: return text("%1$@ in %2$d", names, count)
-        case .duplicate: return count == 1 ? localize("Once within a second") : text("%d times within a second", count)
+        case .duplicate: return count == 1 ? localize("Repeated once within a second") : text("Repeated %d times within a second", count)
         case .frequent: return text("%1$d times, usually %2$@ apart", count, time)
         case .oneByOne: return text("%d within a second", count)
         case .unchanged: return text("%1$d times, %2$@ for nothing", count, size)
