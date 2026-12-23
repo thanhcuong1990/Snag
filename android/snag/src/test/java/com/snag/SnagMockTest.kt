@@ -90,4 +90,12 @@ class SnagMockTest {
         assertThrows(IOException::class.java) { call.execute() }
         assertEquals(true, System.nanoTime() - startedAt < 2_000_000_000)
     }
+
+    /** OkHttp rethrows anything but an IOException on its own thread, which ends the app. */
+    @Test
+    fun aStatusOkHttpRefusesFailsTheCall() {
+        assertThrows(IOException::class.java) {
+            client(rule("*").copy(statusCode = -1), "").newCall(request).execute()
+        }
+    }
 }

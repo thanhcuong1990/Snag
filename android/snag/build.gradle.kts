@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.timber)
     compileOnly(libs.react.android)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

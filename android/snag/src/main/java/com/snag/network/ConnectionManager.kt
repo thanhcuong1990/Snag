@@ -1,6 +1,5 @@
 package com.snag.network
 
-import android.content.Context
 import com.snag.core.SnagIdentityMismatchEvent
 import com.snag.core.log.SnagInternalLogger
 import com.snag.models.SnagPacket
@@ -27,7 +26,7 @@ import java.security.cert.X509Certificate
  * Manages active socket connections, packet serialization, and delivery.
  */
 internal class ConnectionManager(
-    context: Context,
+    private val trustStore: SnagTrustStore,
     private val scope: CoroutineScope,
     private val json: Json,
     private val onPacketReceived: (serviceName: String, connection: Any, packet: SnagPacket) -> Unit,
@@ -47,7 +46,6 @@ internal class ConnectionManager(
     // and check the trySend result so dropped packets are observable in metrics.
     private val packetChannel = Channel<OutboundPacket>(capacity = MAX_PACKET_BUFFER)
     private val channelBytes = AtomicLong(0)
-    private val trustStore = SnagTrustStore.getInstance(context)
 
     private var config: com.snag.core.SnagConfiguration? = null
 
@@ -62,6 +60,8 @@ internal class ConnectionManager(
                     processPacket(outbound)
                 } catch (e: Exception) {
                     SnagInternalLogger.e(e, "Snag: Error processing packet in IO loop")
+                } catch (e: OutOfMemoryError) {
+                    SnagInternalLogger.e(e, "Snag: Not enough memory for a packet, dropping it")
                 } finally {
                     channelBytes.addAndGet(-outbound.packet.approximateBytes())
                 }
@@ -311,18 +311,22 @@ internal class ConnectionManager(
         )
 
         scope.launch(Dispatchers.Main) {
-            for (packet in inboundChannel) {
-                onPacketReceived(serviceName, socket, packet)
+            try {
+                for (packet in inboundChannel) {
+                    onPacketReceived(serviceName, socket, packet)
+                }
+            } finally {
+                onDisconnected(socket)
             }
-            onDisconnected(socket)
         }
 
         scope.launch(Dispatchers.IO) {
-            val inputStream = socket.getInputStream()
-            val headerBuffer = ByteArray(PacketFraming.HEADER_SIZE)
+            try {
+                // Throws when another thread closed the socket before this one started.
+                val inputStream = socket.getInputStream()
+                val headerBuffer = ByteArray(PacketFraming.HEADER_SIZE)
 
-            while (!socket.isClosed && socket.isConnected) {
-                try {
+                while (!socket.isClosed && socket.isConnected) {
                     if (!readFully(inputStream, headerBuffer)) break
 
                     val length = PacketFraming.parseLength(headerBuffer)
@@ -337,14 +341,15 @@ internal class ConnectionManager(
                     } catch (e: Exception) {
                         SnagInternalLogger.e(e, "Snag: Failed to decode packet: $packetString")
                     }
-                } catch (e: Exception) {
-                    SnagInternalLogger.w("Receive error: ${e.message}")
-                    break
                 }
+            } catch (e: Exception) {
+                SnagInternalLogger.w("Receive error: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                SnagInternalLogger.e(e, "Snag: Not enough memory for a packet from the desktop app, closing the connection")
+            } finally {
+                inboundChannel.close()
+                closeSocketSilently(socket, serviceName, hostAddress)
             }
-
-            inboundChannel.close()
-            closeSocketSilently(socket, serviceName, hostAddress)
         }
     }
 

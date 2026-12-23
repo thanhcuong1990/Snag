@@ -19,12 +19,14 @@ import com.snag.models.SnagLog
 import com.snag.models.SnagMetrics
 import com.snag.models.SnagQueueMetrics
 import com.snag.core.log.SnagInternalLogger
+import com.snag.core.log.snagExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
@@ -35,7 +37,7 @@ internal class SnagBrowserImpl(
     private val config: SnagConfiguration
 ) : SnagBrowser, DiscoveryManager.DiscoveryListener {
 
-    private val snagScope = MainScope()
+    private val snagScope = MainScope() + snagExceptionHandler
 
     private var project: SnagProject? = null
     private var device: SnagDevice? = null
@@ -51,7 +53,7 @@ internal class SnagBrowserImpl(
     private val packetListeners = java.util.concurrent.CopyOnWriteArrayList<SnagBrowser.PacketListener>()
     
     private val connectionManager = ConnectionManager(
-        context = context,
+        trustStore = SnagTrustStore.getInstance(context),
         scope = snagScope,
         json = json,
         onPacketReceived = { serviceName, connection, packet ->

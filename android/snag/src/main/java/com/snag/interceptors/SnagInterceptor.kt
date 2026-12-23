@@ -4,6 +4,7 @@ import android.util.Base64
 import com.snag.core.SnagMockTable
 import com.snag.core.SnagSimulator
 import com.snag.core.log.SnagInternalLogger
+import com.snag.core.log.snagExceptionHandler
 import com.snag.network.SnagBrowser
 import com.snag.models.SnagRequestInfo
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +32,7 @@ import java.util.UUID
 class SnagInterceptor private constructor() : Interceptor {
 
     private val browser by lazy { SnagBrowser.getInstance() }
-    private val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + snagExceptionHandler)
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -59,7 +60,7 @@ class SnagInterceptor private constructor() : Interceptor {
 
         return try {
             val response = when {
-                mock != null -> SnagMockResponder.respond(mock, Base64.decode(mock.body, Base64.DEFAULT), chain)
+                mock != null -> SnagMockResponder.respond(mock, SnagMockResponder.decode(mock.body), chain)
                 plan != null -> SnagMockResponder.follow(plan, chain)
                 else -> chain.proceed(request)
             }

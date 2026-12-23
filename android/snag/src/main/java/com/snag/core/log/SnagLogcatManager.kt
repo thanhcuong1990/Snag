@@ -7,7 +7,7 @@ import kotlinx.coroutines.*
 object SnagLogcatManager {
     private var isStreamingLogs = false
     private var captureJob: Job? = null
-    private val scope = MainScope()
+    private val scope = MainScope() + snagExceptionHandler
 
     fun setStreamingEnabled(enabled: Boolean) {
         isStreamingLogs = enabled

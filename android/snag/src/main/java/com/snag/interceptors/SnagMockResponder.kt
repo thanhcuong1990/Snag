@@ -43,8 +43,14 @@ internal object SnagMockResponder {
             respond(outcome.code, headers, """{"error":"Simulated by Snag"}""".toByteArray(), plan.delayMs, "Simulated", chain)
         }
         is SnagPlan.Outcome.Recorded -> with(outcome.entry) {
-            respond(statusCode, headers, Base64.decode(body, Base64.DEFAULT), plan.delayMs, "Replayed", chain)
+            respond(statusCode, headers, decode(body), plan.delayMs, "Replayed", chain)
         }
+    }
+
+    fun decode(body: String): ByteArray = try {
+        Base64.decode(body, Base64.DEFAULT)
+    } catch (e: IllegalArgumentException) {
+        throw IOException("Snag's response body is not valid Base64", e)
     }
 
     private fun respond(
@@ -66,7 +72,12 @@ internal object SnagMockResponder {
             throw IOException("Snag's response has a header OkHttp does not allow", e)
         }
         val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
-        return builder.body(body.toResponseBody(contentType?.toMediaTypeOrNull())).build()
+        builder.body(body.toResponseBody(contentType?.toMediaTypeOrNull()))
+        return try {
+            builder.build()
+        } catch (e: IllegalStateException) {
+            throw IOException("Snag's response has a status OkHttp does not allow", e)
+        }
     }
 
     private fun wait(delayMs: Long, chain: Interceptor.Chain) {

@@ -6,6 +6,7 @@ import com.snag.core.SnagMockTable
 import com.snag.core.SnagSimulator
 import com.snag.core.log.SnagLogcatManager
 import com.snag.core.log.SnagInternalLogger
+import com.snag.core.log.snagExceptionHandler
 import com.snag.core.SnagAppMetadataProvider
 import com.snag.interceptors.SnagInterceptor
 import com.snag.models.*
@@ -56,7 +57,7 @@ object Snag {
             
             // Fetch heavy metadata asynchronously
             startScope?.cancel()
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + snagExceptionHandler)
             startScope = scope
             scope.launch(Dispatchers.IO) {
                 val fetchedDevice = SnagAppMetadataProvider.getDevice(appCtx)

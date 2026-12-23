@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.snag.core.SnagConfiguration
 import com.snag.core.log.SnagInternalLogger
+import com.snag.core.log.snagExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,7 @@ internal class DiscoveryManager(
 
 
     private val discoverExecutor = Executors.newSingleThreadExecutor()
-    private val retryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val retryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + snagExceptionHandler)
 
     // Whether the caller wants discovery active. The listener callbacks consult this to
     // decide whether to schedule a restart after an unexpected stop or failure.
@@ -111,12 +112,12 @@ internal class DiscoveryManager(
         }
     }
     
+    @Suppress("DEPRECATION")
     private fun resolveServiceWithRetry(serviceInfo: NsdServiceInfo, attempt: Int = 0) {
         // Captured so the listener overrides can use `serviceInfo` (matching the supertype
         // parameter name) without shadowing the outer non-null target.
         val targetInfo = serviceInfo
-        @Suppress("DEPRECATION")
-        nsdManager?.resolveService(targetInfo, object : NsdResolveListener {
+        val resolveListener = object : NsdResolveListener {
             override fun onServiceResolved(serviceInfo: NsdServiceInfo?) {
                 serviceInfo ?: return
                 SnagInternalLogger.d("Service resolved: ${serviceInfo.serviceName} at ${serviceInfo.host}:${serviceInfo.port}")
@@ -142,7 +143,12 @@ internal class DiscoveryManager(
                     SnagInternalLogger.w("Service resolution failed after $attempt attempts. Giving up on ${serviceInfo?.serviceName}")
                 }
             }
-        })
+        }
+        try {
+            nsdManager?.resolveService(targetInfo, resolveListener)
+        } catch (e: Exception) {
+            SnagInternalLogger.e(e, "Failed to resolve ${targetInfo.serviceName}")
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -161,7 +167,12 @@ internal class DiscoveryManager(
             }
         }
         serviceInfoCallbacks[name] = callback
-        nsdManager?.registerServiceInfoCallback(serviceInfo, discoverExecutor, callback)
+        try {
+            nsdManager?.registerServiceInfoCallback(serviceInfo, discoverExecutor, callback)
+        } catch (e: Exception) {
+            serviceInfoCallbacks.remove(name)
+            SnagInternalLogger.e(e, "Failed to watch $name")
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
