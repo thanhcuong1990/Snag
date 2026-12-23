@@ -141,8 +141,10 @@ struct TrafficCheck: Encodable, Equatable, Sendable {
                 && $0.info.responseDataByteCount >= minimumUnchangedBytes
         }
         let repeats = Dictionary(grouping: complete) { $0.info.url }.values.compactMap { same -> [Call]? in
-            let bodies = Dictionary(grouping: same) { $0.info.responseData }.values.max { $0.count < $1.count } ?? []
-            return bodies.count >= minimumUnchanged ? bodies : nil
+            // Reading a body unpacks it, so only those with enough others of the same size are compared.
+            Dictionary(grouping: same) { $0.info.responseDataByteCount }.values.filter { $0.count >= minimumUnchanged }
+                .compactMap { sameSize in Dictionary(grouping: sameSize) { $0.info.responseData }.values.max { $0.count < $1.count } }
+                .filter { $0.count >= minimumUnchanged }.max { $0.count < $1.count }
         }
         guard let most = repeats.max(by: { $0.count < $1.count }) else { return nil }
         return finding(.unchanged, endpoint, most) {
