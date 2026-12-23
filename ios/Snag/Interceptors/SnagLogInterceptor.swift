@@ -16,10 +16,31 @@ actor SnagLogInterceptor {
     private var stdoutBatchScheduled: Bool = false
     private let stdoutBatchMaxBytes: Int = 32_768
     private var osLogTask: Task<Void, Never>?
+    /// Where reading the system log starts; nil means at the time it is asked for.
+    private var systemLogStart: Date?
+    private let maxSystemLogBacklog: TimeInterval = 60
 
+    /// Captures printed output and reads the system log, which costs CPU for as long as it runs.
     func startCapturing() {
+        startCapturingOutput()
+        guard osLogTask == nil else { return }
+        let earliest = Date(timeIntervalSinceNow: -maxSystemLogBacklog)
+        osLogTask = startOSLogStream(from: systemLogStart.map { max($0, earliest) } ?? Date())
+    }
+
+    /// Stops reading the system log while nothing receives it. The next start continues from here.
+    func pauseSystemLog() {
+        guard let osLogTask else { return }
+        osLogTask.cancel()
+        self.osLogTask = nil
+        systemLogStart = Date()
+    }
+
+    /// Captures only what the app prints.
+    func startCapturingOutput() {
         guard !isCapturing else { return }
         isCapturing = true
+        systemLogStart = Date()
 
         // Capture stdout/stderr via dup2
         let pipeReadHandle = pipe.fileHandleForReading
@@ -54,9 +75,6 @@ actor SnagLogInterceptor {
                 await self?.appendStdoutChunk(chunk)
             }
         }
-
-        // Start OSLogStore polling/streaming
-        osLogTask = startOSLogStream()
     }
 
     private func appendStdoutChunk(_ chunk: String) {
@@ -103,29 +121,26 @@ actor SnagLogInterceptor {
 
         osLogTask?.cancel()
         osLogTask = nil
+        systemLogStart = nil
         pipe.fileHandleForReading.readabilityHandler = nil
         flushStdoutBuffer()
     }
 
-    @discardableResult
-    private func startOSLogStream() -> Task<Void, Never> {
+    private func startOSLogStream(from start: Date) -> Task<Void, Never> {
         // Use a detached task to avoid blocking the actor's executor with OSLogStore setup
         Task.detached(priority: .background) {
             do {
-                var lastDate = Date()
+                var lastDate = start
                 var ownConnections = SnagLogReaderConnections()
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
                 
                 while !Task.isCancelled {
-                    // Check capturing state from the actor
-                    let active = await SnagLogInterceptor.shared.getIsCapturing()
-                    if !active { break }
-                    
                     do {
                         let position = store.position(date: lastDate)
                         let entries = try store.getEntries(at: position)
                         
                         for entry in entries {
+                            if Task.isCancelled { return }
                             if entry.date <= lastDate { continue }
                             
                             if let logEntry = entry as? OSLogEntryLog,
@@ -134,7 +149,7 @@ actor SnagLogInterceptor {
                                 let level = SnagLogInterceptor.levelString(for: logEntry.level)
                                 let tag = logEntry.subsystem.isEmpty ? logEntry.category : "\(logEntry.subsystem)/\(logEntry.category)"
                                 
-                                Snag.log(message, level: level, tag: tag)
+                                Snag.controller?.send(log: SnagLog(timestamp: entry.date, level: level, message: message, tag: tag))
                             }
                             
                             lastDate = entry.date
@@ -149,11 +164,6 @@ actor SnagLogInterceptor {
                 Snag.internalDebugLog("Snag: Failed to setup OSLogStore: \(error)")
             }
         }
-    }
-    
-    // Helper to allow external/detached access to capturing state
-    func getIsCapturing() -> Bool {
-        return isCapturing
     }
     
     private static func levelString(for level: OSLogEntryLog.Level) -> String {

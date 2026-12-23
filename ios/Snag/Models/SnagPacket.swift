@@ -16,6 +16,11 @@ public struct SnagPacket: Sendable {
         case log
         case control
     }
+
+    /// Roughly the memory this packet holds: its bodies and log text, plus an allowance for the rest.
+    var approximateBytes: Int {
+        1_024 + (requestInfo?.requestBody?.count ?? 0) + (requestInfo?.responseData?.count ?? 0) + (log?.message.utf8.count ?? 0)
+    }
 }
 
 extension SnagPacket: Codable {

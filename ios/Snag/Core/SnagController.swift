@@ -230,6 +230,10 @@ extension SnagController: SnagBrowserDelegate {
         }
     }
 
+    nonisolated func browserDidDisconnect() {
+        Task { await SnagLogInterceptor.shared.pauseSystemLog() }
+    }
+
     nonisolated func browserDidReceive(_ packet: SnagPacket) {
         guard let control = packet.control else { return }
         assumeIsolated { $0.handleControl(control) }

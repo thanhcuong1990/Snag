@@ -79,9 +79,10 @@ public class Snag: NSObject {
         self.log(message, level: level, tag: "React Native")
     }
     
+    /// Captures printed output now, and the system log once the desktop app asks for logs.
     public static func enableAutoLogCapture() {
         Task {
-            await SnagLogInterceptor.shared.startCapturing()
+            await SnagLogInterceptor.shared.startCapturingOutput()
         }
     }
 

@@ -6,6 +6,8 @@ import CommonCrypto
 /// Receives what the browser learns from the desktop app, on the browser's queue.
 protocol SnagBrowserDelegate: AnyObject, Sendable {
     func browserDidConnect()
+    /// The last connection to the desktop app closed.
+    func browserDidDisconnect()
     func browserDidReceive(_ packet: SnagPacket)
 }
 
@@ -22,7 +24,9 @@ actor SnagBrowser {
 
     private var browser: NWBrowser?
     private var connections: [NWConnection] = []
-    private let pendingPackets = SnagBoundedQueue<SnagPacket>(maxSize: 100)
+    private let pendingPackets = SnagBoundedQueue<SnagPacket>(maxSize: 100, maxBytes: 10_000_000) { $0.approximateBytes }
+    /// Apart from the requests, so a chatty app cannot push those out.
+    private let pendingLogs = SnagBoundedQueue<SnagPacket>(maxSize: 100, maxBytes: 1_000_000) { $0.approximateBytes }
     private var discoveredEndpoints: Set<NWEndpoint> = []
     private var connectingEndpoints: Set<NWEndpoint> = []
     private var lastPreAuthDropLogCount: Int = 0
@@ -72,7 +76,13 @@ actor SnagBrowser {
     }
 
     nonisolated func queueMetricsSnapshot() -> SnagQueueMetricsSnapshot {
-        pendingPackets.snapshot()
+        let packets = pendingPackets.snapshot()
+        let logs = pendingLogs.snapshot()
+        return SnagQueueMetricsSnapshot(
+            queuedPackets: packets.queuedPackets + logs.queuedPackets,
+            droppedPackets: packets.droppedPackets + logs.droppedPackets,
+            enqueuedPackets: packets.enqueuedPackets + logs.enqueuedPackets
+        )
     }
 
     private nonisolated func enqueue(_ work: @escaping @Sendable (isolated SnagBrowser) -> Void) {
@@ -243,7 +253,9 @@ actor SnagBrowser {
     }
 
     private func removeConnection(_ connection: NWConnection) {
+        let wasListed = connections.contains { $0 === connection }
         connections.removeAll { $0 === connection }
+        if wasListed, authenticatedReadyConnections().isEmpty { delegate?.browserDidDisconnect() }
         SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
         SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
     }
@@ -270,8 +282,10 @@ actor SnagBrowser {
             SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
             SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
         }
+        if !connections.isEmpty { delegate?.browserDidDisconnect() }
         connections.removeAll()
         pendingPackets.clear()
+        pendingLogs.clear()
         lastPreAuthDropLogCount = 0
         discoveredEndpoints.removeAll()
         connectingEndpoints.removeAll()
@@ -282,10 +296,9 @@ actor SnagBrowser {
     // MARK: - Pre-auth queue
 
     private func enqueuePendingPacket(_ packet: SnagPacket) {
-        let dropped = pendingPackets.enqueue(packet)
-        guard dropped else { return }
-
-        let droppedPackets = pendingPackets.snapshot().droppedPackets
+        let queue = packet.log == nil ? pendingPackets : pendingLogs
+        guard queue.enqueue(packet) else { return }
+        let droppedPackets = queueMetricsSnapshot().droppedPackets
         let shouldLogDrop = droppedPackets == 1 || (droppedPackets - lastPreAuthDropLogCount) >= preAuthDropLogInterval
 
         if shouldLogDrop {
@@ -306,12 +319,12 @@ actor SnagBrowser {
     }
 
     private func flushPendingPackets() {
-        guard pendingPackets.snapshot().queuedPackets > 0 else { return }
+        guard queueMetricsSnapshot().queuedPackets > 0 else { return }
 
         let authenticatedConnections = authenticatedReadyConnections()
         guard !authenticatedConnections.isEmpty else { return }
 
-        for packet in pendingPackets.drain() {
+        for packet in pendingPackets.drain() + pendingLogs.drain() {
             for (connection, mode) in authenticatedConnections {
                 sendPreparedPacket(packet, on: connection, mode: mode)
             }
