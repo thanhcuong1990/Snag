@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
 import okio.Buffer
@@ -40,7 +41,7 @@ class SnagInterceptor private constructor() : Interceptor {
             requestInfo = SnagRequestInfo(
                 url = request.url.toString(),
                 requestMethod = request.method,
-                requestHeaders = request.headers.toMap(),
+                requestHeaders = request.sentHeaders(),
                 requestBody = null,
                 startDate = startDateSeconds
             ),
@@ -78,7 +79,7 @@ class SnagInterceptor private constructor() : Interceptor {
                     requestInfo = SnagRequestInfo(
                         url = request.url.toString(),
                         requestMethod = request.method,
-                        requestHeaders = request.headers.toMap(),
+                        requestHeaders = request.sentHeaders(),
                         responseHeaders = responseHeaders,
                         startDate = startDateSeconds,
                         endDate = endDateSeconds,
@@ -100,7 +101,7 @@ class SnagInterceptor private constructor() : Interceptor {
                 requestInfo = SnagRequestInfo(
                     url = request.url.toString(),
                     requestMethod = request.method,
-                    requestHeaders = request.headers.toMap(),
+                    requestHeaders = request.sentHeaders(),
                     requestBody = null,
                     startDate = startDateSeconds,
                     endDate = System.currentTimeMillis() / 1000.0,
@@ -183,4 +184,10 @@ class SnagInterceptor private constructor() : Interceptor {
             instance = null
         }
     }
+}
+
+/** The app's headers with the body's content type, which OkHttp adds only after the interceptors ran. */
+internal fun Request.sentHeaders(): Map<String, String> {
+    val contentType = body?.contentType() ?: return headers.toMap()
+    return headers.toMap().filterKeys { !it.equals("Content-Type", ignoreCase = true) } + ("Content-Type" to contentType.toString())
 }
