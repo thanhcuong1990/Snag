@@ -41,6 +41,8 @@ final class InsightsController: NSObject, ObservableObject {
             refresh()
         }
     }
+    /// The file that runs are checked against, until Snag quits, because it belongs to one flow.
+    @Published private(set) var baselineURL: URL? { didSet { refresh() } }
     /// A spec is being drafted.
     @Published private(set) var isDrafting = false
     @Published private(set) var count = 0
@@ -84,9 +86,12 @@ final class InsightsController: NSObject, ObservableObject {
             let calls = run.calls(RunFilter(url: search, apiOnly: false))
             count = calls.count
             let spec = await flowSpec(calls)
+            let wholeRun = run.calls(RunFilter(apiOnly: false)), baselineURL = baselineURL
             let changes = APIChangeWatcher.shared.isOn ? shownChanges.filter { run.range.contains($0.time) } : nil
             flow = await Task.detached(priority: .userInitiated) {
-                FlowCheck(calls, rules: rules, spec: spec, changes: changes, localize: \.localized)
+                FlowCheck(
+                    calls, rules: rules, spec: spec, changes: changes,
+                    baseline: Self.baseline(at: baselineURL, for: wholeRun), localize: \.localized)
             }.value
         case .check:
             let calls = run.calls(RunFilter(url: search, apiOnly: false))
@@ -124,6 +129,15 @@ final class InsightsController: NSObject, ObservableObject {
         }
     }
 
+    nonisolated private static func baseline(at url: URL?, for calls: [RunComparison.Call]) -> FlowCheck.Baseline {
+        guard let url else { return .none }
+        do {
+            return .checked(BaselineCheck(calls, baseline: try FlowBaseline(data: Data(contentsOf: url)), localize: \.localized))
+        } catch {
+            return .unreadable(error.localizedDescription)
+        }
+    }
+
     /// The findings whose endpoint or field contains the search text.
     var shownSpecFindings: [SpecCheck.Finding] {
         (specCheck?.findings ?? []).filter { ($0.mismatch.kind.canBreak || showsExtraFields) && $0.matches(search) }
@@ -140,6 +154,58 @@ final class InsightsController: NSObject, ObservableObject {
     }
 
     func forgetSpec() { specURL = nil }
+
+    func chooseBaseline() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = baselineURL?.deletingLastPathComponent()
+        panel.prompt = "Choose".localized
+        panel.message = "Choose a baseline that Snag saved from a good run of this flow.".localized
+        if panel.runModal() == .OK { baselineURL = panel.url }
+    }
+
+    func forgetBaseline() { baselineURL = nil }
+
+    /// Saves the run as the file that later runs are checked against, and checks against it from now on.
+    func saveBaseline() {
+        let calls = run.calls(RunFilter(apiOnly: false)), url = search, failed = flow?.problems ?? 0
+        Task {
+            do {
+                let baseline = try await Task.detached(priority: .userInitiated) { try FlowBaseline(calls, name: "", url: url) }.value
+                save(baseline, failed: failed)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    private func save(_ baseline: FlowBaseline, failed: Int) {
+        let panel = NSSavePanel()
+        panel.title = "Save Baseline".localized
+        panel.message = "%1$d endpoints and %2$d events, with names and types but no values.".localized(with: baseline.requests.count, baseline.events.count)
+            + (failed == 0 ? "" : " " + "Some checks of this run failed, so it may not be a good one.".localized)
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = baselineURL?.deletingLastPathComponent()
+        panel.nameFieldStringValue = baselineURL?.lastPathComponent ?? "flow-baseline.json"
+        panel.begin { [weak self] response in
+            if response == .OK, let url = panel.url { self?.write(baseline, to: url) }
+        }
+    }
+
+    private func write(_ baseline: FlowBaseline, to url: URL) {
+        do {
+            var baseline = baseline
+            baseline.name = url.deletingPathExtension().lastPathComponent
+            if FileManager.default.fileExists(atPath: url.path) {
+                baseline = baseline.keepingOptional(of: try FlowBaseline(data: Data(contentsOf: url)))
+            }
+            try baseline.data().write(to: url, options: .atomic)
+            baselineURL = url
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
 
     /// Saves the run as a unit test that needs no network.
     func saveTest(_ language: FlowTest.Language) {

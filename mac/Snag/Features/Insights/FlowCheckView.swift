@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Whether the chosen run went well, one row for each thing Snag checked.
 struct FlowCheckView: View {
+    @ObservedObject private var controller = InsightsController.shared
     let check: FlowCheck?
     let requests: Int
 
@@ -31,6 +32,7 @@ struct FlowCheckView: View {
                 .font(.snag(.title, .semibold))
                 .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
+            baselineMenu
             ToolbarMenu(title: "Save as Test".localized) {
                 ForEach(FlowTest.Language.allCases, id: \.self) { language in
                     Button(language.title + "…") { InsightsController.shared.saveTest(language) }
@@ -39,6 +41,19 @@ struct FlowCheckView: View {
             .help("Save this run as a unit test that gets the recorded answers and needs no network".localized)
         }
         .padding(12)
+    }
+
+    private var baselineMenu: some View {
+        ToolbarMenu(title: controller.baselineURL?.lastPathComponent ?? "Baseline".localized, isActive: controller.baselineURL != nil) {
+            Button("Save Run as Baseline…".localized, action: controller.saveBaseline)
+            Button("Check Against Baseline…".localized, action: controller.chooseBaseline)
+            if let url = controller.baselineURL {
+                Divider()
+                Button("Show in Finder".localized) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Button("Stop Checking Against It".localized, action: controller.forgetBaseline)
+            }
+        }
+        .help("Save a good run as a file, and check later runs against it".localized)
     }
 }
 
@@ -87,7 +102,7 @@ private struct FlowStepRow: View {
         case .spec: .spec
         case .changes: .changes
         case .tracking: .events
-        case .expected: nil
+        case .expected, .baseline: nil
         }
     }
 
@@ -142,6 +157,7 @@ private struct FlowLineRow: View {
 
     private var text: some View {
         Text(line.message)
+            .foregroundStyle(line.isNote == true ? Color.secondaryLabelColor : Color.primary)
             .lineLimit(2)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)

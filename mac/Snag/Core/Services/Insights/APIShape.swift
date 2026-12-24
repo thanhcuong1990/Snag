@@ -115,13 +115,19 @@ struct APIShape: Codable, Equatable, Sendable {
         return found.sorted { $0.path < $1.path }
     }
 
+    /// Whether an object that can have the field at `path` lacked it.
+    func isMissingSomewhere(_ path: String) -> Bool {
+        guard let parent = Self.parent(of: path), let objects = fields[parent]?.objects else { return false }
+        return (fields[path]?.seen ?? 0) < objects
+    }
+
     /// The object a field belongs to. Nil for the root and for the items of an array.
-    private static func parent(of path: String) -> String? {
+    static func parent(of path: String) -> String? {
         guard !path.hasSuffix("[]"), let dot = path.lastIndex(of: ".") else { return nil }
         return String(path[..<dot])
     }
 
-    private static func name(_ types: Set<ValueType>) -> String {
+    static func name(_ types: Set<ValueType>) -> String {
         types.sorted().map(\.rawValue).joined(separator: " or ")
     }
 }

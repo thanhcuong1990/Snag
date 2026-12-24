@@ -20,7 +20,9 @@ Usage:
                       [--url TEXT] [--show-ignored] [--reveal] [--json]
   snag-query flow-check [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
                       [--url TEXT] [--spec FILE] [--expect-event NAME]... [--expect-url TEXT]...
-                      [--limit N] [--json]
+                      [--baseline FILE] [--limit N] [--json]
+  snag-query flow-baseline --output FILE [--name NAME] [--replace] [--bundle ID]
+                      [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO] [--url TEXT] [--json]
   snag-query check    [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
                       [--url TEXT] [--limit N] [--json]
   snag-query events   [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
@@ -97,7 +99,15 @@ in the other.
 flow-check says whether one run of a flow went well: no failed requests, responses
 that fit the API spec and what they were before, and analytics events delivered once.
 --expect-event (exact name) and --expect-url (part of a URL) say what must have been
-sent. Pass --since with the time the flow began. It exits with 4 when a check fails.
+sent. --baseline compares the run with a good one saved by flow-baseline. Pass --since with
+the time the flow began. It exits with 4 when a check fails.
+
+flow-baseline saves one good run of a flow as a file to commit and check later runs against.
+It holds endpoints, header and field names, and types, no values. A check fails when a request,
+an event, or something the app sent is gone, or a field has another type. New calls, other counts,
+and response fields that are null or missing are notes. In the file, "optional": true on a request
+or event, and ? after a name or type, mark what a run may lack. --replace writes a new version and
+keeps those marks. --url limits the saved requests, not the events.
 
 check looks for traffic worth fixing: calls that fail, repeat, run one after
 another when they could run together, are slow or large, or send secrets unsafely.
@@ -384,7 +394,7 @@ def print_flow(result):
         step = row["step"]
         print(f"  {step['status']:<7} {row['title']}: {step['message']}")
         for line in step["lines"]:
-            print(f"            {line['message']}" + (f"  {line['requestId']}" if line.get("requestId") else ""))
+            print(f"            {'note: ' if line.get('isNote') else ''}{line['message']}" + (f"  {line['requestId']}" if line.get("requestId") else ""))
         if step["omitted"]:
             print(f"            {step['omitted']} more not listed (--limit)")
     print("passed" if result["passed"] else "FAILED")
@@ -504,6 +514,30 @@ def print_story(result):
             print(f"  {'!' if item['failed'] else ' '} {'event ' if item['kind'] == 'event' else ''}{item['title']}  {item['detail']}  {item['requestId']}")
     if result.get("folder"):
         print(f"saved in {result['folder']}")
+
+
+def write_baseline(result, path):
+    path = os.path.abspath(path)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(result.pop("text"))
+    result["file"] = path
+
+
+def baseline_problem(path, replace):
+    """Why a new baseline cannot be written to path, or None."""
+    if os.path.isdir(path):
+        return f"{path} is a folder; name a file"
+    if os.path.exists(path) and not replace:
+        return f"{path} already exists; pass replace to write a new version"
+    if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+        return f"the folder of {path} does not exist"
+    return None
+
+
+def print_flow_baseline(result):
+    print(f"{result['requests']} endpoint(s) and {result['events']} event(s) in {result['file']}")
+    if result["failed"]:
+        print(f"{result['failed']} request(s) of this run failed, so it may not be a good run")
 
 
 def print_flow_test(result):
@@ -660,6 +694,13 @@ def session_query(args):
     return {**args, "command": command}
 
 
+def baseline_query(args, output):
+    args.setdefault("name", os.path.splitext(os.path.basename(output))[0])
+    if os.path.exists(output):
+        args["baseline"] = os.path.abspath(output)
+    return args
+
+
 def status_codes(text):
     try:
         return [int(code) for code in text.split(",")]
@@ -709,12 +750,12 @@ def parser():
         if name == "compare-runs":
             runs.add_argument("--all-types", action="store_true", dest="allTypes")
             runs.add_argument("--limit", type=int)
-    for name in ("flow-check", "check", "events", "api-changes", "spec-check", "spec-draft", "flow-test"):
+    for name in ("flow-check", "check", "events", "api-changes", "spec-check", "spec-draft", "flow-test", "flow-baseline"):
         sub = command(name)
         sub.add_argument("--bundle")
         for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
             sub.add_argument(flag)
-        if name not in ("spec-draft", "flow-test"):
+        if name not in ("spec-draft", "flow-test", "flow-baseline"):
             sub.add_argument("--limit", type=int)
         if name == "events":
             sub.add_argument("--search")
@@ -724,6 +765,11 @@ def parser():
         if name == "flow-check":
             sub.add_argument("--expect-event", action="append", dest="expectEvents", metavar="NAME")
             sub.add_argument("--expect-url", action="append", dest="expectUrls", metavar="TEXT")
+            sub.add_argument("--baseline", type=os.path.abspath, metavar="FILE")
+        if name == "flow-baseline":
+            sub.add_argument("--output", required=True, metavar="FILE")
+            sub.add_argument("--name")
+            sub.add_argument("--replace", action="store_true")
         if name == "flow-test":
             sub.add_argument("--language", required=True, choices=("swift", "kotlin"))
             sub.add_argument("--output", required=True, metavar="FOLDER")
@@ -823,6 +869,7 @@ PRINTERS = {
     "spec-check": print_spec_check,
     "spec-draft": print_spec_draft,
     "flow-test": print_flow_test,
+    "flow-baseline": print_flow_baseline,
     "story": print_story,
     "break": print_break,
     "bad-day": print_simulations,
@@ -943,7 +990,22 @@ MCP_TOOLS = [
                     "expectEvents": {"type": "array", "items": {"type": "string"},
                                      "description": "Exact names of analytics events the flow must send."},
                     "expectUrls": {"type": "array", "items": {"type": "string"},
-                                   "description": "Text that the URL of some request must contain, e.g. /v1/cart."}}},
+                                   "description": "Text that the URL of some request must contain, e.g. /v1/cart."},
+                    "baseline": {"type": "string", "description": "Absolute path of a file from snag_flow_baseline. The step "
+                                                                  "Baseline fails when the app no longer sends what that run sent. Apps send "
+                                                                  "events in batches, so wait for the last ones before the check."}}},
+    {"name": "snag_flow_baseline", "command": "flow_baseline", "changes": True,
+     "description": "Save one good run of a flow as a JSON file to commit, so later runs can be checked against it with "
+                    "snag_flow_check and baseline. It holds endpoints, header and field names, and types, no values. Check the run "
+                    "with snag_flow_check first, and pass since so it holds only that flow. When a later run lacks something that "
+                    "does not happen every time, set \"optional\": true on that request or event in the file, or add ? after the "
+                    "name or type. Do not replace a baseline only to make a failed check pass.",
+     "properties": {**{key: value for key, value in RUN.items() if key != "limit"},
+                    "url": {"type": "string", "description": "Save only requests whose URL contains this. Events are all saved."},
+                    "name": {"type": "string", "description": "What to call the flow, e.g. Add to cart. Default: the file's name."},
+                    "output": {"type": "string", "description": "Absolute path of the JSON file to write."},
+                    "replace": {"type": "boolean", "description": "Write a new version of an existing file, keeping what it marks optional."}},
+     "required": ["output"]},
     {"name": "snag_check", "command": "check",
      "description": "What is worth fixing in how one app uses the network: calls that fail, repeat, fetch the same data again, "
                     "run one after another when they could run together, are slow or large, or send secrets in a URL or "
@@ -1146,7 +1208,14 @@ def mcp_call(params):
     arguments = params.get("arguments") or {}
     if not isinstance(arguments, dict):
         return {"content": [{"type": "text", "text": "Tool arguments must be an object."}], "isError": True}
-    folder = None
+    folder = baseline = None
+    if tool["command"] == "flow_baseline":
+        arguments = dict(arguments)
+        baseline, replace = arguments.pop("output", None), arguments.pop("replace", False)
+        problem = baseline_problem(baseline, replace) if isinstance(baseline, str) and os.path.isabs(baseline) else "output must be an absolute path."
+        if problem:
+            return {"content": [{"type": "text", "text": problem}], "isError": True}
+        arguments = baseline_query(arguments, baseline)
     if tool["command"] in ("flow_test", "story_save"):
         arguments = dict(arguments)
         folder = arguments.pop("output", None)
@@ -1158,9 +1227,12 @@ def mcp_call(params):
         return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     if not reply.get("ok"):
         return {"content": [{"type": "text", "text": reply["error"]["message"]}], "isError": True}
-    if folder:
+    if folder or baseline:
         try:
-            write_files(reply["result"], folder)
+            if baseline:
+                write_baseline(reply["result"], baseline)
+            else:
+                write_files(reply["result"], folder)
         except OSError as error:
             return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     text = json.dumps(reply["result"], indent=2, ensure_ascii=False)
@@ -1183,7 +1255,7 @@ def mcp_answer(message):
             "instructions": "The HTTP traffic and logs the Snag Mac app has captured from iOS and Android apps. "
                             "Start with snag_requests, then snag_request for one id. To check a change, use snag_wait "
                             "while the action runs in the app. The snag_mock and snag_break tools, snag_bad_day and snag_replay change what an app receives, and "
-                            "snag_resend sends a real request; snag_flow_test and snag_story_save write a new folder; snag_story_start takes pictures of the app's screen; snag_session_save and snag_session_remove change saved sessions; the others only read.",
+                            "snag_resend sends a real request; snag_flow_test and snag_story_save write a new folder; snag_flow_baseline writes a file; snag_story_start takes pictures of the app's screen; snag_session_save and snag_session_remove change saved sessions; the others only read.",
         }}
     if method == "ping":
         return {"result": {}}
@@ -1243,10 +1315,16 @@ def main():
         query = bad_day_query(query)
     elif args["command"] == "session":
         query = session_query(query)
-    elif args["command"] in ("compare-runs", "compare-events", "flow-check", "api-changes", "spec-check", "spec-draft", "flow-test"):
+    elif args["command"] in ("compare-runs", "compare-events", "flow-check", "api-changes", "spec-check", "spec-draft", "flow-test", "flow-baseline"):
         query["command"] = args["command"].replace("-", "_")
     elif query.get("headers"):
         query["headers"] = dict(query["headers"])
+    if query["command"] == "flow_baseline":
+        problem = baseline_problem(output, query.pop("replace"))
+        if problem:
+            print(f"snag-query: {problem}", file=sys.stderr)
+            return 1
+        query = baseline_query(query, output)
     writes_files = query["command"] in ("flow_test", "story_save")
     if writes_files and os.path.exists(output):
         print(f"snag-query: {output} already exists; choose a new folder", file=sys.stderr)
@@ -1258,6 +1336,9 @@ def main():
         return 3
     if writes_files and reply.get("ok"):
         write_files(reply["result"], output)
+        raw = json.dumps(reply, ensure_ascii=False)
+    if query["command"] == "flow_baseline" and reply.get("ok"):
+        write_baseline(reply["result"], output)
         raw = json.dumps(reply, ensure_ascii=False)
     if as_json:
         print(raw.rstrip("\n"))

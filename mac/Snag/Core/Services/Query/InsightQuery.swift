@@ -10,6 +10,7 @@ struct InsightQuery: Equatable, Sendable {
         case specDraft = "spec_draft"
         case flowCheck = "flow_check"
         case flowTest = "flow_test"
+        case flowBaseline = "flow_baseline"
     }
 
     var command: Command
@@ -25,6 +26,10 @@ struct InsightQuery: Equatable, Sendable {
     var draftsAll = false
     /// What a checked flow must have sent.
     var expecting = FlowCheck.Expectations()
+    /// The baseline file to check a flow against, or that a new one replaces.
+    var baseline: String?
+    /// What to call a new baseline.
+    var name: String?
     /// The language to write a recorded flow’s test in.
     var language: FlowTest.Language?
     var limit: Int?
@@ -41,8 +46,9 @@ struct InsightQuery: Equatable, Sendable {
         case .events: ["search"]
         case .specCheck: ["spec", "showExtra"]
         case .specDraft: ["spec", "all"]
-        case .flowCheck: ["spec", "expectEvents", "expectUrls"]
+        case .flowCheck: ["spec", "expectEvents", "expectUrls", "baseline"]
         case .flowTest: ["language"]
+        case .flowBaseline: ["name", "baseline"]
         case .check, .apiChanges: []
         }
         try reader.allow(Set(["bundle", "device", "since", "until", "url", "limit", "reveal"]).union(own))
@@ -53,6 +59,8 @@ struct InsightQuery: Equatable, Sendable {
         query.spec = try reader.string("spec")
         query.showExtra = try reader.bool("showExtra") ?? false
         query.draftsAll = try reader.bool("all") ?? false
+        query.baseline = try reader.string("baseline")
+        query.name = try reader.string("name")
         query.expecting.events = try reader.strings("expectEvents")
         query.expecting.urls = try reader.strings("expectUrls")
         if command == .flowTest {
@@ -71,6 +79,7 @@ extension QueryEngine {
 
     /// `changes` are the API changes of the app, or nil when Snag does not watch for them.
     func reply(to query: InsightQuery, changes: [APIChange]? = nil) throws(QueryError) -> Data {
+        if query.command == .flowBaseline { return try newBaseline(for: query) }
         let run = try run("", query.side, filter: RunFilter(url: query.url, apiOnly: false))
         let limit = query.limit ?? InsightQuery.defaultLimit
         switch query.command {
@@ -104,16 +113,41 @@ extension QueryEngine {
             let spec = try spec(for: query).map { FlowCheck.Spec.checked(SpecCheck(run.calls, spec: $0.spec)) } ?? .none
             let check = FlowCheck(
                 run.calls, rules: snapshot.secrets, spec: spec, changes: changes,
-                expecting: query.expecting, limit: query.limit ?? FlowCheck.defaultLimit)
+                expecting: query.expecting, baseline: try baseline(for: query), limit: query.limit ?? FlowCheck.defaultLimit)
             return Self.encode(FlowResult(source: run.summary, passed: check.passed, steps: check.steps.map(FlowResult.Row.init)))
         case .flowTest:
             guard let language = query.language else { throw .badRequest("“language” must be swift or kotlin.") }
             let test: FlowTest
             do { test = try FlowTest(run.calls, language: language, rules: snapshot.secrets) } catch { throw .badRequest(error.localizedDescription) }
             return Self.encode(TestResult(source: run.summary, calls: test.calls, skipped: test.skipped, files: test.files.map(TestResult.File.init)))
-        case .apiChanges:
-            throw .badRequest("“api_changes” is answered from what Snag learned, not from a snapshot.")
+        case .flowBaseline, .apiChanges:
+            throw .badRequest("“\(query.command.rawValue)” is not answered here.")
         }
+    }
+
+    private func newBaseline(for query: InsightQuery) throws(QueryError) -> Data {
+        // The whole run, because the URL filter does not leave out events.
+        let run = try run("", query.side, filter: RunFilter(apiOnly: false))
+        do {
+            var baseline = try FlowBaseline(run.calls, name: query.name ?? run.summary.app ?? "Flow", url: query.url)
+            if let old = query.baseline { baseline = baseline.keepingOptional(of: try FlowBaseline(data: Data(contentsOf: URL(fileURLWithPath: old)))) }
+            return Self.encode(BaselineResult(
+                source: run.summary, name: baseline.name, requests: baseline.requests.count, events: baseline.events.count,
+                failed: run.calls.count { !$0.info.isAwaitingResponse && !$0.info.succeeded }, text: String(decoding: try baseline.data(), as: UTF8.self)))
+        } catch {
+            throw .badRequest(error.localizedDescription)
+        }
+    }
+
+    private func baseline(for query: InsightQuery) throws(QueryError) -> FlowCheck.Baseline {
+        guard let path = query.baseline else { return .none }
+        let baseline: FlowBaseline
+        do {
+            baseline = try FlowBaseline(data: Data(contentsOf: URL(fileURLWithPath: path)))
+        } catch {
+            throw .badRequest("Snag could not read the baseline at \(path). \(error.localizedDescription)")
+        }
+        return .checked(BaselineCheck(try run("", query.side, filter: RunFilter(apiOnly: false)).calls, baseline: baseline))
     }
 
     /// The spec to check against, or nil when none is chosen.
@@ -180,6 +214,18 @@ extension QueryEngine {
         let extraFields: Int
         let findings: [Row]
         let omitted: Int
+    }
+
+    private struct BaselineResult: Encodable {
+        let source: RunSummary
+        let name: String
+        /// Endpoints and events in it.
+        let requests: Int
+        let events: Int
+        /// Requests of the run that failed, so it may not be a good run.
+        let failed: Int
+        /// The file.
+        let text: String
     }
 
     private struct TestResult: Encodable {

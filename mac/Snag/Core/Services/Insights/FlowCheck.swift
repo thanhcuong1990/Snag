@@ -14,12 +14,14 @@ struct FlowCheck: Encodable, Equatable, Sendable {
     struct Line: Encodable, Equatable, Sendable {
         let message: String
         var requestId: String?
+        /// Set on a line that is only worth a look, in a step that can also fail.
+        var isNote: Bool?
     }
 
     struct Step: Encodable, Equatable, Sendable {
 
         enum Kind: String, Encodable, CaseIterable, Sendable {
-            case expected, requests, spec, changes, tracking, traffic
+            case expected, baseline, requests, spec, changes, tracking, traffic
         }
 
         let kind: Kind
@@ -44,6 +46,12 @@ struct FlowCheck: Encodable, Equatable, Sendable {
         case checked(SpecCheck)
     }
 
+    enum Baseline: Sendable {
+        case none
+        case unreadable(String)
+        case checked(BaselineCheck)
+    }
+
     let steps: [Step]
 
     var problems: Int { steps.count { $0.status == .failed } }
@@ -54,7 +62,7 @@ struct FlowCheck: Encodable, Equatable, Sendable {
     /// `changes` can be from other runs too, and is nil when Snag does not watch for them. `localize` translates its English formats.
     init(
         _ calls: [RunComparison.Call], rules: SecretRules, spec: Spec, changes: [APIChange]?,
-        expecting: Expectations = Expectations(), limit: Int = defaultLimit, localize: (String) -> String = { $0 }
+        expecting: Expectations = Expectations(), baseline: Baseline = .none, limit: Int = defaultLimit, localize: (String) -> String = { $0 }
     ) {
         func text(_ format: String, _ values: any CVarArg...) -> String { String(format: localize(format), arguments: values) }
         func step(_ kind: Step.Kind, _ status: Status, _ message: String, _ lines: [Line] = []) -> Step {
@@ -71,6 +79,20 @@ struct FlowCheck: Encodable, Equatable, Sendable {
                     .map { Line(message: text("No request to a URL with “%@”", $0)) }
             steps.append(missing.isEmpty ? step(.expected, .passed, localize("Everything expected was sent"))
                 : step(.expected, .failed, text("%1$d of %2$d expected were not sent", missing.count, expecting.events.count + expecting.urls.count), missing))
+        }
+
+        switch baseline {
+        case .none: break
+        case .unreadable(let problem): steps.append(step(.baseline, .failed, localize("The baseline could not be read"), [Line(message: problem)]))
+        case .checked(let check):
+            let name = check.baseline.name, lines = check.failures + check.notes
+            if !check.failures.isEmpty {
+                steps.append(step(.baseline, .failed, text("Missing or changed since “%1$@”: %2$d", name, check.failures.count), lines))
+            } else if !check.notes.isEmpty {
+                steps.append(step(.baseline, .note, text("Nothing is missing since “%1$@”, to look at: %2$d", name, check.notes.count), lines))
+            } else {
+                steps.append(step(.baseline, .passed, text("Same requests and events as “%@”", name)))
+            }
         }
 
         let failing = traffic.findings.filter { $0.kind == .failing }
@@ -138,6 +160,7 @@ extension FlowCheck.Step.Kind {
     var title: String {
         switch self {
         case .expected: "Expected"
+        case .baseline: "Baseline"
         case .requests: "Requests"
         case .spec: "API Spec"
         case .changes: "API Changes"
@@ -155,7 +178,7 @@ extension FlowCheck {
         for step in steps {
             lines.append("- **\(step.kind.title)** (\(step.status.rawValue)): \(step.message)")
             lines += step.lines.map { line in
-                "  - \(line.message)" + (line.requestId.map { " (\(RequestLink.url(for: $0).absoluteString))" } ?? "")
+                "  - \(line.isNote == true ? "Note: " : "")\(line.message)" + (line.requestId.map { " (\(RequestLink.url(for: $0).absoluteString))" } ?? "")
             }
             if step.omitted > 0 { lines.append("  - \(step.omitted) more not listed") }
         }

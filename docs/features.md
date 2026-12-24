@@ -6,7 +6,7 @@ The app in the pictures is made up.
 
 - [Browse traffic](#browse-traffic): [Live capture](#live-capture), [Sidebar at a glance](#sidebar-at-a-glance), [Request list](#request-list), [Search & filter](#search--filter), [Packet detail](#packet-detail), [Request overview](#request-overview), [Failed requests](#failed-requests), [Timeouts](#timeouts), [Logs](#logs), [Request links](#request-links)
 - [Send and share requests](#send-and-share-requests): [Composer](#composer-snags-request-runner), [Saved Requests](#saved-requests), [Import](#import), [Export](#export), [Copy for AI](#copy-for-ai)
-- [Find problems](#find-problems): [Insights](#insights), [Compare two requests](#compare-two-requests), [Compare two runs](#compare-two-runs)
+- [Find problems](#find-problems): [Insights](#insights), [Flow baselines](#flow-baselines), [Compare two requests](#compare-two-requests), [Compare two runs](#compare-two-runs)
 - [Test difficult cases](#test-difficult-cases): [Mock responses](#mock-responses), [Test conditions](#test-conditions), [Break My App](#break-my-app), [Flow Story](#flow-story)
 - [Privacy and storage](#privacy-and-storage): [Secrets hidden by default](#secrets-hidden-by-default), [Keep traffic after quit](#keep-traffic-after-quit)
 - [App](#app): [Query from the command line](#query-from-the-command-line), [Settings](#settings), [Auto-update](#auto-update)
@@ -118,6 +118,34 @@ Without a spec, **Draft Spec…** writes an OpenAPI 3 file from the captured JSO
 <img src="../assets/analytics.webp" width="760" alt="Analytics in Snag">
 
 **Analytics** lists the events inside captured requests, with their properties, and marks events that were sent twice or not delivered. Events that an SDK sends in a binary format, such as Firebase, cannot be read.
+
+### Flow baselines
+
+Save one good run of a flow, such as adding to the cart, as a file in your app's repository. Later runs are checked against it, in Snag, in a script or by an AI agent. It also works between two apps: save the run in the old app, and check the new one against it.
+
+1. Press **New Run** in **Insights → Flow Check** and use the feature.
+2. Choose **Baseline → Save Run as Baseline…** and commit the file. Snag checks against it from now on.
+3. Next time, choose **Baseline → Check Against Baseline…** and do the same steps.
+
+| The check fails when | It is only a note when |
+|---|---|
+| a request or an event is gone | a request or an event is new, or there are more or fewer of them |
+| the app no longer sends a header, parameter, body field or event property | the app sends a new one, or null in one |
+| a field the app sends or receives has another type | a response field is null or missing, because that follows the server's data |
+
+The file holds endpoints, header and field names, and types. It holds no values, so no tokens or customer data, but paths are kept as sent, except for numbers and UUIDs. The server's name does not matter, so a baseline from staging also fits production.
+
+Some things do not happen on every run. Mark them in the file, and Snag keeps the marks when you save a new version over it:
+
+```json
+{ "method": "GET", "path": "/v1/config", "optional": true }
+```
+
+```json
+"body": { "$.product_id": "number", "$.coupon": "string?", "$.note": "string|null" }
+```
+
+`?` after a type, or after the name of a header or parameter, means that a run may lack it. With text in **Only URLs with…**, only those requests are saved, and always every event. Apps send events in batches, so wait for the last ones before you check. For scripts, see [`flow-baseline`](command-line.md#query-captured-traffic).
 
 ### Compare two requests
 

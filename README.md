@@ -56,6 +56,7 @@
 - **[Mock responses](docs/features.md#mock-responses)** to see empty and error states without the backend.
 - **[Simulate a bad network](docs/features.md#bad-day)** for one app: slow, offline or failing.
 - **[Check a flow](docs/features.md#flow-check)** for failed, repeated or changed requests and lost analytics events.
+- **[Save a good run](docs/features.md#flow-baselines)** with your code, and catch what later versions stop sending.
 - **[Break My App](docs/features.md#break-my-app)** changes one response field at a time to find what crashes it.
 - **[Compare two runs](docs/features.md#compare-two-runs)** of the same steps in two apps or versions.
 - **[Work with AI agents](docs/command-line.md#use-it-from-an-ai-agent-mcp)** and scripts through MCP and the command line.

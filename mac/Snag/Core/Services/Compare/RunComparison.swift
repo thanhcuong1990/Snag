@@ -308,7 +308,7 @@ struct RunNoise: Sendable {
     private let perCallHeaders: Set<String>
 
     /// Headers the system or the HTTP library writes, not the app.
-    private static let transportHeaders: Set<String> = [
+    static let transportHeaders: Set<String> = [
         "useragent", "contentlength", "host", "connection", "acceptencoding", "transferencoding", "ifnonematch",
         "ifmodifiedsince", "traceparent", "tracestate", "sentrytrace", "baggage",
     ]

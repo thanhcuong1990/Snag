@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		C0FFEE0151A9000000000060 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0151A9000000000061 /* Yams */; };
 		C0FFEE0151A9000000000063 /* SpecCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000064 /* SpecCheckTests.swift */; };
+		C0FFEE0151A90000000000F1 /* FlowBaselineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000F2 /* FlowBaselineTests.swift */; };
 		C0FFEE0151A9000000000065 /* FlowCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000066 /* FlowCheckTests.swift */; };
 		A51E32242F0D56C100C17718 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A51E32232F0D56C100C17718 /* Sparkle */; };
 		A5C0FE002F18BAC1001B195F /* RequestDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FE012F18BAC1001B195F /* RequestDraftTests.swift */; };
@@ -87,6 +88,7 @@
 		C0FFEE0151A9000000000055 /* SimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000053 /* AnalyticsEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsEventTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000064 /* SpecCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpecCheckTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000F2 /* FlowBaselineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowBaselineTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000066 /* FlowCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowCheckTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000051 /* APIShapeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIShapeTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000004F /* TrafficCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrafficCheckTests.swift; sourceTree = "<group>"; };
@@ -224,6 +226,7 @@
 				C0FFEE0151A9000000000053 /* AnalyticsEventTests.swift */,
 				C0FFEE0151A9000000000051 /* APIShapeTests.swift */,
 				C0FFEE0151A9000000000064 /* SpecCheckTests.swift */,
+				C0FFEE0151A90000000000F2 /* FlowBaselineTests.swift */,
 				C0FFEE0151A9000000000066 /* FlowCheckTests.swift */,
 				C0FFEE0151A900000000004F /* TrafficCheckTests.swift */,
 				C0FFEE0151A900000000000E /* TrafficStoreTests.swift */,
@@ -430,6 +433,7 @@
 				C0FFEE0151A9000000000052 /* AnalyticsEventTests.swift in Sources */,
 				C0FFEE0151A9000000000050 /* APIShapeTests.swift in Sources */,
 				C0FFEE0151A9000000000063 /* SpecCheckTests.swift in Sources */,
+				C0FFEE0151A90000000000F1 /* FlowBaselineTests.swift in Sources */,
 				C0FFEE0151A9000000000065 /* FlowCheckTests.swift in Sources */,
 				C0FFEE0151A900000000004E /* TrafficCheckTests.swift in Sources */,
 				C0FFEE0151A900000000000D /* TrafficStoreTests.swift in Sources */,
