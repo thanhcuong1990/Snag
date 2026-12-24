@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct EmptySidebarState: View {
-    @State private var isPulsing = false
-    
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
@@ -12,17 +10,10 @@ struct EmptySidebarState: View {
                 Circle()
                     .stroke(Color.secondaryLabelColor.opacity(0.2), lineWidth: 1)
                     .frame(width: 50, height: 50)
-                    .scaleEffect(isPulsing ? 1.2 : 1.0)
-                    .opacity(isPulsing ? 0 : 1)
                 
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.snag(.symbol))
                     .foregroundStyle(Color.secondaryLabelColor.opacity(0.5))
-            }
-            .onAppear {
-                withAnimation(Animation.easeInOut(duration: 1.5).repeatForever(autoreverses: false)) {
-                    isPulsing = true
-                }
             }
             
             VStack(spacing: 6) {
