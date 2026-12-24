@@ -7,6 +7,15 @@
         <language>en</language>
         <!-- The workflow will automatically append new releases here -->
         <item>
+            <title>2.7.0</title>
+            <pubDate>Thu, 24 Dec 2026 11:16:27 +0000</pubDate>
+            <link>https://github.com/thanhcuong1990/Snag/releases/tag/v2.7.0</link>
+            <sparkle:version>2.7.0</sparkle:version>
+            <sparkle:shortVersionString>2.7.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v2.7.0/Snag.zip" length="9198960" type="application/octet-stream" sparkle:edSignature="Sozzn81XFsxAHU1jEUSExONmDeitWl+h5G6PimsWVFrNDxOOw5XjlKZ0RSKCtCGUWo7kTO8I1FxnNcsix5lECA=="/>
+        </item>
+        <item>
             <title>2.6.1</title>
             <pubDate>Thu, 24 Dec 2026 03:07:54 +0000</pubDate>
             <link>https://github.com/thanhcuong1990/Snag/releases/tag/v2.6.1</link>
@@ -23,15 +32,6 @@
             <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v2.5.0/Snag.zip" length="8334590" type="application/octet-stream" sparkle:edSignature="LWvzTZYP393wfXjbSpMCjd399hHXwvjIikUvQCov+YtIHhl0ZDlbG+1v2aDWHDJO7Inv87rhvGWdjcPLjeiEDg=="/>
-        </item>
-        <item>
-            <title>2.4.0</title>
-            <pubDate>Tue, 22 Dec 2026 10:16:10 +0000</pubDate>
-            <link>https://github.com/thanhcuong1990/Snag/releases/tag/v2.4.0</link>
-            <sparkle:version>2.4.0</sparkle:version>
-            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/thanhcuong1990/Snag/releases/download/v2.4.0/Snag.zip" length="5743053" type="application/octet-stream" sparkle:edSignature="tYI27C1sjVZHpMvnrJh2u6NgI90VALqwY/Yqngi55xVlBvbEY5jsBbDC6scDMTQlOWTpGW8W9l2kQ5qVGZRJBA=="/>
         </item>
         <item>
             <title>1.4.0</title>
