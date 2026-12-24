@@ -14,6 +14,7 @@ protocol SnagSessionInjectorDelegate: AnyObject, Sendable {
 final class SnagSessionInjector: NSObject, Sendable {
 
     private weak let delegate: (any SnagSessionInjectorDelegate)?
+    private let handledConnectionKey = "com.snag.handledConnection.\(UUID().uuidString)"
 
     init(delegate: any SnagSessionInjectorDelegate) {
         self.delegate = delegate
@@ -83,47 +84,48 @@ final class SnagSessionInjector: NSObject, Sendable {
         method_setImplementation(method, newImp)
     }
     
+    /// Runs URLSession's own handling of an event.
+    /// When a response's type has to be guessed, URLSession holds its first bytes back and then reports the response and those bytes again from inside that handling.
+    private func handle(_ connection: AnyObject, _ original: () -> Void) {
+        let thread = Thread.current.threadDictionary
+        let previous = thread[handledConnectionKey]
+        thread[handledConnectionKey] = ObjectIdentifier(connection)
+        original()
+        thread[handledConnectionKey] = previous
+    }
+
+    private func isRepeat(_ connection: AnyObject) -> Bool {
+        Thread.current.threadDictionary[handledConnectionKey] as? ObjectIdentifier == ObjectIdentifier(connection)
+    }
+
+    private func reportResponse(_ response: AnyObject, on connection: AnyObject) {
+        guard !isRepeat(connection), let task = connection.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
+              let response = response as? URLResponse else { return }
+        delegate?.sessionInjector(self, didReceiveResponse: task, response: response)
+    }
+
+    /// The method's name depends on the version of the system.
     private func swizzleSessionDidReceiveResponse(_ cls: AnyClass) {
-         if #available(iOS 13.0, *) {
-             let selector = NSSelectorFromString("_didReceiveResponse:sniff:rewrite:")
-             guard let method = class_getInstanceMethod(cls, selector) else { return }
-             
-             let originalImp = method_getImplementation(method)
-             let original = unsafeBitCast(originalImp, to: DidReceiveResponseRewriteBlock.self)
-             
-             let block: @convention(block) (AnyObject, AnyObject, Bool, Bool) -> Void = { [weak self] (instance, response, sniff, rewrite) in
-                 if let self = self,
-                    let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
-                    let urlResponse = response as? URLResponse {
-                     self.delegate?.sessionInjector(self, didReceiveResponse: task, response: urlResponse)
-                 }
-                 
-                 original(instance, selector, response, sniff, rewrite)
-             }
-             
-             let newImp = imp_implementationWithBlock(block)
-             method_setImplementation(method, newImp)
-             return
-         }
-        
-        let selector = NSSelectorFromString("_didReceiveResponse:sniff:")
-        guard let method = class_getInstanceMethod(cls, selector) else { return }
-        
-        let originalImp = method_getImplementation(method)
-        let original = unsafeBitCast(originalImp, to: DidReceiveResponseBlock.self)
-        
-        let block: @convention(block) (AnyObject, AnyObject, Bool) -> Void = { [weak self] (instance, response, sniff) in
-            if let self = self,
-               let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
-               let urlResponse = response as? URLResponse {
-                self.delegate?.sessionInjector(self, didReceiveResponse: task, response: urlResponse)
+        let rewriteSelector = NSSelectorFromString("_didReceiveResponse:sniff:rewrite:")
+        if let method = class_getInstanceMethod(cls, rewriteSelector) {
+            let original = unsafeBitCast(method_getImplementation(method), to: DidReceiveResponseRewriteBlock.self)
+            let block: @convention(block) (AnyObject, AnyObject, Bool, Bool) -> Void = { [weak self] (instance, response, sniff, rewrite) in
+                self?.reportResponse(response, on: instance)
+                original(instance, rewriteSelector, response, sniff, rewrite)
             }
-            
-            original(instance, selector, response, sniff)
+            method_setImplementation(method, imp_implementationWithBlock(block))
+            return
         }
-        
-        let newImp = imp_implementationWithBlock(block)
-        method_setImplementation(method, newImp)
+
+        let selector = NSSelectorFromString("_didReceiveResponse:sniff:")
+        if let method = class_getInstanceMethod(cls, selector) {
+            let original = unsafeBitCast(method_getImplementation(method), to: DidReceiveResponseBlock.self)
+            let block: @convention(block) (AnyObject, AnyObject, Bool) -> Void = { [weak self] (instance, response, sniff) in
+                self?.reportResponse(response, on: instance)
+                original(instance, selector, response, sniff)
+            }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
     }
     
     private func swizzleSessionDidReceiveData(_ cls: AnyClass) {
@@ -134,13 +136,14 @@ final class SnagSessionInjector: NSObject, Sendable {
         let original = unsafeBitCast(originalImp, to: DidReceiveDataBlock.self)
         
         let block: @convention(block) (AnyObject, AnyObject) -> Void = { [weak self] (instance, dataObj) in
-            if let self = self,
+            guard let self else { return original(instance, selector, dataObj) }
+            if !self.isRepeat(instance),
                let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task),
                let data = dataObj as? Data {
                 self.delegate?.sessionInjector(self, didReceiveData: task, data: data)
             }
             
-            original(instance, selector, dataObj)
+            self.handle(instance) { original(instance, selector, dataObj) }
         }
         
         let newImp = imp_implementationWithBlock(block)
@@ -155,12 +158,12 @@ final class SnagSessionInjector: NSObject, Sendable {
         let original = unsafeBitCast(originalImp, to: DidFinishWithErrorBlock.self)
         
         let block: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] (instance, errorObj) in
-            if let self = self,
-               let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task) {
+            guard let self else { return original(instance, selector, errorObj) }
+            if let task = instance.value(forKey: "task") as? URLSessionTask, !Self.hidesRequest(task) {
                 self.delegate?.sessionInjector(self, didFinish: task, error: errorObj.map(SnagRequestError.describe))
             }
             
-            original(instance, selector, errorObj)
+            self.handle(instance) { original(instance, selector, errorObj) }
         }
         
         let newImp = imp_implementationWithBlock(block)
