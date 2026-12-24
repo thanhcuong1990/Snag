@@ -26,4 +26,14 @@ enum SnagTaskRequest {
     static func captured(from task: URLSessionTask) -> URLRequest? {
         (objc_getAssociatedObject(task, &key) as? Box)?.request
     }
+
+    /// The request the task sends now, which a redirect replaces. Read only its URL and method, and never cast it to `URLRequest`: the cast copies it.
+    static func current(of task: URLSessionTask) -> NSURLRequest? {
+        task.value(forKey: "currentRequest") as? NSURLRequest
+    }
+
+    /// The request the app made. The limits of `current(of:)` apply.
+    static func original(of task: URLSessionTask) -> NSURLRequest? {
+        task.value(forKey: "originalRequest") as? NSURLRequest
+    }
 }

@@ -36,10 +36,18 @@ class SnagCarrier {
         self.urlSessionTask = task
         self.setup()
         self.captureRequest(from: SnagTaskRequest.captured(from: task))
+        self.followRedirect()
     }
 
     var didCaptureRequest: Bool {
         return self.capturedURL != nil || self.capturedRequestMethod != nil
+    }
+
+    /// Takes the URL and method of the request the task sends now.
+    func followRedirect() {
+        guard let task = self.urlSessionTask, let request = SnagTaskRequest.current(of: task) else { return }
+        if let url = request.url { self.capturedURL = url }
+        if let method = request.httpMethod { self.capturedRequestMethod = method }
     }
 
     private func captureRequest(from request: URLRequest?) {
@@ -143,7 +151,6 @@ class SnagCarrier {
         }
 
         if let httpResponse = httpResponse {
-            if let redirectedURL = httpResponse.url { requestInfo.url = redirectedURL }
             requestInfo.responseHeaders = httpResponse.allHeaderFields as? [String: String]
             requestInfo.statusCode = String(httpResponse.statusCode)
         } else if self.error != nil {

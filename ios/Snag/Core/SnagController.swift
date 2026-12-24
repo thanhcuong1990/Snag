@@ -124,7 +124,7 @@ actor SnagController {
     private func makeCarrier(task: URLSessionTask) -> SnagCarrier {
         let carrier = SnagCarrier(task: task)
         carrier.maxBodyBytes = settings.maxBodyCaptureBytes
-        if let url = carrier.capturedURL,
+        if let url = SnagTaskRequest.original(of: task)?.url,
            url.host == "localhost" || url.host == "127.0.0.1" {
             // Skip Metro bundle/local dev server body data to avoid hangs/circular dependencies
             carrier.shouldSkipBody = true
@@ -140,6 +140,7 @@ actor SnagController {
             // (old task deallocated, address reused for a new task).
             if let held = existing.urlSessionTask, held === task {
                 existing.touch()
+                existing.followRedirect()
                 return existing
             }
             carriersByTask.removeValue(forKey: key)
