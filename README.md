@@ -1,7 +1,7 @@
 # Snag
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/thanhcuong1990/Snag/main/assets/header.png" width="128" alt="Snag App Icon">
+  <img src="assets/header.png" width="128" alt="Snag App Icon">
 </p>
 
 <p align="center">
@@ -18,44 +18,107 @@
 
 **Snag** is a native network debugger for iOS and Android. No proxies, no certificates, and zero configuration required. It uses **Bonjour** for automatic discovery, allowing you to monitor network traffic in real-time on a desktop viewer over your local network.
 
-## 🔄 Connection Flow
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
+    <img src="assets/hero-light.webp" width="900" alt="Snag showing the requests of an iPhone app and the JSON body of one of them">
+  </picture>
+</p>
 
-Snag uses a secure connection flow to ensure your network traffic remains private. It balances high security with a "zero-config" developer experience:
+## Quick start
 
-### Smart Security (TLS)
+1. **Mac:** download `Snag.zip` from the [latest release](https://github.com/thanhcuong1990/Snag/releases/latest) and [open it once](#download-from-github-releases-recommended).
+2. **App:** add the SDK to your debug build.
+   - iOS: the Swift package `https://github.com/thanhcuong1990/Snag.git`. A real iPhone also needs two [`Info.plist` keys](#local-network-permissions-required-on-real-devices).
+   - Android: `debugImplementation 'io.github.thanhcuong1990:snag:2.6.1'`
+3. Run the app on the same network as your Mac. It appears in the sidebar.
 
-Traffic is protected by **TLS** (Transport Layer Security). After TLS is established, clients send packets in clear JSON over the encrypted transport channel.
+More for [iOS](#-ios-integration), [Android](#-android-integration), [React Native](#️-react-native-integration) and [AI agents](#use-it-from-an-ai-agent-mcp).
 
-- **No PIN pairing flow**: Clients no longer require interactive PIN verification.
-- **Security boundary**: Data remains protected in transit by TLS, which prevents other apps on the network from reading captured payloads.
-- **Zero-config flow**: Clients connect, exchange `hello`/`auth_success`, and start streaming data.
+## See it in action
 
-```mermaid
-sequenceDiagram
-    participant Client as iOS/Android Client
-    participant Server as Mac App (Snag)
+<p align="center">
+  <img src="assets/demo.gif" width="900" alt="Requests arrive, one is opened, its response is mocked, the flow is checked, and Break My App finds two responses that crash the app">
+</p>
 
-    Client->>Server: Connect (TLS)
-    Client->>Server: Hello (Device ID)
-    Server-->>Client: Auth Success (Mode: Cleartext)
-    loop Secure Data Stream
-        Client->>Server: Send Data (Cleartext over TLS)
-    end
-```
+## What it does
 
-### 🛡️ Security Verification
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/overview.webp"><img src="assets/overview.webp" alt="Request overview in Snag"></a><br>
+      <b>Request overview</b><br>
+      How long a call took, next to the last calls to the same endpoint.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/composer.webp"><img src="assets/composer.webp" alt="Edit and resend in Snag"></a><br>
+      <b>Edit and resend</b><br>
+      Change a captured request, send it and read the answer in one window.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/mocks.webp"><img src="assets/mocks.webp" alt="Mock responses in Snag"></a><br>
+      <b>Mock responses</b><br>
+      Return any status, body or delay, to see empty and error states without the backend.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/bad-day.webp"><img src="assets/bad-day.webp" alt="Bad Day in Snag"></a><br>
+      <b>Bad Day</b><br>
+      Give one app a slow network, lost connections or server errors.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/flow-check.webp"><img src="assets/flow-check.webp" alt="Flow Check in Snag"></a><br>
+      <b>Flow Check</b><br>
+      Use a feature, then see in one list what failed, changed or was sent twice.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/break-my-app.webp"><img src="assets/break-my-app.webp" alt="Break My App in Snag"></a><br>
+      <b>Break My App</b><br>
+      Change one response field at a time and see which change crashes the app.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/flow-story.webp"><img src="assets/flow-story.webp" alt="Flow Story in Snag"></a><br>
+      <b>Flow Story</b><br>
+      Record the screens of a flow beside the requests and events they sent, as one web page.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/compare-runs.webp"><img src="assets/compare-runs.webp" alt="Compare two runs in Snag"></a><br>
+      <b>Compare two runs</b><br>
+      Do the same steps in two apps or versions and see what they call differently.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/traffic-check.webp"><img src="assets/traffic-check.webp" alt="Traffic Check in Snag"></a><br>
+      <b>Traffic Check</b><br>
+      Find calls that fail, repeat, run once per item or are slow.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/api-spec.webp"><img src="assets/api-spec.webp" alt="API Spec in Snag"></a><br>
+      <b>API Spec</b><br>
+      Check responses against your OpenAPI file, or draft one from the traffic.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/analytics.webp"><img src="assets/analytics.webp" alt="Analytics in Snag"></a><br>
+      <b>Analytics</b><br>
+      Read the events your app sends, and spot the ones sent twice or lost.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/logs.webp"><img src="assets/logs.webp" alt="Logs in Snag"></a><br>
+      <b>Logs</b><br>
+      Filter the app's logs by level or tag, with tokens hidden.
+    </td>
+  </tr>
+</table>
 
-You can verify that traffic is encrypted using **Wireshark**:
-
-1.  Capture traffic on your local network interface.
-2.  Filter by port: `tcp.port == 43435`.
-3.  You will see the **TLS Handshake**. Inside the TLS stream, if you could decrypt it (which you can't easily without the key, but assuming you did), you would see "Data" packets containing **encrypted payload blobs** instead of raw JSON logs.
-
-![Wireshark Verification](https://raw.githubusercontent.com/thanhcuong1990/Snag/main/assets/wireshark_verify.png)
-
-## Preview
-
-![Snag Screenshot](https://raw.githubusercontent.com/thanhcuong1990/Snag/main/assets/screenshot.png)
+Every feature is described in [Features](#features). The app in the pictures is made up.
 
 ## 🖥️ Desktop Viewer (Mac)
 
@@ -63,8 +126,8 @@ Minimum supported macOS: **macOS 14.0+**.
 
 ### Download from GitHub Releases (Recommended)
 
-1. Download the latest `Snag_<version>.dmg` from the [Releases](https://github.com/thanhcuong1990/Snag/releases) page.
-2. Open the DMG and drag `Snag.app` to your Applications folder.
+1. Download `Snag.zip` from the [latest release](https://github.com/thanhcuong1990/Snag/releases/latest).
+2. Unzip it and drag `Snag.app` to your Applications folder.
 3. **Important**: Since the app is not notarized, macOS will block it by default. Run the following command to remove the quarantine attribute:
 
 ```bash
@@ -118,12 +181,6 @@ sudo xattr -rd com.apple.quarantine "/Applications/Snag.app/"
 - **Timeouts** — a request with no response 60 seconds after it started shows as **Timeout**, so a paused app or a lost request doesn't look like a slow one.
 - **Settings** — appearance, language, where details appear, which devices to show, extra secret names, and how AI tools connect (⌘,).
 - **Auto-update** — Sparkle-based silent updates from the project's AppCast feed.
-
-### 🔐 Device Connection
-
-When a new device connects over your local network, it appears in the sidebar and starts streaming after TLS + handshake (`hello`/`auth_success`).
-
-![Device Authorization](https://raw.githubusercontent.com/thanhcuong1990/Snag/main/assets/device_auth.png)
 
 ### Fixture capture from the command line
 
@@ -481,6 +538,43 @@ Snag.log("User logged in", "info", "Auth");
 // Note: console.log is already handled by the native hooks.
 // Use Snag.log when you need more control.
 ```
+
+---
+
+## 🔄 How devices connect
+
+Snag uses a secure connection flow to ensure your network traffic remains private. It balances high security with a "zero-config" developer experience:
+
+### Smart Security (TLS)
+
+Traffic is protected by **TLS** (Transport Layer Security). After TLS is established, clients send packets in clear JSON over the encrypted transport channel.
+
+- **No PIN pairing flow**: Clients no longer require interactive PIN verification.
+- **Security boundary**: Data remains protected in transit by TLS, which prevents other apps on the network from reading captured payloads.
+- **Zero-config flow**: Clients connect, exchange `hello`/`auth_success`, and start streaming data.
+
+```mermaid
+sequenceDiagram
+    participant Client as iOS/Android Client
+    participant Server as Mac App (Snag)
+
+    Client->>Server: Connect (TLS)
+    Client->>Server: Hello (Device ID)
+    Server-->>Client: Auth Success (Mode: Cleartext)
+    loop Secure Data Stream
+        Client->>Server: Send Data (Cleartext over TLS)
+    end
+```
+
+When a new device connects over your local network, it appears in the sidebar and starts streaming after TLS + handshake (`hello`/`auth_success`).
+
+### 🛡️ Security Verification
+
+You can verify that traffic is encrypted using **Wireshark**:
+
+1.  Capture traffic on your local network interface.
+2.  Filter by port: `tcp.port == 43435`.
+3.  You will see the **TLS handshake**, then only encrypted application data.
 
 ---
 
