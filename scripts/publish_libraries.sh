@@ -25,10 +25,10 @@ echo "🚀 Starting publishing process for version: $NEW_VERSION"
 echo "📝 Updating version in android/snag/build.gradle.kts..."
 sed -i '' "s/coordinates(\"io.github.thanhcuong1990\", \"snag\", \".*\")/coordinates(\"io.github.thanhcuong1990\", \"snag\", \"$NEW_VERSION\")/g" "$ROOT_DIR/android/snag/build.gradle.kts"
 
-# 2. Update version in README.md
-echo "📝 Updating version in README.md..."
+# 2. Update version in README.md and docs/android.md
+echo "📝 Updating version in README.md and docs/android.md..."
 # Android dependency — matches implementation / debugImplementation / api / etc.
-sed -i '' -E "s/io\.github\.thanhcuong1990:snag:[0-9][0-9.]*/io.github.thanhcuong1990:snag:$NEW_VERSION/g" "$ROOT_DIR/README.md"
+sed -i '' -E "s/io\.github\.thanhcuong1990:snag:[0-9][0-9.]*/io.github.thanhcuong1990:snag:$NEW_VERSION/g" "$ROOT_DIR/README.md" "$ROOT_DIR/docs/android.md"
 
 # 3. Update version in android/publishing.md
 echo "📝 Updating version in android/publishing.md..."
@@ -54,6 +54,7 @@ fi
 echo "💾 Committing version changes..."
 git add "$ROOT_DIR/android/snag/build.gradle.kts" \
         "$ROOT_DIR/README.md" \
+        "$ROOT_DIR/docs/android.md" \
         "$ROOT_DIR/android/publishing.md" \
         "$NOTES_FILE"
 
