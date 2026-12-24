@@ -35,34 +35,27 @@ class SnagCarrier {
         self.id = SnagUtility.uuid()
         self.urlSessionTask = task
         self.setup()
-        self.refreshRequestSnapshot()
+        self.captureRequest(from: SnagTaskRequest.captured(from: task))
+        self.followRedirect()
     }
 
     var didCaptureRequest: Bool {
         return self.capturedURL != nil || self.capturedRequestMethod != nil
     }
 
-    func refreshRequestSnapshot() {
-        if let task = self.urlSessionTask {
-            self.captureRequest(from: task.currentRequest ?? task.originalRequest)
-            self.captureRequestBody(task.originalRequest?.httpBody)
-        }
+    /// Takes the URL and method of the request the task sends now.
+    func followRedirect() {
+        guard let task = self.urlSessionTask, let request = SnagTaskRequest.current(of: task) else { return }
+        if let url = request.url { self.capturedURL = url }
+        if let method = request.httpMethod { self.capturedRequestMethod = method }
     }
 
     private func captureRequest(from request: URLRequest?) {
         guard let request = request else { return }
-        if let url = request.url { self.capturedURL = url }
-        if let method = request.httpMethod { self.capturedRequestMethod = method }
-        if self.capturedRequestHeaders == nil, let headers = request.allHTTPHeaderFields {
-            self.capturedRequestHeaders = headers
-        }
-        self.captureRequestBody(request.httpBody)
-    }
-
-    /// Records the body once; later calls with a nil or duplicate body are ignored.
-    private func captureRequestBody(_ body: Data?) {
-        guard self.capturedRequestBody == nil, let body = body else { return }
-        let (cappedBody, wasTruncated) = cappedRequestBody(body)
+        self.capturedURL = request.url
+        self.capturedRequestMethod = request.httpMethod
+        self.capturedRequestHeaders = request.allHTTPHeaderFields
+        let (cappedBody, wasTruncated) = cappedRequestBody(request.httpBody)
         self.capturedRequestBody = cappedBody
         self.capturedRequestBodyTruncated = wasTruncated
     }
