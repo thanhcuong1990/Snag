@@ -3,6 +3,8 @@ import SQLite3
 
 struct SQLiteError: LocalizedError {
     let message: String
+    /// The file itself is unusable, so trying again cannot help.
+    var isDamage = false
     var errorDescription: String? { message }
 }
 
@@ -85,7 +87,9 @@ final class SQLiteDatabase {
     }
 
     private func failure(_ sql: String) -> SQLiteError {
-        SQLiteError(message: "\(String(cString: sqlite3_errmsg(handle))) in “\(sql.prefix(60))”")
+        SQLiteError(
+            message: "\(String(cString: sqlite3_errmsg(handle))) in “\(sql.prefix(60))”",
+            isDamage: [SQLITE_CORRUPT, SQLITE_NOTADB].contains(sqlite3_errcode(handle)))
     }
 
     struct Row {

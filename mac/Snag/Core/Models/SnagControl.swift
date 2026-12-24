@@ -22,4 +22,7 @@ struct SnagControl: Codable {
     var simulation: SimulationMessage?
 
     var screenshot: ScreenshotMessage?
+
+    /// Sent in "auth_success": this app answers "ping" with "pong", after everything the client sent before it.
+    var answersPings: Bool?
 }

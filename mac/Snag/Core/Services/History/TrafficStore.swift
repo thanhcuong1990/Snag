@@ -17,6 +17,7 @@ actor TrafficStore {
     private static let pruneInterval: TimeInterval = 600
 
     private let url: URL
+    private var damagedURL: URL { url.deletingPathExtension().appendingPathExtension("damaged.sqlite") }
     private let limits: Limits
     private let onHealthChange: @Sendable ((any Error)?) -> Void
     private var isFailing = false
@@ -98,9 +99,24 @@ actor TrafficStore {
         savedIcons = [:]
         database = nil
         isClosed = closing
-        for path in [url.path, url.path + "-journal"] where FileManager.default.fileExists(atPath: path) {
+        for path in [url.path, url.path + "-journal", damagedURL.path] where FileManager.default.fileExists(atPath: path) {
             try FileManager.default.removeItem(atPath: path)
         }
+    }
+
+    /// Moves a damaged file away, replacing one moved earlier, so the next write starts a new file.
+    /// Returns where the damaged file is now.
+    func setAsideDamagedFile() throws -> URL {
+        database = nil
+        savedIcons = [:]
+        let aside = damagedURL
+        let manager = FileManager.default
+        if manager.fileExists(atPath: aside.path) { try manager.removeItem(at: aside) }
+        try manager.moveItem(at: url, to: aside)
+        // A journal left behind would be played into the new file.
+        let journal = url.path + "-journal"
+        if manager.fileExists(atPath: journal) { try manager.removeItem(atPath: journal) }
+        return aside
     }
 
     private nonisolated func enqueue(_ work: @escaping @Sendable (isolated TrafficStore) -> Void) {
@@ -187,9 +203,11 @@ actor TrafficStore {
         }
         let database = try SQLiteDatabase(url: url)
         // secure_delete overwrites removed rows, so a cleared token does not stay in the file.
+        // fullfsync makes the disk store each step in order; without it a power cut can damage the file.
         try database.execute("""
             PRAGMA auto_vacuum = INCREMENTAL;
             PRAGMA secure_delete = ON;
+            PRAGMA fullfsync = ON;
             PRAGMA journal_mode = DELETE;
             CREATE TABLE IF NOT EXISTS requests (
                 id TEXT PRIMARY KEY, client_key TEXT NOT NULL, received REAL NOT NULL,

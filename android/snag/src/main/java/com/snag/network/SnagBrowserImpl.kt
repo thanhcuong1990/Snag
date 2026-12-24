@@ -57,7 +57,7 @@ internal class SnagBrowserImpl(
         scope = snagScope,
         json = json,
         onPacketReceived = { serviceName, connection, packet ->
-            if (handleHandshakePacket(serviceName = serviceName, packet = packet)) {
+            if (handleHandshakePacket(serviceName = serviceName, connection = connection, packet = packet)) {
                 // Handled
             } else if (packet.control?.type == "mockRules") {
                 handleMockRules(packet.control.mockRules, serviceName, connection)
@@ -83,6 +83,11 @@ internal class SnagBrowserImpl(
         config = config,
         listener = this
     )
+
+    private class Desktop(val host: String, val port: Int, val serviceName: String)
+
+    /** Every desktop app that should be connected, by normalized service name. */
+    private val desktops = ConcurrentHashMap<String, Desktop>()
 
     private var multicastLock: WifiManager.MulticastLock? = null
     
@@ -115,26 +120,34 @@ internal class SnagBrowserImpl(
             discoveryManager.startDiscovery()
         }
 
-        // Optional debug host connection. This is the only path on an emulator: keep retrying,
-        // because a first attempt that times out while the app is busy launching, or a viewer
-        // restart, would otherwise leave Snag disconnected for good.
+        // Optional debug host connection. This is the only path on an emulator.
         config.debugHost?.let { host ->
-            snagScope.launch(Dispatchers.IO) {
-                while (isActive) {
-                    if (!connectionManager.hasActiveConnection(DEBUG_HOST_SERVICE)) {
-                        connectionManager.connectToHost(host, config.debugPort, DEBUG_HOST_SERVICE) {
-                            clearServiceAuth(DEBUG_HOST_SERVICE)
-                            sendHelloPacket(DEBUG_HOST_SERVICE)
-                        }
-                    }
-                    delay(DEBUG_HOST_RETRY_MS)
-                }
+            desktops[normalizeServiceName(DEBUG_HOST_SERVICE)] = Desktop(host, config.debugPort, DEBUG_HOST_SERVICE)
+        }
+
+        // Keep retrying: a first attempt can time out while the app is busy launching, and discovery
+        // reports a desktop app only once, so nothing else replaces a connection that was lost.
+        snagScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                desktops.values.forEach(::connect)
+                delay(RECONNECT_INTERVAL_MS)
             }
         }
     }
 
+    /** One at a time, so an attempt that comes second cannot clear what the first one was granted. */
+    @Synchronized
+    private fun connect(desktop: Desktop) {
+        if (connectionManager.hasActiveConnection(desktop.serviceName)) return
+        // Before connecting, so nothing is sent ahead of the hello.
+        clearServiceAuth(desktop.serviceName)
+        connectionManager.connectToHost(desktop.host, desktop.port, desktop.serviceName) {
+            sendHelloPacket(desktop.serviceName)
+        }
+    }
 
     override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+        if (config.isSecurityEnabled && isLegacyService(serviceInfo.serviceName)) return
         val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             serviceInfo.hostAddresses.firstOrNull()
         } else {
@@ -143,14 +156,17 @@ internal class SnagBrowserImpl(
         }
 
         address?.hostAddress?.let { hostAddress ->
-            connectionManager.connectToHost(hostAddress, serviceInfo.port, serviceInfo.serviceName) {
-                clearServiceAuth(serviceInfo.serviceName)
-                sendHelloPacket(serviceInfo.serviceName)
-            }
+            val desktop = Desktop(hostAddress, serviceInfo.port, serviceInfo.serviceName)
+            desktops[normalizeServiceName(serviceInfo.serviceName)] = desktop
+            snagScope.launch(Dispatchers.IO) { connect(desktop) }
         }
     }
 
+    /** The desktop app also announces a cleartext service for old SDKs. TLS to it never succeeds. */
+    private fun isLegacyService(name: String): Boolean = name == "SnagLegacy" || name.endsWith("-legacy")
+
     override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+        desktops.remove(normalizeServiceName(serviceInfo.serviceName))
         clearServiceAuth(serviceInfo.serviceName)
         connectionManager.disconnectService(serviceInfo.serviceName)
     }
@@ -249,7 +265,7 @@ internal class SnagBrowserImpl(
     }
     // MARK: - Handshake
 
-    private fun handleHandshakePacket(serviceName: String, packet: SnagPacket): Boolean {
+    private fun handleHandshakePacket(serviceName: String, connection: Any, packet: SnagPacket): Boolean {
         val type = packet.control?.type ?: return false
         
         if (type == "auth_success") {
@@ -257,6 +273,8 @@ internal class SnagBrowserImpl(
             val authMode = packet.control.authMode ?: "cleartext"
             serviceAuthModes[normalizedService] = authMode
             SnagInternalLogger.d("Auth Success. service=%s mode=%s", normalizedService, authMode)
+            if (packet.control.answersPings == true) connectionManager.startHeartbeat(connection, serviceName)
+            connectionManager.flushPending()
             flushPendingPackets()
             return true
         }
@@ -390,7 +408,7 @@ internal class SnagBrowserImpl(
         private const val MAX_PENDING_BYTES = 10_000_000L
         private const val DROP_WARNING_LOG_INTERVAL = 100L
         private const val DEBUG_HOST_SERVICE = "DebugHost"
-        private const val DEBUG_HOST_RETRY_MS = 3_000L
+        private const val RECONNECT_INTERVAL_MS = 3_000L
     }
 
     private fun SnagBoundedQueueSnapshot.toExportedMetrics(): SnagQueueMetrics {

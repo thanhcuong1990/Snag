@@ -19,6 +19,9 @@ data class SnagControl(
     val simulation: SnagSimulation? = null,
     @SerialName("screenshot")
     val screenshot: SnagScreenshot? = null,
+    /** Set in "auth_success" by a desktop app that answers "ping" with "pong". */
+    @SerialName("answersPings")
+    val answersPings: Boolean? = null,
     
     // Handshake
     @SerialName("deviceId")

@@ -116,7 +116,7 @@ class SavedPacketStore: ObservableObject {
         }
         Task.detached(priority: .utility) {
             do {
-                try data.write(to: fileURL)
+                try data.write(to: fileURL, options: .atomic)
             } catch {
                 Log.persistence.error("Failed to save packet: \(String(describing: error), privacy: .public)")
             }

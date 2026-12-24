@@ -16,6 +16,8 @@ public struct SnagControl: Codable, Sendable {
     /// The conditions the desktop app wants; replaces the ones it sent before.
     var simulation: SnagSimulation?
     var screenshot: SnagScreenshot?
+    /// Set in "auth_success" by a desktop app that answers "ping" with "pong".
+    var answersPings: Bool?
     
     public init(type: String, 
                 appInfo: SnagAppInfo? = nil, 

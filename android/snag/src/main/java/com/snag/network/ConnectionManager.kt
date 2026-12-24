@@ -2,6 +2,7 @@ package com.snag.network
 
 import com.snag.core.SnagIdentityMismatchEvent
 import com.snag.core.log.SnagInternalLogger
+import com.snag.models.SnagControl
 import com.snag.models.SnagPacket
 import com.snag.models.SnagQueueMetrics
 import com.snag.models.SnagTrustMetrics
@@ -33,7 +34,15 @@ internal class ConnectionManager(
     /** Called after the last packet of `connection` was delivered. */
     private val onDisconnected: (connection: Any) -> Unit
 ) {
+    /** A connected socket. For TLS, `transport` is the plain socket below it. */
+    private class Link(val transport: Socket) {
+        /** Set once the desktop app says that it answers pings. */
+        @Volatile var heartbeat: SnagHeartbeat<PendingBuffer>? = null
+    }
+
     private val socketConnections = ConcurrentHashMap<String, ConcurrentHashMap<String, Socket>>()
+    private val links = ConcurrentHashMap<Socket, Link>()
+    private val reportedMismatches = ConcurrentHashMap<String, String>()
     private val pendingBuffers = SnagBoundedQueue<PendingBuffer>(
         maxSize = MAX_OFFLINE_BUFFER,
         maxBytes = MAX_OFFLINE_BYTES,
@@ -102,17 +111,16 @@ internal class ConnectionManager(
             try {
                 SnagInternalLogger.d("Connecting to $hostAddress:$port")
                 
-                val socket = if (config?.isSecurityEnabled == true) {
-                    createSSLSocket(hostAddress, port)
-                } else {
-                    Socket().apply {
-                        connect(InetSocketAddress(hostAddress, port), 1500)
-                    }
+                val transport = Socket()
+                val socket = try {
+                    transport.connect(InetSocketAddress(hostAddress, port), CONNECT_TIMEOUT_MS)
+                    transport.keepAlive = true
+                    if (config?.isSecurityEnabled == true) secure(transport, hostAddress, port) else transport
+                } catch (e: Exception) {
+                    transport.close()
+                    throw e
                 }
-                
-                socket.apply {
-                    keepAlive = true
-                }
+                links[socket] = Link(transport)
 
                 if (socket.isConnected) {
                     val trustKey = trustKeyFor(serviceName = normalizedServiceName, hostAddress = hostAddress, port = port)
@@ -134,16 +142,37 @@ internal class ConnectionManager(
         
         if (shouldTriggerConnected) {
             onConnected()
-            flushPending()
         }
     }
 
     fun disconnectService(serviceName: String) {
-        socketConnections.remove(serviceName.lowercase())?.values?.forEach { socket ->
-            try {
-                if (socket.isConnected) socket.close()
-            } catch (e: Exception) {
-                SnagInternalLogger.w("Error closing socket: ${e.message}")
+        socketConnections.remove(serviceName.lowercase())?.forEach { (hostAddress, socket) ->
+            closeSocketSilently(socket, serviceName.lowercase(), hostAddress)
+        }
+    }
+
+    /** Watches a connection whose desktop app answers pings, so one that died without a word is replaced. */
+    fun startHeartbeat(connection: Any, serviceName: String) {
+        val socket = connection as Socket
+        val link = links[socket] ?: return
+        if (link.heartbeat != null) return
+        val heartbeat = SnagHeartbeat<PendingBuffer> { it.data.size.toLong() }
+        link.heartbeat = heartbeat
+        val ping = PacketFraming.frame(json.encodeToString(SnagPacket(control = SnagControl(type = "ping"))).toByteArray())
+        val hostAddress = socketConnections[serviceName.lowercase()]?.entries?.firstOrNull { it.value === socket }?.key ?: return
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(SnagHeartbeat.INTERVAL_MS)
+                if (!links.containsKey(socket)) break
+                when (heartbeat.tick()) {
+                    // In its own coroutine: a write to a dead connection can block, and this loop has to close it.
+                    SnagHeartbeat.Step.PING -> launch { writeToSocket(socket, ping, serviceName.lowercase(), hostAddress) { heartbeat.pinging() } }
+                    SnagHeartbeat.Step.WAIT -> Unit
+                    SnagHeartbeat.Step.LOST -> {
+                        SnagInternalLogger.d("%s stopped answering. Reconnecting.", serviceName)
+                        closeSocketSilently(socket, serviceName.lowercase(), hostAddress)
+                    }
+                }
             }
         }
     }
@@ -164,18 +193,19 @@ internal class ConnectionManager(
 
         val data = PacketFraming.frame(payload)
 
+        val buffer = PendingBuffer(
+            data = data,
+            preferredServiceName = outbound.preferredServiceName,
+            isRequest = outbound.packet.requestInfo != null
+        )
         val target = getAvailableTarget(preferredServiceName = outbound.preferredServiceName)
         if (target == null) {
-            enqueuePendingBuffer(PendingBuffer(data = data, preferredServiceName = outbound.preferredServiceName))
+            enqueuePendingBuffer(buffer)
             return
         }
 
         val (serviceName, hostAddress, socket) = target
-        val succeeded = writeToSocket(socket, data, serviceName, hostAddress)
-
-        if (!succeeded) {
-            enqueuePendingBuffer(PendingBuffer(data = data, preferredServiceName = outbound.preferredServiceName))
-        }
+        if (!deliver(buffer, socket, serviceName, hostAddress)) enqueuePendingBuffer(buffer)
     }
 
     private fun getAvailableTarget(preferredServiceName: String?): Triple<String, String, Socket>? {
@@ -193,15 +223,31 @@ internal class ConnectionManager(
         }
     }
 
-    private fun writeToSocket(socket: Socket, data: ByteArray, serviceName: String, hostAddress: String): Boolean {
+    /** Only requests are held: the desktop app replaces a request it already has, but would list a log twice. */
+    private fun deliver(buffer: PendingBuffer, socket: Socket, serviceName: String, hostAddress: String): Boolean {
+        val heartbeat = links[socket]?.heartbeat
+        return writeToSocket(socket, buffer.data, serviceName, hostAddress, afterWrite = {
+            heartbeat == null || !buffer.isRequest || heartbeat.written(buffer)
+        })
+    }
+
+    private fun writeToSocket(
+        socket: Socket,
+        data: ByteArray,
+        serviceName: String,
+        hostAddress: String,
+        afterWrite: () -> Boolean = { true },
+        beforeWrite: () -> Unit = {}
+    ): Boolean {
         return try {
             if (!socket.isClosed) {
                 synchronized(socket) {
+                    beforeWrite()
                     val outputStream = socket.getOutputStream()
                     outputStream.write(data)
                     outputStream.flush()
+                    afterWrite()
                 }
-                true
             } else {
                 false
             }
@@ -213,10 +259,15 @@ internal class ConnectionManager(
     }
 
     private fun closeSocketSilently(socket: Socket, serviceName: String, hostAddress: String) {
-        try {
-            socket.close()
-        } catch (_: Exception) {}
-        socketConnections[serviceName]?.remove(hostAddress)
+        val link = links.remove(socket)
+        // Closing a TLS socket waits for a write that hangs; closing the socket below it ends that write.
+        for (open in listOfNotNull(link?.transport, socket)) {
+            try {
+                open.close()
+            } catch (_: Exception) {}
+        }
+        socketConnections[serviceName]?.remove(hostAddress, socket)
+        link?.heartbeat?.close()?.forEach(::enqueuePendingBuffer)
     }
 
     private fun trustKeyFor(serviceName: String, hostAddress: String, port: Int): String {
@@ -261,7 +312,8 @@ internal class ConnectionManager(
         return md.digest(input).toHexString()
     }
 
-    private fun flushPending() {
+    /** Sends what waited for a connection. Call once the desktop app accepts packets; it drops earlier ones. */
+    fun flushPending() {
         scope.launch(Dispatchers.IO) {
             pendingBuffers.drain().forEach { pending ->
                 val targets = targetsForPending(preferredServiceName = pending.preferredServiceName)
@@ -271,7 +323,7 @@ internal class ConnectionManager(
                 }
 
                 val succeeded = targets.any { (serviceName, hostAddress, socket) ->
-                    writeToSocket(socket, pending.data, serviceName, hostAddress)
+                    deliver(pending, socket, serviceName, hostAddress)
                 }
 
                 if (!succeeded) {
@@ -337,7 +389,8 @@ internal class ConnectionManager(
                     val packetString = String(bodyBuffer)
                     try {
                         val packet = json.decodeFromString<SnagPacket>(packetString)
-                        inboundChannel.trySend(packet)
+                        // Not through the main thread, which the app may keep busy.
+                        if (packet.control?.type == "pong") links[socket]?.heartbeat?.answered() else inboundChannel.trySend(packet)
                     } catch (e: Exception) {
                         SnagInternalLogger.e(e, "Snag: Failed to decode packet: $packetString")
                     }
@@ -353,7 +406,9 @@ internal class ConnectionManager(
         }
     }
 
+    /** Once per identity, because connecting is tried again every few seconds. */
     private fun notifyIdentityMismatch(trustKey: String, expected: String, actual: String) {
+        if (reportedMismatches.put(trustKey, actual) == actual) return
         val listener = config?.securityListener
         if (listener == null) {
             SnagInternalLogger.e(
@@ -406,19 +461,24 @@ internal class ConnectionManager(
     }
 
 
-    private fun createSSLSocket(host: String, port: Int): Socket {
-        val socket = sharedSslSocketFactory.createSocket() as SSLSocket
-        socket.connect(InetSocketAddress(host, port), 1500)
+    private fun secure(transport: Socket, host: String, port: Int): Socket {
+        transport.soTimeout = HANDSHAKE_TIMEOUT_MS
+        val socket = sharedSslSocketFactory.createSocket(transport, host, port, true) as SSLSocket
         socket.startHandshake()
+        socket.soTimeout = 0
         return socket
     }
 
     companion object {
         private const val MAX_PACKET_BUFFER = 500
         private const val MAX_CHANNEL_BYTES = 20_000_000L
-        private const val MAX_OFFLINE_BUFFER = 50
+        /** Holds everything a lost connection had not confirmed. */
+        private const val MAX_OFFLINE_BUFFER = SnagHeartbeat.MAX_ITEMS
         private const val MAX_OFFLINE_BYTES = 10_000_000L
         private const val RECONNECT_THROTTLE_MS = 2000L
+        private const val CONNECT_TIMEOUT_MS = 1_500
+        /** A desktop app that sleeps or hangs accepts a connection and never answers. */
+        private const val HANDSHAKE_TIMEOUT_MS = 5_000
         private const val INBOUND_PACKET_BUFFER = 256
 
         private val sha256ThreadLocal = ThreadLocal<MessageDigest>()
@@ -447,6 +507,7 @@ internal class ConnectionManager(
 
     private data class PendingBuffer(
         val data: ByteArray,
-        val preferredServiceName: String?
+        val preferredServiceName: String?,
+        val isRequest: Boolean
     )
 }

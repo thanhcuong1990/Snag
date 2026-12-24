@@ -120,4 +120,30 @@ final class TrafficStoreTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         }
     }
+
+    func testADamagedFileIsKeptAsideWhileANewOneStarts() async throws {
+        let first = store()
+        for number in 0..<40 { first.record(record("\(number)", body: String(repeating: "x", count: 2_000))) }
+        first.flushNow()
+        let whole = try Data(contentsOf: file)
+        let half = whole.prefix(whole.count / 2)
+        try half.write(to: file)
+
+        let reopened = store()
+        do {
+            _ = try await reopened.load()
+            XCTFail("Loading should fail")
+        } catch let error as SQLiteError {
+            XCTAssertTrue(error.isDamage, error.message)
+        }
+        let aside = try await reopened.setAsideDamagedFile()
+        XCTAssertEqual(try Data(contentsOf: aside), half)
+
+        reopened.record(record("after"))
+        let kept = try await reopened.load().map(\.id)
+        XCTAssertEqual(kept, ["after"])
+
+        try await reopened.erase(closing: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aside.path), "clearing deletes the tokens in it too")
+    }
 }

@@ -1,5 +1,6 @@
 package com.snag
 
+import com.snag.core.SnagConfiguration
 import com.snag.network.ConnectionManager
 import com.snag.network.SnagTrustStore
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -22,6 +24,7 @@ import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionManagerTest {
@@ -64,6 +67,24 @@ class ConnectionManagerTest {
             val didEnd = ended.await(5, TimeUnit.SECONDS)
             assertEquals(emptyList<Throwable>(), uncaught.toList())
             assertTrue(didEnd)
+        }
+    }
+
+    @Test
+    fun aDesktopAppThatNeverAnswersDoesNotHoldTheConnectAttempt() {
+        val manager = ConnectionManager(
+            SnagTrustStore.createForTesting(), scope, Json,
+            onPacketReceived = { _, _, _ -> }, onDisconnected = {})
+        manager.setConfig(SnagConfiguration(projectName = "test", isSecurityEnabled = true))
+        val loopback = InetAddress.getLoopbackAddress()
+        ServerSocket(0, 1, loopback).use { server ->
+            val returned = CountDownLatch(1)
+            thread(isDaemon = true) {
+                manager.connectToHost(loopback.hostAddress!!, server.localPort, "mac")
+                returned.countDown()
+            }
+            assertTrue(returned.await(10, TimeUnit.SECONDS))
+            assertFalse(manager.hasActiveConnection("mac"))
         }
     }
 }

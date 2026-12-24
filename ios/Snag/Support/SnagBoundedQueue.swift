@@ -55,10 +55,6 @@ final class SnagBoundedQueue<Element: Sendable>: Sendable {
         }
     }
 
-    func clear() {
-        _ = drain()
-    }
-
     func snapshot() -> SnagQueueMetricsSnapshot {
         state.withLock { state in
             SnagQueueMetricsSnapshot(

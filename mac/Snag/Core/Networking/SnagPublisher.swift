@@ -29,6 +29,19 @@ enum SnagFrame {
     }
 }
 
+extension NWProtocolTCP.Options {
+    /// Notices within half a minute that a client lost its network or power. The system's default waits two hours.
+    static func forClients() -> NWProtocolTCP.Options {
+        let options = NWProtocolTCP.Options()
+        options.enableKeepalive = true
+        options.keepaliveIdle = 10
+        options.keepaliveInterval = 5
+        options.keepaliveCount = 4
+        options.noDelay = true
+        return options
+    }
+}
+
 /// Listens for SDK connections and delivers their packets to the main actor.
 /// Runs on `queue`, where Network delivers every callback.
 actor SnagPublisher {
@@ -98,7 +111,7 @@ actor SnagPublisher {
             publisher.delegate = delegate
             publisher.publishRequested = true
             publisher.ensurePathMonitorStarted()
-            publisher.relistenIfNetworkAvailable()
+            publisher.relisten()
         }
     }
 
@@ -113,11 +126,8 @@ actor SnagPublisher {
 
             publisher.queue.asyncAfter(deadline: .now() + 2.0) { [weak publisher] in
                 publisher?.assumeIsolated { publisher in
-                    guard publisher.publishRequested else { return }
-                    if publisher.pathMonitor.currentPath.status == .satisfied {
-                        publisher.lastPathSatisfied = true
-                        publisher.relistenIfNetworkAvailable()
-                    }
+                    publisher.lastPathSatisfied = publisher.pathMonitor.currentPath.status == .satisfied
+                    publisher.relisten()
                 }
             }
         }
@@ -166,21 +176,14 @@ actor SnagPublisher {
         let wasSatisfied = lastPathSatisfied
         lastPathSatisfied = satisfied
 
-        guard publishRequested else { return }
-
-        if satisfied && !wasSatisfied {
-            // Wake/reconnect: tear down any stale listener and rebuild so
-            // Bonjour re-announces on the now-current interface.
-            relistenIfNetworkAvailable()
-        } else if !satisfied {
-            // Network is gone; existing listener is useless. Stop so the next
-            // .satisfied transition will rebuild cleanly.
-            stopListening()
-        }
+        // Wake/reconnect: tear down any stale listener and rebuild so Bonjour re-announces on the
+        // now-current interface. Without a network the listener stays, for simulators and emulators
+        // on this Mac.
+        if satisfied && !wasSatisfied { relisten() }
     }
 
-    private func relistenIfNetworkAvailable() {
-        guard publishRequested, lastPathSatisfied else { return }
+    private func relisten() {
+        guard publishRequested else { return }
 
         stopListening()
 
@@ -203,9 +206,7 @@ actor SnagPublisher {
 
     private func startListener(purpose: ListenerPurpose, port: NWEndpoint.Port, useTLS: Bool) -> NWListener? {
         do {
-            let tcpOptions = NWProtocolTCP.Options()
-            tcpOptions.enableKeepalive = true
-            tcpOptions.noDelay = true
+            let tcpOptions = NWProtocolTCP.Options.forClients()
 
             let params: NWParameters
             if useTLS {
@@ -267,7 +268,7 @@ actor SnagPublisher {
                 publisher.publishRetryScheduled = false
                 publisher.publishRequested = true
                 publisher.ensurePathMonitorStarted()
-                publisher.relistenIfNetworkAvailable()
+                publisher.relisten()
             }
         }
     }
@@ -420,6 +421,11 @@ actor SnagPublisher {
             return
         }
 
+        if type == "ping" {
+            answerPing(on: connection)
+            return
+        }
+
         if isTrusted(connection: connection, packetType: type ?? "data") {
             forwardToMain(json: data, from: connection, deviceId: deviceId, bundleId: bundleId)
         }
@@ -455,10 +461,21 @@ actor SnagPublisher {
         enqueueForMain(PendingFrame(json: Data(successFrame.dropFirst(SnagFrame.headerSize)), deviceId: nil, bundleId: nil))
     }
 
+    private func answerPing(on connection: NWConnection) {
+        guard authenticatedConnections.contains(ObjectIdentifier(connection)) else { return }
+        let pong = SnagPacket()
+        pong.control = SnagControl(type: "pong")
+        do {
+            send(frame: try SnagFrame.make(for: pong), toConnection: connection)
+        } catch {
+            Log.publisher.error("Encode error: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     /// Sends `auth_success` and returns the frame sent.
     private func sendAuthSuccess(echoing packet: SnagPacket, deviceId: String, to connection: NWConnection) -> Data? {
         let successPacket = SnagPacket()
-        successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext")
+        successPacket.control = SnagControl(type: "auth_success", deviceId: deviceId, authMode: "cleartext", answersPings: true)
         successPacket.device = packet.device
         successPacket.project = packet.project
         do {

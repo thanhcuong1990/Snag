@@ -46,11 +46,7 @@ actor SnagLegacyPublisher {
         let serviceName = legacyCompatibilityServiceName()
 
         do {
-            let tcpOptions = NWProtocolTCP.Options()
-            tcpOptions.enableKeepalive = true
-            tcpOptions.noDelay = true
-
-            let params = NWParameters(tls: nil, tcp: tcpOptions)
+            let params = NWParameters(tls: nil, tcp: .forClients())
             params.includePeerToPeer = true
 
             let listener = try NWListener(using: params, on: port)

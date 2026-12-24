@@ -24,7 +24,7 @@ actor SnagBrowser {
 
     private var browser: NWBrowser?
     private var connections: [NWConnection] = []
-    private let pendingPackets = SnagBoundedQueue<SnagPacket>(maxSize: 100, maxBytes: 10_000_000) { $0.approximateBytes }
+    private let pendingPackets = SnagBoundedQueue<SnagPacket>(maxSize: SnagHeartbeat.maxPackets, maxBytes: 10_000_000) { $0.approximateBytes }
     /// Apart from the requests, so a chatty app cannot push those out.
     private let pendingLogs = SnagBoundedQueue<SnagPacket>(maxSize: 100, maxBytes: 1_000_000) { $0.approximateBytes }
     private var discoveredEndpoints: Set<NWEndpoint> = []
@@ -33,6 +33,8 @@ actor SnagBrowser {
 
     private var connectionKeys: [ObjectIdentifier: SymmetricKey] = [:]
     private var connectionAuthModes: [ObjectIdentifier: String] = [:] // "encrypted", "cleartext"
+
+    private var heartbeats: [ObjectIdentifier: SnagHeartbeat] = [:]
 
     private let preAuthDropLogInterval = 100
 
@@ -110,12 +112,20 @@ actor SnagBrowser {
         browser.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
                 Snag.internalErrorLog("SnagBrowser: Browser failed with error: \(error)")
-                self?.assumeIsolated { $0.startBrowsing() }
+                self?.assumeIsolated { $0.restartBrowsing() }
             }
         }
 
         browser.start(queue: queue)
         self.browser = browser
+    }
+
+    /// Waits first, because a browser that cannot run fails again at once.
+    private func restartBrowsing() {
+        stopBrowsing()
+        queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.assumeIsolated { if $0.browser == nil { $0.startBrowsing() } }
+        }
     }
 
     private func handleResultsChanged(results: Set<NWBrowser.Result>) {
@@ -150,6 +160,10 @@ actor SnagBrowser {
         connectingEndpoints.insert(endpoint)
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.enableKeepalive = true
+        // The system's own default waits two hours before it checks a quiet connection.
+        tcpOptions.keepaliveIdle = 10
+        tcpOptions.keepaliveInterval = 5
+        tcpOptions.keepaliveCount = 4
         tcpOptions.noDelay = true // Disable Nagle's algorithm for immediate sending
 
         let serverKey = trustKey(for: endpoint)
@@ -186,15 +200,12 @@ actor SnagBrowser {
                     browser.handleConnected(connection)
                 }
             case .failed, .cancelled:
-                // stateUpdateHandler must be nilled: it strongly captures the connection, and
-                // .failed connections never deliver .cancelled — the cycle leaks the socket.
-                connection.stateUpdateHandler = nil
-                connection.cancel()
-                self?.assumeIsolated { browser in
-                    browser.connectingEndpoints.remove(endpoint)
-                    browser.removeConnection(connection)
-                    browser.scheduleReconnect(endpoint: endpoint)
+                guard let self else {
+                    connection.stateUpdateHandler = nil
+                    connection.cancel()
+                    return
                 }
+                self.assumeIsolated { $0.close(connection) }
             case .waiting(let error):
                 // NWConnection recovers on its own; the connect timeout below covers a stuck one.
                 Snag.internalDebugLog("SnagBrowser: Connection to \(endpoint) is waiting: \(error).")
@@ -252,12 +263,31 @@ actor SnagBrowser {
         }
     }
 
-    private func removeConnection(_ connection: NWConnection) {
-        let wasListed = connections.contains { $0 === connection }
+    /// Closes a connection that ended or stopped answering, and connects again while the desktop app is announced.
+    private func close(_ connection: NWConnection) {
+        // stateUpdateHandler must be nilled: it strongly captures the connection, and
+        // .failed connections never deliver .cancelled — the cycle leaks the socket.
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        guard connections.contains(where: { $0 === connection }) else { return }
         connections.removeAll { $0 === connection }
-        if wasListed, authenticatedReadyConnections().isEmpty { delegate?.browserDidDisconnect() }
-        SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
-        SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
+        connectingEndpoints.remove(connection.endpoint)
+        let unconfirmed = forget(connection)
+        if authenticatedReadyConnections().isEmpty {
+            unconfirmed.forEach(enqueuePendingPacket)
+            delegate?.browserDidDisconnect()
+        }
+        scheduleReconnect(endpoint: connection.endpoint)
+    }
+
+    /// Drops what is known about a closed connection and returns the packets the desktop app has not confirmed.
+    private func forget(_ connection: NWConnection) -> [SnagPacket] {
+        let id = ObjectIdentifier(connection)
+        SnagMockTable.shared.removeAll(from: id)
+        SnagSimulator.shared.removeAll(from: id)
+        connectionKeys[id] = nil
+        connectionAuthModes[id] = nil
+        return heartbeats.removeValue(forKey: id)?.unconfirmed ?? []
     }
 
     private func scheduleReconnect(endpoint: NWEndpoint) {
@@ -276,21 +306,19 @@ actor SnagBrowser {
         browser?.cancel()
         browser = nil
 
+        // Every connection misses the same newest packets, so the longest list holds them all.
+        var unconfirmed: [SnagPacket] = []
         for connection in connections {
             connection.stateUpdateHandler = nil
             connection.cancel()
-            SnagMockTable.shared.removeAll(from: ObjectIdentifier(connection))
-            SnagSimulator.shared.removeAll(from: ObjectIdentifier(connection))
+            let own = forget(connection)
+            if own.count > unconfirmed.count { unconfirmed = own }
         }
+        unconfirmed.forEach(enqueuePendingPacket)
         if !connections.isEmpty { delegate?.browserDidDisconnect() }
         connections.removeAll()
-        pendingPackets.clear()
-        pendingLogs.clear()
-        lastPreAuthDropLogCount = 0
         discoveredEndpoints.removeAll()
         connectingEndpoints.removeAll()
-        connectionKeys.removeAll()
-        connectionAuthModes.removeAll()
     }
 
     // MARK: - Pre-auth queue
@@ -344,18 +372,18 @@ actor SnagBrowser {
     private func handleHeader(data: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
         if let error {
             Snag.internalErrorLog("SnagBrowser: Receive header error: \(error)")
-            removeConnection(connection)
+            close(connection)
             return
         }
 
         guard let data, data.count == 8 else {
-            if isComplete { removeConnection(connection) }
+            close(connection)
             return
         }
 
         guard let length = lengthOf(data: data) else {
             Snag.internalErrorLog("SnagBrowser: Invalid length header")
-            removeConnection(connection)
+            close(connection)
             return
         }
 
@@ -369,7 +397,7 @@ actor SnagBrowser {
     private func handleBody(data: Data?, isComplete: Bool, error: NWError?, on connection: NWConnection) {
         if let error {
             Snag.internalErrorLog("SnagBrowser: Receive body error: \(error)")
-            removeConnection(connection)
+            close(connection)
             return
         }
 
@@ -378,7 +406,7 @@ actor SnagBrowser {
         }
 
         if isComplete {
-            removeConnection(connection)
+            close(connection)
         } else {
             receive(on: connection)
         }
@@ -397,6 +425,11 @@ actor SnagBrowser {
 
             if packet.control?.type == "auth_success" {
                 handleAuthSuccess(packet: packet, connection: connection)
+                return
+            }
+
+            if packet.control?.type == "pong" {
+                heartbeats[ObjectIdentifier(connection)]?.answered()
                 return
             }
 
@@ -432,10 +465,40 @@ actor SnagBrowser {
     private func handleAuthSuccess(packet: SnagPacket, connection: NWConnection) {
         guard let mode = packet.control?.authMode else { return }
 
-        connectionAuthModes[ObjectIdentifier(connection)] = mode
+        let id = ObjectIdentifier(connection)
+        connectionAuthModes[id] = mode
         Snag.internalDebugLog("SnagBrowser: Auth Success! Mode: \(mode)")
 
+        if packet.control?.answersPings == true, heartbeats[id] == nil {
+            heartbeats[id] = SnagHeartbeat()
+            scheduleHeartbeat(on: connection)
+        }
         flushPendingPackets()
+    }
+
+    // MARK: - Heartbeat
+
+    private func scheduleHeartbeat(on connection: NWConnection) {
+        queue.asyncAfter(deadline: .now() + SnagHeartbeat.interval) { [weak self, weak connection] in
+            guard let connection else { return }
+            self?.assumeIsolated { $0.beat(on: connection) }
+        }
+    }
+
+    private func beat(on connection: NWConnection) {
+        guard connections.contains(where: { $0 === connection }),
+              let step = heartbeats[ObjectIdentifier(connection)]?.tick() else { return }
+        switch step {
+        case .ping:
+            sendRaw(packet: SnagPacket(control: SnagControl(type: "ping")), on: connection)
+        case .wait:
+            break
+        case .lost:
+            Snag.internalDebugLog("SnagBrowser: \(connection.endpoint) stopped answering. Reconnecting.")
+            close(connection)
+            return
+        }
+        scheduleHeartbeat(on: connection)
     }
 
     // MARK: - Mocks
@@ -457,11 +520,10 @@ actor SnagBrowser {
     // MARK: - Sending
 
     private func sendData(_ data: Data, on connection: NWConnection) {
-        connection.send(content: data, completion: .contentProcessed { error in
-            if let error {
-                Snag.internalErrorLog("SnagBrowser: Send error: \(error)")
-                connection.cancel()
-            }
+        connection.send(content: data, completion: .contentProcessed { [weak self] error in
+            guard let error else { return }
+            Snag.internalErrorLog("SnagBrowser: Send error: \(error)")
+            self?.assumeIsolated { $0.close(connection) }
         })
     }
 
@@ -487,6 +549,7 @@ actor SnagBrowser {
     }
 
     private func sendPreparedPacket(_ packet: SnagPacket, on connection: NWConnection, mode: String) {
+        heartbeats[ObjectIdentifier(connection)]?.sent(packet)
         if mode == "encrypted" {
             guard let key = connectionKeys[ObjectIdentifier(connection)] else {
                 Snag.internalErrorLog("SnagBrowser: Missing key for encrypted connection.")

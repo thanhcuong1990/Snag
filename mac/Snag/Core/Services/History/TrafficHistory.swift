@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Keeps captured requests across restarts when the user turns it on.
 @MainActor
@@ -103,9 +103,34 @@ final class TrafficHistory {
             let records = try await store.load()
             problem = nil
             SnagController.shared.restore(records)
+        } catch let error as SQLiteError where error.isDamage {
+            await startOver(store, after: error)
         } catch {
             healthChanged(error)
         }
+    }
+
+    private func startOver(_ store: TrafficStore, after damage: SQLiteError) async {
+        Log.persistence.error("Traffic history: \(damage.message, privacy: .public)")
+        do {
+            let aside = try await store.setAsideDamagedFile()
+            _ = try await store.load()
+            problem = nil
+            // Outside this task: an alert opened inside it would hold back arriving traffic until it is closed.
+            RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { Self.reportDamage(aside) } }
+        } catch {
+            healthChanged(error)
+        }
+    }
+
+    private static func reportDamage(_ file: URL) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The stored traffic was damaged".localized
+        alert.informativeText = "Snag could not read the requests it kept, so it started a new file. The damaged one is kept until you clear all traffic.".localized
+        alert.addButton(withTitle: "OK".localized)
+        alert.addButton(withTitle: "Show in Finder".localized)
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([file]) }
     }
 
     private func healthChanged(_ error: (any Error)?) {

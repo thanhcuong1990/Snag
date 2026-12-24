@@ -8,7 +8,10 @@ final class SnagLogInterceptorTests: XCTestCase {
         let category = UUID().uuidString
         let logger = Logger(subsystem: "SnagTests", category: category)
         let store = try OSLogStore(scope: .currentProcessIdentifier)
-        for index in 0..<20 { logger.notice("\(index, privacy: .public)") }
+        for index in 0..<20 {
+            logger.notice("\(index, privacy: .public)")
+            usleep(1_000) // Entries written back to back can share one date.
+        }
 
         let all = try store.getEntries().compactMap { $0 as? OSLogEntryLog }.filter { $0.category == category }
         XCTAssertEqual(all.map(\.composedMessage), (0..<20).map(String.init))
