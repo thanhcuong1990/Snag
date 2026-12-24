@@ -64,6 +64,7 @@ final class SnagSessionInjector: NSObject, Sendable {
         
         let block: @convention(block) (AnyObject) -> Void = { [weak self] (instance) in
             if let self, let delegate = self.delegate, let task = instance as? URLSessionTask, !Self.hidesRequest(task) {
+                SnagTaskRequest.capture(task)
                 let start = delegate.sessionInjector(self, startOf: task)
                 if start == .waiting { return }
                 delegate.sessionInjector(self, didStart: task)

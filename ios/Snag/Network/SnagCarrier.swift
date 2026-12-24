@@ -35,34 +35,19 @@ class SnagCarrier {
         self.id = SnagUtility.uuid()
         self.urlSessionTask = task
         self.setup()
-        self.refreshRequestSnapshot()
+        self.captureRequest(from: SnagTaskRequest.captured(from: task))
     }
 
     var didCaptureRequest: Bool {
         return self.capturedURL != nil || self.capturedRequestMethod != nil
     }
 
-    func refreshRequestSnapshot() {
-        if let task = self.urlSessionTask {
-            self.captureRequest(from: task.currentRequest ?? task.originalRequest)
-            self.captureRequestBody(task.originalRequest?.httpBody)
-        }
-    }
-
     private func captureRequest(from request: URLRequest?) {
         guard let request = request else { return }
-        if let url = request.url { self.capturedURL = url }
-        if let method = request.httpMethod { self.capturedRequestMethod = method }
-        if self.capturedRequestHeaders == nil, let headers = request.allHTTPHeaderFields {
-            self.capturedRequestHeaders = headers
-        }
-        self.captureRequestBody(request.httpBody)
-    }
-
-    /// Records the body once; later calls with a nil or duplicate body are ignored.
-    private func captureRequestBody(_ body: Data?) {
-        guard self.capturedRequestBody == nil, let body = body else { return }
-        let (cappedBody, wasTruncated) = cappedRequestBody(body)
+        self.capturedURL = request.url
+        self.capturedRequestMethod = request.httpMethod
+        self.capturedRequestHeaders = request.allHTTPHeaderFields
+        let (cappedBody, wasTruncated) = cappedRequestBody(request.httpBody)
         self.capturedRequestBody = cappedBody
         self.capturedRequestBodyTruncated = wasTruncated
     }
@@ -158,6 +143,7 @@ class SnagCarrier {
         }
 
         if let httpResponse = httpResponse {
+            if let redirectedURL = httpResponse.url { requestInfo.url = redirectedURL }
             requestInfo.responseHeaders = httpResponse.allHeaderFields as? [String: String]
             requestInfo.statusCode = String(httpResponse.statusCode)
         } else if self.error != nil {

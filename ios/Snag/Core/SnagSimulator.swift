@@ -166,7 +166,7 @@ extension SnagSimulator {
         if let box = objc_getAssociatedObject(task, &Self.planKey) as? PlanBox {
             return DispatchTime.now() < box.startsAt ? .waiting : .now
         }
-        guard task is URLSessionDataTask || task is URLSessionDownloadTask, let request = task.originalRequest,
+        guard task is URLSessionDataTask || task is URLSessionDownloadTask, let request = SnagTaskRequest.captured(from: task),
               SnagMockTable.shared.rule(method: request.httpMethod, url: request.url?.absoluteString ?? "") == nil,
               let plan = plan(for: request) else { return .now }
         objc_setAssociatedObject(task, &Self.planKey, PlanBox(plan), .OBJC_ASSOCIATION_RETAIN)
