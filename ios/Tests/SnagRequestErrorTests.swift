@@ -5,10 +5,10 @@ final class SnagRequestErrorTests: XCTestCase {
 
     private func packet(error: String?, response: HTTPURLResponse? = nil) throws -> SnagRequestInfo {
         let url = try XCTUnwrap(URL(string: "https://a.test/cart"))
-        let carrier = SnagCarrier(task: URLSession.shared.dataTask(with: url))
+        let carrier = SnagCarrier(task: URLSession.shared.dataTask(with: url), maxBodyBytes: 1_000)
         carrier.response = response
         carrier.error = error
-        carrier.complete()
+        carrier.complete(at: Date())
         let sent = try JSONEncoder().encode(XCTUnwrap(carrier.packet().requestInfo))
         return try JSONDecoder().decode(SnagRequestInfo.self, from: sent)
     }

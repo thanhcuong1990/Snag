@@ -134,6 +134,27 @@ final class SnagSimulatorTests: XCTestCase {
         XCTAssertEqual(limited.status, 429)
     }
 
+    func testATaskSuspendedDuringItsDelayStillStarts() async throws {
+        replay([entry(200, "https://mock.invalid/a", delayMs: 300)])
+        let finished = expectation(description: "The request has finished")
+        let task = URLSession(configuration: .default).dataTask(with: try request("https://mock.invalid/a")) { _, _, _ in finished.fulfill() }
+        task.resume()
+        task.suspend()
+        task.resume()
+        await fulfillment(of: [finished], timeout: 5)
+    }
+
+    /// The system sends these from another process, so no condition reaches them.
+    func testBackgroundTasksFollowNoCondition() throws {
+        set(SnagBadDay(lostPercent: 100, errorPercent: 0, statusCodes: [], delayMs: 40))
+        let session = URLSession(configuration: .background(withIdentifier: UUID().uuidString))
+        defer { session.invalidateAndCancel() }
+        let task = session.downloadTask(with: try request("https://mock.invalid/a"))
+        SnagTaskRequest.capture(task)
+        XCTAssertEqual(simulator.start(task), .now)
+        XCTAssertNil(SnagSimulator.plan(of: task))
+    }
+
     func testCancellingEndsTheDelay() async throws {
         set(SnagBadDay(lostPercent: 0, errorPercent: 0, statusCodes: [], delayMs: 20_000))
         let url = try request("https://mock.invalid/a")

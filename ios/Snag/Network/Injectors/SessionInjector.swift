@@ -36,6 +36,10 @@ final class SnagSessionInjector: NSObject, Sendable {
             swizzleSessionDidFinishWithError(sessionClass)
         }
         
+        if let backgroundTaskClass = Self.backgroundTaskClass {
+            swizzleBackgroundTaskDidFinishWithError(backgroundTaskClass)
+        }
+
         swizzleSessionTaskResume(URLSessionTask.self)
         
         if let privateTaskClass = privateTaskClass {
@@ -48,6 +52,13 @@ final class SnagSessionInjector: NSObject, Sendable {
     typealias DidReceiveResponseRewriteBlock = @convention(c) (AnyObject, Selector, AnyObject, Bool, Bool) -> Void
     typealias DidReceiveDataBlock = @convention(c) (AnyObject, Selector, AnyObject) -> Void
     typealias DidFinishWithErrorBlock = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
+
+    /// The system runs these tasks in another process, outside the connection class and any `URLProtocol`.
+    private static let backgroundTaskClass: AnyClass? = NSClassFromString("__NSCFBackgroundSessionTask")
+
+    static func isInBackgroundSession(_ task: URLSessionTask) -> Bool {
+        backgroundTaskClass.map { task.isKind(of: $0) } ?? false
+    }
 
     /// AVFoundation's download tasks raise an exception when their request or response is read.
     private static func hidesRequest(_ task: URLSessionTask) -> Bool {
@@ -66,11 +77,18 @@ final class SnagSessionInjector: NSObject, Sendable {
         let block: @convention(block) (AnyObject) -> Void = { [weak self] (instance) in
             if let self, let delegate = self.delegate, let task = instance as? URLSessionTask, !Self.hidesRequest(task) {
                 SnagTaskRequest.capture(task)
-                let start = delegate.sessionInjector(self, startOf: task)
-                if start == .waiting { return }
-                delegate.sessionInjector(self, didStart: task)
-                if case .after(let milliseconds) = start {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds)) {
+                var delay = 0
+                switch delegate.sessionInjector(self, startOf: task) {
+                case .now:
+                    delegate.sessionInjector(self, didStart: task)
+                case .after(let milliseconds):
+                    delegate.sessionInjector(self, didStart: task)
+                    delay = milliseconds
+                case .waiting(let milliseconds):
+                    delay = milliseconds
+                }
+                if delay > 0 {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(delay)) {
                         original(task, NSSelectorFromString("resume"))
                     }
                     return
@@ -168,5 +186,19 @@ final class SnagSessionInjector: NSObject, Sendable {
         
         let newImp = imp_implementationWithBlock(block)
         method_setImplementation(method, newImp)
+    }
+
+    private func swizzleBackgroundTaskDidFinishWithError(_ cls: AnyClass) {
+        let selector = NSSelectorFromString("_onqueue_didFinishWithError:")
+        guard let method = class_getInstanceMethod(cls, selector) else { return }
+        let original = unsafeBitCast(method_getImplementation(method), to: DidFinishWithErrorBlock.self)
+
+        let block: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] (instance, errorObj) in
+            if let self, let task = instance as? URLSessionTask, !Self.hidesRequest(task) {
+                self.delegate?.sessionInjector(self, didFinish: task, error: errorObj.map(SnagRequestError.describe))
+            }
+            original(instance, selector, errorObj)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
     }
 }

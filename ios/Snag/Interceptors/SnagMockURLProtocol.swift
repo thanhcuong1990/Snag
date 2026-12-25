@@ -42,7 +42,7 @@ final class SnagMockURLProtocol: URLProtocol {
     /// Keeps the matched rule on the task, so a change to the rules cannot leave a claimed request without one.
     override class func canInit(with task: URLSessionTask) -> Bool {
         if let plan = SnagSimulator.plan(of: task) { return plan.outcome != .server }
-        guard let request = task.currentRequest ?? task.originalRequest, let rule = matchingRule(for: request) else {
+        guard let request = SnagTaskRequest.current(of: task), let rule = matchingRule(method: request.httpMethod, url: request.url) else {
             return false
         }
         objc_setAssociatedObject(task, &ruleKey, RuleBox(rule), .OBJC_ASSOCIATION_RETAIN)
@@ -51,14 +51,14 @@ final class SnagMockURLProtocol: URLProtocol {
 
     /// CFNetwork also asks by request, for its cache lookup, and the inherited method raises.
     override class func canInit(with request: URLRequest) -> Bool {
-        matchingRule(for: request) != nil
+        matchingRule(method: request.httpMethod, url: request.url) != nil
     }
 
-    private static func matchingRule(for request: URLRequest) -> SnagMockRule? {
-        guard let url = request.url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+    private static func matchingRule(method: String?, url: URL?) -> SnagMockRule? {
+        guard let url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return nil
         }
-        return SnagMockTable.shared.rule(method: request.httpMethod, url: url.absoluteString)
+        return SnagMockTable.shared.rule(method: method, url: url.absoluteString)
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -71,7 +71,7 @@ final class SnagMockURLProtocol: URLProtocol {
             return
         }
         let claimed = task.flatMap { objc_getAssociatedObject($0, &Self.ruleKey) as? RuleBox }?.rule
-        guard let rule = claimed ?? Self.matchingRule(for: request) else {
+        guard let rule = claimed ?? Self.matchingRule(method: request.httpMethod, url: request.url) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
             return
         }

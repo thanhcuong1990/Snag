@@ -1,5 +1,6 @@
 @preconcurrency import Darwin
 import Foundation
+import os
 import OSLog
 
 @available(iOS 15.0, *)
@@ -7,7 +8,12 @@ actor SnagLogInterceptor {
 
     static let shared = SnagLogInterceptor()
 
-    private let pipe = Pipe()
+    /// Stopping interrupts a print that waits for room in the pipe, and the signal for that would end the app.
+    private let pipe: Pipe = {
+        let pipe = Pipe()
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        return pipe
+    }()
     private var isCapturing = false
     /// Each closes its descriptor when its last user lets go, so a late write never reaches a reused one.
     private var originalStdout: FileHandle?
@@ -59,6 +65,7 @@ actor SnagLogInterceptor {
         fflush(stdout)
         setvbuf(stdout, nil, _IOLBF, 0)
 
+        let unread = OSAllocatedUnfairLock(initialState: Data())
         pipeReadHandle.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty { return }
@@ -72,11 +79,30 @@ actor SnagLogInterceptor {
                 }
             }
 
-            guard let chunk = String(data: data, encoding: .utf8) else { return }
+            let chunk = unread.withLock { Self.text(adding: data, to: &$0) }
             Task { [weak self] in
                 await self?.appendStdoutChunk(chunk)
             }
         }
+    }
+
+    /// A read can end inside a character, whose bytes then stay in `unread` for the next one.
+    static func text(adding data: Data, to unread: inout Data) -> String {
+        unread.append(data)
+        let tail = unread.suffix(3)
+        var end = unread.endIndex
+        if let lead = tail.lastIndex(where: { $0 & 0b1100_0000 != 0b1000_0000 }) {
+            let length = switch unread[lead] {
+            case 0b1100_0000..<0b1110_0000: 2
+            case 0b1110_0000..<0b1111_0000: 3
+            case 0b1111_0000...: 4
+            default: 1
+            }
+            if unread.endIndex - lead < length { end = lead }
+        }
+        let text = String(decoding: unread[..<end], as: UTF8.self)
+        unread = Data(unread[end...])
+        return text
     }
 
     private static func duplicate(_ descriptor: Int32) -> FileHandle? {
@@ -85,6 +111,7 @@ actor SnagLogInterceptor {
     }
 
     private func appendStdoutChunk(_ chunk: String) {
+        guard isCapturing else { return }
         stdoutBuffer.append(chunk)
         if stdoutBuffer.count >= stdoutBatchMaxBytes {
             flushStdoutBuffer()
@@ -123,8 +150,8 @@ actor SnagLogInterceptor {
         osLogTask?.cancel()
         osLogTask = nil
         systemLogStart = nil
-        pipe.fileHandleForReading.readabilityHandler = nil
         flushStdoutBuffer()
+        // The pipe keeps its reader, so what the app printed last still reaches the console.
     }
 
     private func startOSLogStream(from start: Date) -> Task<Void, Never> {

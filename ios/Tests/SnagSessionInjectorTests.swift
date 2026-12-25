@@ -33,6 +33,33 @@ final class SnagSessionInjectorTests: XCTestCase {
         }
     }
 
+    /// The system sends these from another process and reports only their end to the app.
+    func testABackgroundTaskIsReportedAsFinished() async throws {
+        let report = Report()
+        let injector = SnagSessionInjector(delegate: report)
+        injector.install()
+        let server = try await TypedServer.start(Answer(type: "text/plain", size: 10, isSlow: false))
+        defer { server.stop() }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data("upload".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
+        request.httpMethod = "POST"
+
+        for kind in ["download", "upload"] {
+            report.events.withLock { $0.removeAll() }
+            let app = BackgroundApp()
+            let session = URLSession(configuration: .background(withIdentifier: UUID().uuidString), delegate: app, delegateQueue: nil)
+            let task = kind == "upload" ? session.uploadTask(with: request, fromFile: file) : session.downloadTask(with: request)
+            task.resume()
+            await fulfillment(of: [app.finished], timeout: 20)
+            XCTAssertEqual((task.response as? HTTPURLResponse)?.statusCode, 200, kind)
+            XCTAssertEqual(report.events.withLock { $0 }, [.finish], kind)
+            session.invalidateAndCancel()
+        }
+        withExtendedLifetime(injector) {}
+    }
+
     private func checkReport(of answer: Answer, load: ((URL) async throws -> Data)? = nil) async throws {
         let report = Report()
         let injector = SnagSessionInjector(delegate: report)
@@ -108,6 +135,17 @@ private final class SlowApp: NSObject, URLSessionDataDelegate, Sendable {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         body.withLock { $0.append(data) }
     }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        XCTAssertNil(error)
+        finished.fulfill()
+    }
+}
+
+private final class BackgroundApp: NSObject, URLSessionDownloadDelegate, Sendable {
+    let finished = XCTestExpectation(description: "The request has finished")
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         XCTAssertNil(error)

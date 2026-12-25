@@ -146,8 +146,8 @@ extension SnagSimulator {
     enum Start: Equatable {
         case now
         case after(milliseconds: Int)
-        /// The task already waits for its delay.
-        case waiting
+        /// The task already waits for its delay. The app may have suspended it since, so this resume counts too.
+        case waiting(milliseconds: Int)
     }
 
     private final class PlanBox: NSObject {
@@ -164,9 +164,11 @@ extension SnagSimulator {
     /// Decides once for each task, when the app first resumes it.
     func start(_ task: URLSessionTask) -> Start {
         if let box = objc_getAssociatedObject(task, &Self.planKey) as? PlanBox {
-            return DispatchTime.now() < box.startsAt ? .waiting : .now
+            let left = Int(box.startsAt.uptimeNanoseconds) - Int(DispatchTime.now().uptimeNanoseconds)
+            return left > 0 ? .waiting(milliseconds: left / 1_000_000 + 1) : .now
         }
-        guard task is URLSessionDataTask || task is URLSessionDownloadTask, let request = SnagTaskRequest.captured(from: task),
+        guard task is URLSessionDataTask || task is URLSessionDownloadTask, !SnagSessionInjector.isInBackgroundSession(task),
+              let request = SnagTaskRequest.captured(from: task),
               SnagMockTable.shared.rule(method: request.httpMethod, url: request.url?.absoluteString ?? "") == nil,
               let plan = plan(for: request) else { return .now }
         objc_setAssociatedObject(task, &Self.planKey, PlanBox(plan), .OBJC_ASSOCIATION_RETAIN)

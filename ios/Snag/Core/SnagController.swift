@@ -15,7 +15,6 @@ actor SnagController {
     private var sessionInjector: SnagSessionInjector?
 
     private var carriersByTask: [ObjectIdentifier: SnagCarrier] = [:]
-    private let carrierIdleTimeout: TimeInterval = 600
     private var lastCarrierGC = Date()
     private var symbols = SnagCaller.Symbols()
 
@@ -122,8 +121,7 @@ actor SnagController {
     // MARK: - Carriers
 
     private func makeCarrier(task: URLSessionTask) -> SnagCarrier {
-        let carrier = SnagCarrier(task: task)
-        carrier.maxBodyBytes = settings.maxBodyCaptureBytes
+        let carrier = SnagCarrier(task: task, maxBodyBytes: settings.maxBodyCaptureBytes)
         if let url = SnagTaskRequest.original(of: task)?.url,
            url.host == "localhost" || url.host == "127.0.0.1" {
             // Skip Metro bundle/local dev server body data to avoid hangs/circular dependencies
@@ -139,7 +137,6 @@ actor SnagController {
             // A nil weak ref or a different live instance means the entry is stale
             // (old task deallocated, address reused for a new task).
             if let held = existing.urlSessionTask, held === task {
-                existing.touch()
                 existing.followRedirect()
                 return existing
             }
@@ -155,10 +152,7 @@ actor SnagController {
         let now = Date()
         guard now.timeIntervalSince(lastCarrierGC) > 5 else { return }
         lastCarrierGC = now
-        let cutoff = now.addingTimeInterval(-carrierIdleTimeout)
-        carriersByTask = carriersByTask.filter { _, carrier in
-            carrier.urlSessionTask != nil && carrier.lastTouched >= cutoff
-        }
+        carriersByTask = carriersByTask.filter { $0.value.urlSessionTask != nil }
     }
 
     private func sendInitialPacketIfNeeded(_ carrier: SnagCarrier) {
@@ -268,15 +262,20 @@ extension SnagController: SnagSessionInjectorDelegate {
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, startOf task: URLSessionTask) -> SnagSimulator.Start {
         guard allowsMocks else { return .now }
         let start = SnagSimulator.shared.start(task)
-        if start != .waiting, let plan = SnagSimulator.plan(of: task) { didSimulate(task, label: plan.label) }
+        if case .waiting = start { return start }
+        if let plan = SnagSimulator.plan(of: task) { didSimulate(task, label: plan.label) }
         return start
     }
 
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didStart dataTask: URLSessionTask) {
         let stack = SnagCaller.capture()
+        let now = Date()
         enqueue { controller in
             let carrier = controller.carrier(with: dataTask)
-            if !carrier.hasSentInitialPacket { carrier.caller = controller.symbols.names(of: stack) }
+            if !carrier.hasSentInitialPacket {
+                carrier.startDate = now
+                carrier.caller = controller.symbols.names(of: stack)
+            }
             controller.sendInitialPacketIfNeeded(carrier)
         }
     }
@@ -300,10 +299,11 @@ extension SnagController: SnagSessionInjectorDelegate {
     }
 
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, error: String?) {
+        let now = Date()
         enqueue { controller in
             let carrier = controller.carrier(with: dataTask)
             carrier.error = error
-            carrier.complete()
+            carrier.complete(at: now)
             controller.send(carrier: carrier)
             controller.carriersByTask.removeValue(forKey: ObjectIdentifier(dataTask))
         }

@@ -20,10 +20,8 @@ class SnagCarrier {
     var hasSentInitialPacket: Bool = false
     var shouldSkipBody: Bool = false
 
-    var maxBodyBytes: Int = 1_048_576
+    let maxBodyBytes: Int
     var responseBodyTruncated: Bool = false
-
-    var lastTouched: Date = Date()
 
     var capturedURL: URL?
     var capturedRequestMethod: String?
@@ -31,7 +29,8 @@ class SnagCarrier {
     var capturedRequestBody: Data?
     var capturedRequestBodyTruncated: Bool = false
 
-    init(task: URLSessionTask) {
+    init(task: URLSessionTask, maxBodyBytes: Int) {
+        self.maxBodyBytes = maxBodyBytes
         self.id = SnagUtility.uuid()
         self.urlSessionTask = task
         self.setup()
@@ -64,18 +63,11 @@ class SnagCarrier {
         self.startDate = Date()
         self.data = nil
         self.isCompleted = false
-        self.lastTouched = Date()
-    }
-
-    func touch() {
-        self.lastTouched = Date()
     }
 
     func append(data: Data) {
         if self.shouldSkipBody { return }
         if self.responseBodyTruncated { return }
-
-        self.lastTouched = Date()
 
         let currentCount = self.data?.count ?? 0
         let remaining = self.maxBodyBytes - currentCount
@@ -123,10 +115,9 @@ class SnagCarrier {
         return nil
     }
 
-    func complete() {
-        self.endDate = Date()
+    func complete(at date: Date) {
+        self.endDate = date
         self.isCompleted = true
-        self.lastTouched = Date()
     }
 
     func packet() -> SnagPacket {
