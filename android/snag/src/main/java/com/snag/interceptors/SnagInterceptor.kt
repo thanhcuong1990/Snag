@@ -72,7 +72,7 @@ class SnagInterceptor private constructor() : Interceptor {
             val body = response.body
             if (body != null && response.isStreamed()) return stream(response, body, cap, capture)
 
-            val (responseBytes, responseTruncated) = captureResponseBytes(response, cap)
+            val captured = captureResponseBytes(response, cap)
             val (requestBytes, requestTruncated) = captureRequestBytes(request.body, cap)
 
             sendResponse(
@@ -81,8 +81,9 @@ class SnagInterceptor private constructor() : Interceptor {
                 endDate = response.receivedResponseAtMillis / 1000.0,
                 requestBytes = requestBytes,
                 requestTruncated = requestTruncated,
-                responseBytes = responseBytes,
-                responseTruncated = responseTruncated
+                responseBytes = captured.bytes,
+                responseTruncated = captured.isTruncated,
+                error = captured.error?.let(::describe)
             )
 
             response
@@ -178,17 +179,19 @@ class SnagInterceptor private constructor() : Interceptor {
     private fun describe(e: Exception): String =
         listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
 
-    private fun captureResponseBytes(response: Response, cap: Int): Pair<ByteArray?, Boolean> {
+    private class CapturedResponse(val bytes: ByteArray?, val isTruncated: Boolean, val error: Exception? = null)
+
+    private fun captureResponseBytes(response: Response, cap: Int): CapturedResponse {
         val contentLength = response.body?.contentLength() ?: -1L
-        if (contentLength > cap) return null to true
+        if (contentLength > cap) return CapturedResponse(null, isTruncated = true)
 
         return try {
             val bytes = response.peekBody(cap.toLong()).bytes()
             val truncated = contentLength == -1L && bytes.size >= cap
-            bytes to truncated
+            CapturedResponse(bytes, truncated)
         } catch (e: Exception) {
             SnagInternalLogger.e(e, "Snag: Failed to read response body")
-            null to false
+            CapturedResponse(null, isTruncated = false, error = e)
         }
     }
 
