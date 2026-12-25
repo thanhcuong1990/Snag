@@ -124,14 +124,6 @@ class SnagCarrier {
         var packet = SnagPacket()
         packet.id = self.id
 
-        var requestInfo = SnagRequestInfo()
-
-        requestInfo.url = self.capturedURL
-        requestInfo.requestHeaders = self.capturedRequestHeaders
-        requestInfo.requestBody = self.capturedRequestBody
-        requestInfo.requestMethod = self.capturedRequestMethod
-        if self.capturedRequestBodyTruncated { requestInfo.requestBodyTruncated = true }
-
         var httpResponse: HTTPURLResponse?
 
         if let response = self.response as? HTTPURLResponse {
@@ -139,7 +131,17 @@ class SnagCarrier {
         } else if let task = self.urlSessionTask, let response = task.response as? HTTPURLResponse {
             httpResponse = response
             self.response = response
+            // The task may have followed a redirect since the request was read.
+            self.followRedirect()
         }
+
+        var requestInfo = SnagRequestInfo()
+
+        requestInfo.url = self.capturedURL
+        requestInfo.requestHeaders = self.capturedRequestHeaders
+        requestInfo.requestBody = self.capturedRequestBody
+        requestInfo.requestMethod = self.capturedRequestMethod
+        if self.capturedRequestBodyTruncated { requestInfo.requestBodyTruncated = true }
 
         if let httpResponse = httpResponse {
             requestInfo.responseHeaders = httpResponse.allHeaderFields as? [String: String]

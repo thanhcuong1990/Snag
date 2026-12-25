@@ -42,6 +42,24 @@ final class SnagTaskRequestTests: XCTestCase {
         XCTAssertEqual(shown.status, "200")
     }
 
+    /// The first row of a request can be sent when its redirect has already been answered.
+    func testAnAnswerIsShownWithTheRequestItBelongsTo() async throws {
+        let server = try await CacheableServer.start()
+        defer { server.stop() }
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/redirect")))
+        request.httpMethod = "POST"
+        let answered = expectation(description: "The redirect is answered")
+        let task = URLSession(configuration: .ephemeral).dataTask(with: request) { _, _, _ in answered.fulfill() }
+        let carrier = SnagCarrier(task: task, maxBodyBytes: 1_024)
+        task.resume()
+        await fulfillment(of: [answered], timeout: 10)
+
+        let shown = try XCTUnwrap(carrier.packet().requestInfo)
+        XCTAssertEqual(shown.statusCode, "200")
+        XCTAssertEqual(shown.requestMethod, "GET")
+        XCTAssertEqual(shown.url?.path, "/final")
+    }
+
     func testARedirectToAServerThatFailsShowsThatServer() async throws {
         let shown = try await shownAfterRedirect(from: "dead")
         XCTAssertEqual(shown.method, "GET")
