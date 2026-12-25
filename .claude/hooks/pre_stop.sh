@@ -11,8 +11,8 @@ if [ -z "$REPO_ROOT" ]; then exit 0; fi
 VERIFY="$REPO_ROOT/scripts/verify_build.sh"
 if [ ! -x "$VERIFY" ]; then exit 0; fi
 
-# Files changed since last commit (staged + unstaged).
-CHANGED=$(git -C "$REPO_ROOT" diff HEAD --name-only 2>/dev/null)
+# Files changed since the last commit, and new files.
+CHANGED=$(cd "$REPO_ROOT" && { git diff HEAD --name-only; git ls-files --others --exclude-standard; } 2>/dev/null)
 if [ -z "$CHANGED" ]; then exit 0; fi
 
 # ── platform detection ──────────────────────────────────────────────────────

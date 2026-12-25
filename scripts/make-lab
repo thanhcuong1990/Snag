@@ -1,0 +1,46 @@
+#!/bin/bash
+# Copies this working tree to <folder>/Snag and moves the copy to its own port and Bonjour service,
+# so its Mac app and SDKs meet each other and never the Snag you use every day.
+#
+#   scripts/make-lab <folder>
+#
+# Run it again to bring the copy up to date: builds and files you added there stay. A file deleted
+# or renamed here stays too, so start a new folder after that.
+set -euo pipefail
+
+fail() { echo "make-lab: $1" >&2; exit 1; }
+
+[ $# -eq 1 ] || fail "usage: scripts/make-lab <folder>"
+ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+PARENT=$(cd "$(dirname "$1")" && pwd -P) || fail "$(dirname "$1") does not exist"
+# The iOS example finds the SDK by the folder name Snag.
+LAB="$PARENT/$(basename "$1")/Snag"
+case "$LAB/" in "$(cd "$ROOT" && pwd -P)/"*) fail "choose a folder outside the repository" ;; esac
+if [ -d "$LAB" ] && [ ! -f "$LAB/.snag-lab" ]; then fail "$LAB exists and is not a lab"; fi
+mkdir -p "$LAB"
+touch "$LAB/.snag-lab"
+
+cd "$ROOT"
+LIST=$(mktemp)
+trap 'rm -f "$LIST"' EXIT
+{
+    git ls-files --cached --others --exclude-standard
+    ls android/local.properties example/android/local.properties 2>/dev/null || true
+} | while IFS= read -r file; do if [ -f "$file" ]; then printf '%s\n' "$file"; fi; done > "$LIST"
+rsync -a --files-from="$LIST" ./ "$LAB/"
+
+cd "$LAB"
+FILES=(
+    mac/Snag/Core/Networking/SnagConfiguration.swift
+    ios/Snag/Core/SnagConfiguration.swift
+    android/snag/src/main/java/com/snag/core/SnagConfiguration.kt
+)
+for file in "${FILES[@]}"; do
+    sed -i '' -e 's/_Snag\._tcp/_SnagLab._tcp/' -e 's/43435/53445/' "$file"
+    [ "$(grep -c '_SnagLab\._tcp' "$file")" -gt 0 ] && [ "$(grep -c 53445 "$file")" -gt 0 ] || fail "$file no longer names the port and the service"
+done
+for file in example/ios/Info-iOS.plist example/react-native/ios/SnagExample/Info.plist; do
+    sed -i '' 's/_Snag\._tcp/_SnagLab._tcp/' "$file"
+done
+
+echo "$LAB is ready: port 53445, service _SnagLab._tcp"

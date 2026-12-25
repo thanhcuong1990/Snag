@@ -1,32 +1,16 @@
 ---
 name: verify_build
-description: Verify the build status of the Snag project across all platforms (Mac, iOS, Android).
+description: Verify that the Mac app, the iOS SDK and the Android SDK still build without warnings.
 ---
 
 # Verify Build
 
-Use this skill to verify that your changes haven't broken the build for any platform.
-
-## 1. Mac App
-
-Build the Mac application using `xcodebuild`.
+Run the script for each platform that has changed or new files. It exits non-zero on every error or warning that has to be fixed, and prints it.
 
 ```bash
-xcodebuild -scheme Snag -project mac/Snag.xcodeproj -configuration Debug -destination 'platform=macOS'
+scripts/verify_build.sh mac
+scripts/verify_build.sh ios
+scripts/verify_build.sh android
 ```
 
-## 2. iOS Example App
-
-Build the iOS example application.
-
-```bash
-xcodebuild -workspace example/ios/SnagExample.xcworkspace -scheme SnagExample -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16'
-```
-
-## 3. Android Example App
-
-Build the Android example application.
-
-```bash
-cd example/android && ./gradlew assembleDebug
-```
+`AGENTS.md` has the test commands.

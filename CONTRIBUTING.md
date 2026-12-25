@@ -33,6 +33,10 @@ scripts/sdk-benchmark android --modes off,closed --size 900000 --requests 250 --
 
 It runs the same requests without the SDK (`off`), with the SDK while the Snag app is closed (`closed`) and while it is running (`open`), then prints the numbers side by side. The example app is built with the SDK in this repository. Large bodies with Snag closed are the hardest case for memory. On iOS, quit Snag before measuring `closed`.
 
+## Test the Mac app and an SDK together
+
+`scripts/make-lab <folder>` copies the repository to `<folder>/Snag` and gives the copy its own port and Bonjour service. Its Mac app and example apps then find each other and never the Snag you use. [The lab-test skill](.claude/skills/lab-test/SKILL.md) lists how to start it, what traffic to send and what to check.
+
 ## Release a version
 
 1. Write the notes in `release-notes/v<version>.md`.

@@ -1,26 +1,14 @@
 ---
-description: Automatic commit message generator and fast AI-powered commit for all current changes
+description: Commit the current change with a message that says why
 ---
 
-// turbo-all
+1. Look at everything that changed, new files included:
+   ```bash
+   git status --short
+   git diff HEAD
+   ```
+2. Run `scripts/verify_build.sh` for each platform with changes, and its tests.
+3. Stage only the files that belong to the change, by name. Leave out secrets, signing files and generated files.
+4. Read `git diff --cached`, then commit with a [Conventional Commits](https://www.conventionalcommits.org/) message that says why the change was needed.
 
-This workflow automatically stages all changes, generates a descriptive commit message, and commits them in one go.
-
-### Steps:
-
-1. **Stage All Changes**: Automatically stage all modified and new files.
-   ```bash
-   git add .
-   ```
-2. **Analyze Changes**: Get the diff of staged changes to understand the context.
-   ```bash
-   git diff --cached
-   ```
-3. **Generate & Commit**: Generate a professional message following [Conventional Commits](https://www.conventionalcommits.org/) and execute the commit.
-   ```bash
-   git commit -m "<ai_generated_message>"
-   ```
-4. **Push**: Optionally push the changes.
-   ```bash
-   git push
-   ```
+Push only when asked.
