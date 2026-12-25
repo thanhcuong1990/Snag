@@ -17,6 +17,7 @@ interface SnagBrowser {
     fun removePacketListener(listener: PacketListener)
 
     companion object {
+        @Volatile
         private var instance: SnagBrowser? = null
         private val noOpInstance by lazy { NoOpSnagBrowser() }
 

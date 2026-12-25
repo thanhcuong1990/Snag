@@ -10,7 +10,6 @@ import com.snag.models.SnagRequestInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -31,7 +30,8 @@ import java.util.UUID
  */
 class SnagInterceptor private constructor() : Interceptor {
 
-    private val browser by lazy { SnagBrowser.getInstance() }
+    /** Read for each request: an app's client outlives a stop and start of Snag. */
+    private val browser get() = SnagBrowser.getInstance()
     private val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + snagExceptionHandler)
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -78,7 +78,7 @@ class SnagInterceptor private constructor() : Interceptor {
             sendResponse(
                 capture = capture,
                 response = response,
-                endDate = response.receivedResponseAtMillis / 1000.0,
+                endDate = System.currentTimeMillis() / 1000.0,
                 requestBytes = requestBytes,
                 requestTruncated = requestTruncated,
                 responseBytes = captured.bytes,
@@ -219,31 +219,18 @@ class SnagInterceptor private constructor() : Interceptor {
         }
     }
 
-    internal fun shutdown() {
-        captureScope.cancel()
-    }
-
     companion object {
-        @Volatile
-        private var instance: SnagInterceptor? = null
+        private val instance = SnagInterceptor()
 
         @Volatile
         private var maxBodyCaptureBytes: Int = 1_048_576
 
         @JvmStatic
-        fun getInstance(): SnagInterceptor =
-            instance ?: synchronized(this) {
-                instance ?: SnagInterceptor().also { instance = it }
-            }
+        fun getInstance(): SnagInterceptor = instance
 
         @JvmStatic
         fun configure(maxBodyCaptureBytes: Int) {
             this.maxBodyCaptureBytes = maxBodyCaptureBytes.coerceAtLeast(0)
-        }
-
-        internal fun shutdownIfStarted() {
-            instance?.shutdown()
-            instance = null
         }
     }
 }

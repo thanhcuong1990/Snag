@@ -47,6 +47,8 @@ object Snag {
             allowsScreenshots = config.allowsScreenshots
             com.snag.core.SnagLocalNetworkPermission.requestWhenNeeded(appCtx)
 
+            // Snag starts by itself, so an app that starts it with its own settings replaces that one.
+            (SnagBrowser.getInstance() as? SnagBrowserImpl)?.shutdown()
             val browser = SnagBrowserImpl(
                 context = appCtx,
                 config = config
@@ -95,7 +97,7 @@ object Snag {
     }
 
     /**
-     * Stops Snag and releases all background work (discovery, sockets, log capture, interceptor scope).
+     * Stops Snag and releases all background work (discovery, sockets, log capture).
      * Safe to call from `Application.onTerminate()` or your own DI scope teardown.
      * After this returns, calling other Snag APIs is a no-op until `Snag.start(...)` is called again.
      */
@@ -116,11 +118,6 @@ object Snag {
         SnagBrowser.shutdown()
         SnagMockTable.clear()
         SnagSimulator.clear()
-
-        try {
-            SnagInterceptor.shutdownIfStarted()
-        } catch (_: Exception) { }
-
         appContext = null
     }
 

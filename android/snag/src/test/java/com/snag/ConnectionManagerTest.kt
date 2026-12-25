@@ -87,4 +87,22 @@ class ConnectionManagerTest {
             assertFalse(manager.hasActiveConnection("mac"))
         }
     }
+
+    @Test
+    fun closingEndsEveryConnectionAndAllowsNoNewOne() {
+        val manager = ConnectionManager(
+            SnagTrustStore.createForTesting(), scope, Json,
+            onPacketReceived = { _, _, _ -> }, onDisconnected = {})
+        val loopback = InetAddress.getLoopbackAddress()
+        ServerSocket(0, 2, loopback).use { server ->
+            manager.connectToHost(loopback.hostAddress!!, server.localPort, "mac")
+            server.accept().use { desktop ->
+                desktop.soTimeout = 5_000
+                manager.close()
+                assertEquals(-1, desktop.getInputStream().read())
+            }
+            manager.connectToHost(loopback.hostAddress!!, server.localPort, "mac")
+            assertFalse(manager.hasActiveConnection("mac"))
+        }
+    }
 }

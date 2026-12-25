@@ -17,8 +17,10 @@ import okio.Buffer
 import okio.Source
 import okio.Timeout
 import okio.buffer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
@@ -38,33 +40,67 @@ class SnagInterceptorTest {
         assertEquals(mapOf("content-type" to "text/plain"), headers("{}".toByteArray().toRequestBody(), "content-type" to "text/plain"))
     }
 
+    private val sent = LinkedBlockingQueue<SnagRequestInfo>()
+
+    private fun browser() = object : SnagBrowser {
+        override fun sendPacket(requestInfo: SnagRequestInfo) = Unit
+        override fun sendPacket(requestInfo: SnagRequestInfo, packetId: String) { sent += requestInfo }
+        override fun sendLog(log: SnagLog) = Unit
+        override fun sendPacket(packet: SnagPacket) = Unit
+        override fun addPacketListener(listener: SnagBrowser.PacketListener) = Unit
+        override fun removePacketListener(listener: SnagBrowser.PacketListener) = Unit
+    }
+
+    private fun client(answer: Response.Builder.() -> Unit) = OkHttpClient.Builder().also(Snag::addInterceptor).addInterceptor { chain ->
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").apply(answer).build()
+    }.build()
+
+    private fun OkHttpClient.get(path: String = "") = newCall(Request.Builder().url("https://a.test/$path").build()).execute()
+
+    private fun nextSent() = requireNotNull(sent.poll(5, TimeUnit.SECONDS)) { "Nothing was sent" }
+
+    /** Encoding a captured body needs Android. */
+    private val tooLargeToCapture get() = Buffer().asResponseBody(null, Long.MAX_VALUE)
+
+    @After
+    fun stop() = Snag.shutdown()
+
     /** The status arrives before the connection breaks, so it says nothing about the body. */
     @Test
     fun aResponseThatBreaksOffIsReportedAsAnError() {
-        val sent = LinkedBlockingQueue<SnagRequestInfo>()
-        SnagBrowser.initialize(object : SnagBrowser {
-            override fun sendPacket(requestInfo: SnagRequestInfo) = Unit
-            override fun sendPacket(requestInfo: SnagRequestInfo, packetId: String) { sent += requestInfo }
-            override fun sendLog(log: SnagLog) = Unit
-            override fun sendPacket(packet: SnagPacket) = Unit
-            override fun addPacketListener(listener: SnagBrowser.PacketListener) = Unit
-            override fun removePacketListener(listener: SnagBrowser.PacketListener) = Unit
-        })
-        try {
-            val client = OkHttpClient.Builder().also(Snag::addInterceptor).addInterceptor { chain ->
-                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                    .body(BrokenSource().buffer().asResponseBody("application/json".toMediaType(), 100)).build()
-            }.build()
+        SnagBrowser.initialize(browser())
+        client { body(BrokenSource().buffer().asResponseBody("application/json".toMediaType(), 100)) }.get().use { response ->
+            assertThrows(IOException::class.java) { response.body!!.bytes() }
+        }
 
-            client.newCall(Request.Builder().url("https://a.test/").build()).execute().use { response ->
-                assertThrows(IOException::class.java) { response.body!!.bytes() }
-            }
+        assertEquals(null, nextSent().statusCode)
+        val answered = nextSent()
+        assertEquals("200", answered.statusCode)
+        assertEquals("IOException: connection lost", answered.error)
+    }
 
-            assertEquals(null, sent.poll(5, TimeUnit.SECONDS)!!.statusCode)
-            val answered = sent.poll(5, TimeUnit.SECONDS)!!
-            assertEquals("200", answered.statusCode)
-            assertEquals("IOException: connection lost", answered.error)
-        } finally {
+    /** OkHttp keeps the time a cached response first arrived, which is long before this request. */
+    @Test
+    fun aCachedResponseEndsAfterItsRequestStarted() {
+        SnagBrowser.initialize(browser())
+        client { receivedResponseAtMillis(1_000).body(tooLargeToCapture) }.get().close()
+
+        nextSent()
+        val answered = nextSent()
+        assertTrue(answered.endDate!! >= answered.startDate)
+    }
+
+    @Test
+    fun aClientMadeBeforeSnagStartedIsCapturedAfterEveryStart() {
+        val client = client { body(tooLargeToCapture) }
+        client.get("early").close()
+
+        repeat(2) { start ->
+            SnagBrowser.initialize(browser())
+            client.get("$start").close()
+            // The answer to a request from before the start may still arrive.
+            val captured = generateSequence { nextSent() }.filter { it.url.endsWith("/$start") }.take(2).map { it.statusCode }.toList()
+            assertEquals(listOf(null, "200"), captured)
             Snag.shutdown()
         }
     }

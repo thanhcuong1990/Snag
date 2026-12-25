@@ -398,6 +398,8 @@ internal class SnagBrowserImpl(
         } catch (_: Exception) { }
         multicastLock = null
 
+        connectionManager.close()
+
         try {
             snagScope.cancel()
         } catch (_: Exception) { }

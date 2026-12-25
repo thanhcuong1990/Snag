@@ -58,6 +58,9 @@ internal class ConnectionManager(
 
     private var config: com.snag.core.SnagConfiguration? = null
 
+    @Volatile
+    private var isClosed = false
+
     fun setConfig(config: com.snag.core.SnagConfiguration) {
         this.config = config
     }
@@ -131,7 +134,12 @@ internal class ConnectionManager(
 
                     SnagInternalLogger.d("Connected to %s at %s:%d", normalizedServiceName, hostAddress, port)
                     connections[hostAddress] = socket
-                    
+                    if (isClosed) {
+                        closeSocketSilently(socket, normalizedServiceName, hostAddress)
+                        connections.remove(hostAddress, socket)
+                        return
+                    }
+
                     startReceiving(socket = socket, serviceName = normalizedServiceName, hostAddress = hostAddress)
                     shouldTriggerConnected = true
                 }
@@ -149,6 +157,12 @@ internal class ConnectionManager(
         socketConnections.remove(serviceName.lowercase())?.forEach { (hostAddress, socket) ->
             closeSocketSilently(socket, serviceName.lowercase(), hostAddress)
         }
+    }
+
+    /** Ends every connection for good. An attempt that is still connecting closes its socket when it is done. */
+    fun close() {
+        isClosed = true
+        socketConnections.keys.toList().forEach(::disconnectService)
     }
 
     /** Watches a connection whose desktop app answers pings, so one that died without a word is replaced. */
