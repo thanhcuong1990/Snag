@@ -45,9 +45,12 @@ struct PacketsView: View {
             .onReceive(NotificationCenter.default.publisher(for: .navigatePacketDown)) { _ in
                 navigate(offset: +1, proxy: proxy)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .revealPacket)) { notification in
-                guard let packet = notification.object as? SnagPacket else { return }
-                proxy.scrollTo(packet.id, anchor: .center)
+            .onReceive(NotificationCenter.default.publisher(for: .revealPacket)) { _ in
+                scrollToRevealedPacket(proxy: proxy)
+            }
+            // The rows of another device arrive after the request to reveal one of them.
+            .onChange(of: rowToReveal, initial: true) {
+                scrollToRevealedPacket(proxy: proxy)
             }
         }
     }
@@ -76,6 +79,19 @@ struct PacketsView: View {
             onPacketSelect(item)
         }
         .contextMenu { RequestActions(packet: item) }
+    }
+
+    /// The request to reveal, once the list has a row for it.
+    private var rowToReveal: String? {
+        guard let id = SnagController.shared.packetIdToReveal,
+              viewModelWrapper.items.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
+    private func scrollToRevealedPacket(proxy: ScrollViewProxy) {
+        guard let id = rowToReveal else { return }
+        SnagController.shared.packetIdToReveal = nil
+        proxy.scrollTo(id, anchor: .center)
     }
 
     private func navigate(offset: Int, proxy: ScrollViewProxy) {

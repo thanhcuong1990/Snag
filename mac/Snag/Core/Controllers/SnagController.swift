@@ -50,6 +50,9 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     /// Apps connected right now, by client key.
     @Published private(set) var connectedClients: Set<String> = []
 
+    /// The request the list still has to scroll to. The list clears it once the request's row is there.
+    var packetIdToReveal: String?
+
     let packetReceivedPublisher = PassthroughSubject<SnagPacket, Never>()
     let packetUpdatedPublisher = PassthroughSubject<SnagPacket, Never>()
 
@@ -353,7 +356,8 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
                 selectedProjectController = project
                 project.selectedDeviceController = device
                 device.select(packet: packet)
-                NotificationCenter.default.post(name: .revealPacket, object: packet)
+                packetIdToReveal = packet.id
+                NotificationCenter.default.post(name: .revealPacket, object: nil)
                 return
             }
         }
