@@ -159,14 +159,23 @@ private final class TypedServer: Sendable {
         guard answer.isSlow else {
             return connection.send(content: answer.head + answer.body, isComplete: true, completion: .contentProcessed { _ in })
         }
-        connection.send(content: answer.head, completion: .contentProcessed { _ in })
-        let body = answer.body
-        let step = max(1, body.count / 3)
-        for (index, start) in stride(from: 0, to: body.count, by: step).enumerated() {
-            let end = min(start + step, body.count)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.03 * Double(index + 1)) {
-                connection.send(content: body[start..<end], isComplete: end == body.count, completion: .contentProcessed { _ in })
-            }
+        connection.send(content: answer.head, completion: .contentProcessed { _ in
+            sendPieces(of: answer.body, on: connection)
+        })
+    }
+
+    /// Each piece waits for the one before it, so they stay in order on a busy machine.
+    private static func sendPieces(of body: Data, on connection: NWConnection) {
+        let size = max(1, body.count / 3)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) {
+            send(body.prefix(size), then: body.dropFirst(size))
+        }
+
+        @Sendable func send(_ piece: Data, then rest: Data) {
+            connection.send(content: piece, isComplete: rest.isEmpty, completion: .contentProcessed { error in
+                guard error == nil, !rest.isEmpty else { return }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) { send(rest.prefix(size), then: rest.dropFirst(size)) }
+            })
         }
     }
 }
