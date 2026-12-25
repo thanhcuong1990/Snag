@@ -29,6 +29,7 @@ xcodebuild test -project mac/Snag.xcodeproj -scheme Snag -destination platform=m
 - UI tests launch their own copy of the app: leave out `-only-testing` and sign with `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual`.
 - `mac/SnagTests` lists its files in `project.pbxproj`. A new test file must be added there or it never runs. The app's own folders are synchronized and need nothing.
 - To fix a bug, write the test first and see it fail for the reason you expect. Several tests here first failed because of the test itself.
+- A debug build of the iOS SDK starts Snag and captures output by itself, also in `swift test`. A test of that state has to set it first: it differs between a machine with a running Snag and GitHub.
 - `android.util` classes such as `Base64` do not work in Android unit tests.
 - A test server must send the next piece of a response only after the one before it. Timers alone reorder the pieces on a busy CI machine.
 - A change to a system hook, a connection, a queue or a list needs more than unit tests: use the `lab-test` skill (`.claude/skills/lab-test/SKILL.md`).

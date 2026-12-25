@@ -21,33 +21,36 @@ final class SnagLogInterceptorTests: XCTestCase {
         XCTAssertFalse(later.contains { $0.date <= all[11].date })
     }
 
-    func testStoppingWhileTheAppPrintsDoesNotBlockIt() async throws {
+    /// Under Xcode or `simctl`, the app's output can be a pipe too.
+    func testStartingAndStoppingWhileTheAppPrintsDoesNotEndOrBlockIt() async throws {
+        let interceptor = SnagLogInterceptor.shared
+        await interceptor.stopCapturing() // A debug build captures from launch.
         fflush(stdout)
         let console = dup(STDOUT_FILENO)
-        let nowhere = open("/dev/null", O_WRONLY)
-        dup2(nowhere, STDOUT_FILENO)
+        let output = Pipe()
+        output.fileHandleForReading.readabilityHandler = { _ = $0.availableData }
+        dup2(output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
         defer {
             dup2(console, STDOUT_FILENO)
             close(console)
-            close(nowhere)
+            output.fileHandleForReading.readabilityHandler = nil
         }
-        let state = OSAllocatedUnfairLock(initialState: (writes: 0, isDone: false))
+        let isDone = OSAllocatedUnfairLock(initialState: false)
         let finished = expectation(description: "The app can still print")
         Thread.detachNewThread {
             let text = Data(repeating: 97, count: 200_000)
-            while !state.withLock({ $0.isDone }) {
+            while !isDone.withLock({ $0 }) {
                 _ = text.withUnsafeBytes { write(STDOUT_FILENO, $0.baseAddress, $0.count) }
-                state.withLock { $0.writes += 1 }
             }
             finished.fulfill()
         }
-        let interceptor = SnagLogInterceptor.shared
         for _ in 0..<100 {
             await interceptor.startCapturingOutput()
             try await Task.sleep(for: .milliseconds(3))
             await interceptor.stopCapturing()
+            try await Task.sleep(for: .milliseconds(1))
         }
-        state.withLock { $0.isDone = true }
+        isDone.withLock { $0 = true }
         await fulfillment(of: [finished], timeout: 5)
     }
 

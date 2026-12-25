@@ -8,12 +8,7 @@ actor SnagLogInterceptor {
 
     static let shared = SnagLogInterceptor()
 
-    /// Stopping interrupts a print that waits for room in the pipe, and the signal for that would end the app.
-    private let pipe: Pipe = {
-        let pipe = Pipe()
-        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        return pipe
-    }()
+    private let pipe = Pipe()
     private var isCapturing = false
     /// Each closes its descriptor when its last user lets go, so a late write never reaches a reused one.
     private var originalStdout: FileHandle?
@@ -57,6 +52,11 @@ actor SnagLogInterceptor {
         let echo = Self.duplicate(STDOUT_FILENO)
         originalStdout = echo
         originalStderr = Self.duplicate(STDERR_FILENO)
+
+        // Starting and stopping interrupt a print that waits for room in a pipe, and the signal for that would end the app.
+        for descriptor in [pipeFileDescriptor, STDOUT_FILENO, STDERR_FILENO] {
+            _ = fcntl(descriptor, F_SETNOSIGPIPE, 1)
+        }
 
         dup2(pipeFileDescriptor, STDOUT_FILENO)
         dup2(pipeFileDescriptor, STDERR_FILENO)
