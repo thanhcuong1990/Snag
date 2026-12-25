@@ -38,7 +38,7 @@
    | | Add | Good to know |
    |---|---|---|
    | [iOS 17+](docs/ios.md) | Swift package `https://github.com/thanhcuong1990/Snag.git` | A real iPhone needs two [`Info.plist` keys](docs/ios.md#local-network-permissions-required-on-real-devices) |
-   | [Android 7+](docs/android.md) | `debugImplementation 'io.github.thanhcuong1990:snag:2.7.1'` | Works with OkHttp |
+   | [Android 7+](docs/android.md) | `debugImplementation 'io.github.thanhcuong1990:snag:2.7.2'` | Works with OkHttp |
    | [React Native](docs/react-native.md) | Both of the above | No JavaScript changes |
 
 3. **Run your app** on the same network as your Mac. It appears in the sidebar.
