@@ -1,12 +1,15 @@
 import Cocoa
 
-enum RequestMethod: String, Codable, Sendable {
-  case get = "GET"
-  case post = "POST"
-  case put = "PUT"
-  case delete = "DELETE"
-  case patch = "PATCH"
-  case head = "HEAD"
+/// HTTP lets a server define its own methods, so any name is valid.
+struct RequestMethod: RawRepresentable, Hashable, Codable, Sendable {
+    let rawValue: String
+
+    static let get = RequestMethod(rawValue: "GET")
+    static let post = RequestMethod(rawValue: "POST")
+    static let put = RequestMethod(rawValue: "PUT")
+    static let delete = RequestMethod(rawValue: "DELETE")
+    static let patch = RequestMethod(rawValue: "PATCH")
+    static let head = RequestMethod(rawValue: "HEAD")
 }
 
 /// Immutable once built: packets are decoded on the publisher queue and read on

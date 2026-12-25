@@ -17,6 +17,7 @@
 		24977D03D9604DACAEEFD7AF /* CaptureCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F702CB82484119A2186C4C /* CaptureCommandTests.swift */; };
 		C0FFEE0151A9000000000001 /* QueryEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000002 /* QueryEngineTests.swift */; };
 		C0FFEE0151A9000000000003 /* SnagControllerRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000004 /* SnagControllerRoutingTests.swift */; };
+		C0FFEE0151A90000000000F3 /* LogsViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A90000000000F4 /* LogsViewModelTests.swift */; };
 		C0FFEE0151A9000000000005 /* RequestSharingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000006 /* RequestSharingTests.swift */; };
 		C0FFEE0151A9000000000007 /* RequestSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A9000000000008 /* RequestSearchTests.swift */; };
 		C0FFEE0151A9000000000009 /* SecretMaskingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0151A900000000000A /* SecretMaskingTests.swift */; };
@@ -75,6 +76,7 @@
 		D4F702CB82484119A2186C4C /* CaptureCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureCommandTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000002 /* QueryEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryEngineTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000004 /* SnagControllerRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnagControllerRoutingTests.swift; sourceTree = "<group>"; };
+		C0FFEE0151A90000000000F4 /* LogsViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsViewModelTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000006 /* RequestSharingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestSharingTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A9000000000008 /* RequestSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestSearchTests.swift; sourceTree = "<group>"; };
 		C0FFEE0151A900000000000A /* SecretMaskingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretMaskingTests.swift; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 				D4F702CB82484119A2186C4C /* CaptureCommandTests.swift */,
 				C0FFEE0151A9000000000002 /* QueryEngineTests.swift */,
 				C0FFEE0151A9000000000004 /* SnagControllerRoutingTests.swift */,
+				C0FFEE0151A90000000000F4 /* LogsViewModelTests.swift */,
 				C0FFEE0151A9000000000006 /* RequestSharingTests.swift */,
 				C0FFEE0151A9000000000008 /* RequestSearchTests.swift */,
 				C0FFEE0151A900000000000A /* SecretMaskingTests.swift */,
@@ -419,6 +422,7 @@
 				24977D03D9604DACAEEFD7AF /* CaptureCommandTests.swift in Sources */,
 				C0FFEE0151A9000000000001 /* QueryEngineTests.swift in Sources */,
 				C0FFEE0151A9000000000003 /* SnagControllerRoutingTests.swift in Sources */,
+				C0FFEE0151A90000000000F3 /* LogsViewModelTests.swift in Sources */,
 				C0FFEE0151A9000000000005 /* RequestSharingTests.swift in Sources */,
 				C0FFEE0151A9000000000007 /* RequestSearchTests.swift in Sources */,
 				C0FFEE0151A9000000000009 /* SecretMaskingTests.swift in Sources */,

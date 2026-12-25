@@ -150,7 +150,7 @@ enum RequestResender {
             url: request.url?.absoluteString,
             requestHeaders: request.allHTTPHeaderFields,
             requestBody: request.httpBody?.base64EncodedString(),
-            requestMethod: request.httpMethod.flatMap(RequestMethod.init),
+            requestMethod: request.httpMethod.map(RequestMethod.init(rawValue:)),
             responseHeaders: headers,
             responseData: data.map { $0.prefix(bodyLimit).base64EncodedString() },
             statusCode: response.map { String($0.statusCode) } ?? (error == nil ? nil : "ERR"),

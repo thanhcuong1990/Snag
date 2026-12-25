@@ -100,4 +100,37 @@ final class RequestListTests: XCTestCase {
         XCTAssertEqual([middle.showsSize, middle.showsTiming, middle.showsTime], [true, false, false])
         XCTAssertEqual([wide.showsSize, wide.showsTiming, wide.showsTime], [true, true, true])
     }
+
+    /// The editors in other windows need the arrows to move their caret.
+    func testArrowKeysMoveTheSelectionOnlyInTheWindowOfTheList() throws {
+        let list = NSWindow(contentViewController: PacketsViewController())
+        let editor = NSWindow(contentViewController: NSViewController(view: NSView()))
+        list.contentViewController?.viewDidAppear()
+        defer { list.contentViewController?.viewDidDisappear() }
+        var moves = 0
+        let observer = NotificationCenter.default.addObserver(forName: .navigatePacketDown, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { moves += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        func pressDown(in window: NSWindow) throws {
+            NSApp.postEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}",
+                isARepeat: false, keyCode: 125)), atStart: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            while let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+        }
+        try pressDown(in: editor)
+        XCTAssertEqual(moves, 0)
+        try pressDown(in: list)
+        XCTAssertEqual(moves, 1)
+    }
+}
+
+private extension NSViewController {
+    convenience init(view: NSView) {
+        self.init()
+        self.view = view
+    }
 }

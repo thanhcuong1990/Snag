@@ -7,7 +7,7 @@ class LogsViewModel: ObservableObject {
     @Published var items: [SnagLog] = []
     @Published var filterTerm: String = "" {
         didSet {
-            self.reloadLogs()
+            self.reloadLogs(force: true)
         }
     }
     
@@ -19,10 +19,11 @@ class LogsViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     // Cached tag analysis. Tags depend only on the log set, not on the active filter,
-    // so we can reuse them across keystrokes. Keyed on log count + bundleId as a cheap
-    // change-detection heuristic.
+    // so we can reuse them across keystrokes. Keyed on log count + newest log + bundleId as a
+    // cheap change-detection heuristic: the count stops changing once old logs make room for new ones.
     private struct TagAnalysisCache {
         let logCount: Int
+        let newestLog: SnagLog.ID?
         let bundleId: String?
         let sortedTags: [String]
         let detectedAppTag: String?
@@ -54,9 +55,13 @@ class LogsViewModel: ObservableObject {
         self.reloadLogs()
     }
     
-    private var allLogs: [SnagLog] {
-        return SnagController.shared.selectedProjectController?.selectedDeviceController?.logs ?? []
+    private var openDevice: SnagDeviceController? {
+        SnagController.shared.selectedProjectController?.selectedDeviceController
     }
+
+    private weak var shownDevice: SnagDeviceController?
+
+    private var allLogs: [SnagLog] { openDevice?.logs ?? [] }
     
     func register() {
         SnagController.shared.packetReceivedPublisher
@@ -64,7 +69,9 @@ class LogsViewModel: ObservableObject {
             .store(in: &cancellables)
         NotificationCenter.default.addObserver(self, selector: #selector(self.onDeviceChanged), name: SnagNotifications.didSelectProject, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(self.onDeviceChanged), name: SnagNotifications.didSelectDevice, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.onLogsCleared), name: SnagNotifications.didClearLogs, object: nil)
 
+        shownDevice = openDevice
         self.reloadLogs()
     }
 
@@ -90,7 +97,15 @@ class LogsViewModel: ObservableObject {
         traffic.request()
     }
     
+    @objc private func onLogsCleared(_ notification: Notification) {
+        guard notification.object as? SnagDeviceController === openDevice else { return }
+        reloadLogs(force: true)
+    }
+
+    /// Also called when an app that is not on screen selects its first device.
     @objc func onDeviceChanged() {
+        guard openDevice !== shownDevice else { return }
+        shownDevice = openDevice
         self.isPaused = false // Auto-resume on device change
         self.objectWillChange.send()
         self.tagAnalysisCache = nil // Invalidate stale tag analysis for the previous device
@@ -128,7 +143,7 @@ class LogsViewModel: ObservableObject {
             if let selected = selectedTag, selected == "System" || selected == "App" {
                 self.isPaused = false
             }
-            self.reloadLogs()
+            self.reloadLogs(force: true)
         }
     }
     @Published var tags: [String] = []
@@ -153,7 +168,7 @@ class LogsViewModel: ObservableObject {
             let level = level.lowercased()
             return switch self {
             case .all: true
-            case .error: level.contains("error") || level.contains("fault")
+            case .error: level.contains("error") || level.contains("fault") || level.contains("fatal")
             case .warning: level.contains("warn")
             case .info: level.contains("info")
             case .debug: level.contains("debug")
@@ -163,7 +178,7 @@ class LogsViewModel: ObservableObject {
     
     @Published var selectedLogLevel: LogFilterLevel = .all {
         didSet {
-            self.reloadLogs()
+            self.reloadLogs(force: true)
         }
     }
 
@@ -187,6 +202,7 @@ class LogsViewModel: ObservableObject {
 
             if let cache = cachedAnalysis,
                cache.logCount == logs.count,
+               cache.newestLog == logs.last?.id,
                cache.bundleId == bundleId {
                 sortedTags = cache.sortedTags
                 detectedAppTag = cache.detectedAppTag
@@ -264,6 +280,7 @@ class LogsViewModel: ObservableObject {
 
             let newCache = TagAnalysisCache(
                 logCount: logs.count,
+                newestLog: logs.last?.id,
                 bundleId: bundleId,
                 sortedTags: sortedTags,
                 detectedAppTag: detectedAppTag

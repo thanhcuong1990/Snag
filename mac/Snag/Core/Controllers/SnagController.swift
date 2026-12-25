@@ -6,6 +6,7 @@ struct SnagNotifications {
 
     static let didSelectProject = NSNotification.Name("DidSelectProject")
     static let didSelectDevice = NSNotification.Name("DidSelectDevice")
+    static let didClearLogs = NSNotification.Name("DidClearLogs")
     static let didSelectPacket = NSNotification.Name("DidSelectPacket")
     static let didSelectSavedPacket = NSNotification.Name("DidSelectSavedPacket") // New notification for saved packets
     static let didUpdateSavedPackets = NSNotification.Name("DidUpdateSavedPackets") // New notification for list updates
@@ -155,7 +156,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
     func receive(_ packet: SnagPacket) {
         if self.addPacket(newPacket: packet) {
             self.packetReceivedPublisher.send(packet)
-            self.checkInitialSelection()
+            self.checkInitialSelection(packet)
         } else {
             self.packetUpdatedPublisher.send(packet)
         }
@@ -316,10 +317,11 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         device.notifyPacketSelection()
     }
 
-    func checkInitialSelection() {
-        if self.selectedProjectController?.selectedDeviceController?.packets.count == 1 {
-            self.selectedProjectController?.selectedDeviceController?.notifyPacketSelection()
-        }
+    /// The first request of the open device is selected by itself.
+    private func checkInitialSelection(_ packet: SnagPacket) {
+        guard let device = selectedProjectController?.selectedDeviceController,
+              device.packets.count == 1, device.packets.first === packet else { return }
+        device.notifyPacketSelection()
     }
     
     /// The project and device a client key has been seen with.

@@ -34,8 +34,9 @@ class PacketsViewController: BaseViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard !SidebarFocus.shared.isActive else { return event }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // The monitor hears every window, and the arrows also move the caret in an editor.
+            guard let window = self?.view.window, event.window === window, !SidebarFocus.shared.isActive else { return event }
             switch event.keyCode {
             case 126:
                 NotificationCenter.default.post(name: .navigatePacketUp, object: nil)

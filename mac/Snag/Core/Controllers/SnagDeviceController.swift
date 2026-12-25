@@ -19,10 +19,11 @@ class SnagDeviceController: NSObject, ObservableObject {
     // not on every access (LogsViewModel polls this every 200 ms during streaming).
     private var _cachedLogs: [SnagLog] = []
     private var _logsDirty = false
+    private var receivedLogCount = 0
     var logs: [SnagLog] {
         if _logsDirty {
             _cachedLogs = (rnLogs + appLogs + systemLogs + otherLogs)
-                .sorted { $0.timestamp < $1.timestamp }
+                .sorted { ($0.timestamp, $0.arrival) < ($1.timestamp, $1.arrival) }
             _logsDirty = false
         }
         return _cachedLogs
@@ -140,8 +141,10 @@ class SnagDeviceController: NSObject, ObservableObject {
             return true
         }
         
-        if let log = newPacket.log {
+        if var log = newPacket.log {
             if self.isStreamingLogs {
+                receivedLogCount += 1
+                log.arrival = receivedLogCount
                 let category = log.getCategory(detectedAppTag: self.appInfo?.bundleId)
                 
                 switch category {
@@ -223,6 +226,7 @@ class SnagDeviceController: NSObject, ObservableObject {
         self.otherLogs.removeAll()
         self._cachedLogs.removeAll()
         self._logsDirty = false
+        NotificationCenter.default.post(name: SnagNotifications.didClearLogs, object: self)
     }
     
     private func handleControl(_ control: SnagControl) {

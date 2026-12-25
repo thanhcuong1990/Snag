@@ -7,6 +7,8 @@ struct SnagLog: Codable, Equatable, Hashable, Identifiable {
     let message: String
     let tag: String?
     let details: [String: String]?
+    /// Which log Snag received first. Android sends whole seconds, so the time alone does not order them.
+    var arrival = 0
     
     enum CodingKeys: String, CodingKey {
         case timestamp, level, message, tag, details

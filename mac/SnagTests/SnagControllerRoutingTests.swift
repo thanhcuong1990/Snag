@@ -49,4 +49,28 @@ final class SnagControllerRoutingTests: XCTestCase {
         XCTAssertEqual(secondApp.device.packets.map(\.requestInfo?.url), ["https://second/1"])
         XCTAssertEqual(firstApp.device.deviceId, secondApp.device.deviceId)
     }
+
+    /// Selecting it again would reload its details with every log or request of another app.
+    func testOnlyTheFirstRequestOfTheOpenAppSelectsItself() throws {
+        let simulator = UUID().uuidString
+        let controller = SnagController.shared
+        let before = controller.selectedProjectController
+        defer { controller.selectedProjectController = before }
+        let first = packet(device: simulator, bundle: "test.select.first.\(simulator)", name: "First", url: "https://first/1")
+        controller.addPacket(newPacket: first)
+        controller.selectedProjectController = try XCTUnwrap(device(holding: first)).project
+
+        var selections = 0
+        let observer = NotificationCenter.default.addObserver(forName: SnagNotifications.didSelectPacket, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { selections += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        controller.receive(packet(device: simulator, bundle: "test.select.second.\(simulator)", name: "Second", url: "https://second/1"))
+        XCTAssertEqual(selections, 0)
+    }
+
+    func testARequestWithAnyMethodIsDecoded() throws {
+        let json = Data(#"{"id":"1","requestInfo":{"url":"https://a.test/","requestMethod":"PROPFIND"}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(SnagPacket.self, from: json).requestInfo?.requestMethod?.rawValue, "PROPFIND")
+    }
 }
