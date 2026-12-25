@@ -21,37 +21,51 @@ final class SnagLogInterceptorTests: XCTestCase {
         XCTAssertFalse(later.contains { $0.date <= all[11].date })
     }
 
-    /// Under Xcode or `simctl`, the app's output can be a pipe too.
-    func testStartingAndStoppingWhileTheAppPrintsDoesNotEndOrBlockIt() async throws {
-        let interceptor = SnagLogInterceptor.shared
-        await interceptor.stopCapturing() // A debug build captures from launch.
-        fflush(stdout)
-        let console = dup(STDOUT_FILENO)
-        let output = Pipe()
-        output.fileHandleForReading.readabilityHandler = { _ = $0.availableData }
-        dup2(output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
-        defer {
-            dup2(console, STDOUT_FILENO)
-            close(console)
-            output.fileHandleForReading.readabilityHandler = nil
-        }
-        let isDone = OSAllocatedUnfairLock(initialState: false)
-        let finished = expectation(description: "The app can still print")
-        Thread.detachNewThread {
-            let text = Data(repeating: 97, count: 200_000)
-            while !isDone.withLock({ $0 }) {
-                _ = text.withUnsafeBytes { write(STDOUT_FILENO, $0.baseAddress, $0.count) }
-            }
-            finished.fulfill()
-        }
-        for _ in 0..<100 {
+    func testStartingAndStoppingWhileTheAppPrintsLosesNothing() async throws {
+        let console = AppConsole()
+        defer { console.restore() }
+        let interceptor = SnagLogInterceptor()
+        await interceptor.startCapturingOutput()
+
+        let line = String(repeating: "a", count: 20_000)
+        let app = AppOutput { print(line) }
+        for _ in 0..<50 {
+            await interceptor.stopCapturing()
+            try await Task.sleep(for: .milliseconds(3))
             await interceptor.startCapturingOutput()
             try await Task.sleep(for: .milliseconds(3))
-            await interceptor.stopCapturing()
-            try await Task.sleep(for: .milliseconds(1))
         }
-        isDone.withLock { $0 = true }
-        await fulfillment(of: [finished], timeout: 5)
+        await interceptor.stopCapturing()
+        await fulfillment(of: [app.stop()], timeout: 10)
+        fflush(stdout)
+
+        let printed = app.rounds * line.utf8.count
+        let end = Date().addingTimeInterval(10)
+        while console.received < printed, Date() < end { try await Task.sleep(for: .milliseconds(20)) }
+        let received = console.received
+        console.restore()
+        XCTAssertGreaterThan(printed, 0)
+        XCTAssertEqual(received, printed)
+    }
+
+    /// Under Xcode or `simctl`, the app's output can be a pipe, which a large print fills.
+    func testRedirectingAPrintInProgressNeitherEndsNorBlocksTheApp() async throws {
+        let text = Data(repeating: UInt8(ascii: "a"), count: 200_000)
+        for _ in 0..<20 {
+            let console = AppConsole()
+            defer { console.restore() }
+            let app = AppOutput { _ = text.withUnsafeBytes { write(STDOUT_FILENO, $0.baseAddress, $0.count) } }
+            try await Task.sleep(for: .milliseconds(3))
+            let interceptor = SnagLogInterceptor()
+            await interceptor.startCapturingOutput()
+            let before = app.rounds
+            try await Task.sleep(for: .milliseconds(20))
+            await interceptor.stopCapturing()
+            await fulfillment(of: [app.stop()], timeout: 10)
+            let after = app.rounds
+            console.restore()
+            XCTAssertGreaterThan(after, before)
+        }
     }
 
     func testACharacterSplitBetweenTwoReadsIsKept() {
@@ -70,5 +84,61 @@ final class SnagLogInterceptorTests: XCTestCase {
         XCTAssertEqual(SnagLogInterceptor.pause(after: .milliseconds(5)), .milliseconds(200))
         XCTAssertEqual(SnagLogInterceptor.pause(after: .seconds(1)), .seconds(2))
         XCTAssertEqual(SnagLogInterceptor.pause(after: .seconds(20)), .seconds(5))
+    }
+}
+
+/// Stands in for the console of the app, and counts what reaches it.
+private final class AppConsole: Sendable {
+    private let pipe = Pipe()
+    private let saved: OSAllocatedUnfairLock<[Int32]>
+    private let count = OSAllocatedUnfairLock(initialState: 0)
+
+    var received: Int { count.withLock { $0 } }
+
+    init() {
+        fflush(stdout)
+        saved = OSAllocatedUnfairLock(initialState: [dup(STDOUT_FILENO), dup(STDERR_FILENO)])
+        pipe.fileHandleForReading.readabilityHandler = { [count] handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil }
+            let found = data.count { $0 == UInt8(ascii: "a") }
+            count.withLock { $0 += found }
+        }
+        dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+        dup2(pipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+    }
+
+    func restore() {
+        let descriptors = saved.withLock { saved in
+            defer { saved = [] }
+            return saved
+        }
+        for (copy, original) in zip(descriptors, [STDOUT_FILENO, STDERR_FILENO]) {
+            dup2(copy, original)
+            close(copy)
+        }
+    }
+}
+
+/// Prints on a thread of its own until it is stopped.
+private final class AppOutput: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: (rounds: 0, isStopped: false))
+    private let finished = XCTestExpectation(description: "The app can still print")
+
+    var rounds: Int { state.withLock { $0.rounds } }
+
+    init(_ printOnce: @escaping @Sendable () -> Void) {
+        Thread.detachNewThread { [state, finished] in
+            while !state.withLock({ $0.isStopped }) {
+                printOnce()
+                state.withLock { $0.rounds += 1 }
+            }
+            finished.fulfill()
+        }
+    }
+
+    func stop() -> XCTestExpectation {
+        state.withLock { $0.isStopped = true }
+        return finished
     }
 }

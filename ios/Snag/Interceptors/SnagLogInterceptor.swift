@@ -8,11 +8,10 @@ actor SnagLogInterceptor {
 
     static let shared = SnagLogInterceptor()
 
-    private let pipe = Pipe()
-    private var isCapturing = false
-    /// Each closes its descriptor when its last user lets go, so a late write never reaches a reused one.
-    private var originalStdout: FileHandle?
-    private var originalStderr: FileHandle?
+    /// Checked where the output is read, so nothing piles up for the actor while nobody wants it.
+    private let isCapturing = OSAllocatedUnfairLock(initialState: false)
+    /// Takes what the app prints. Its reader stops when this is released.
+    private var pipe: Pipe?
 
     private var stdoutBuffer: String = ""
     private var stdoutBatchScheduled: Bool = false
@@ -40,49 +39,47 @@ actor SnagLogInterceptor {
 
     /// Captures only what the app prints.
     func startCapturingOutput() {
-        guard !isCapturing else { return }
-        isCapturing = true
+        guard !isCapturing.withLock({ $0 }) else { return }
+        isCapturing.withLock { $0 = true }
         systemLogStart = Date()
+        redirectOutput()
+    }
 
-        // Capture stdout/stderr via dup2
-        let pipeReadHandle = pipe.fileHandleForReading
-        let pipeFileDescriptor = pipe.fileHandleForWriting.fileDescriptor
+    /// Happens once and is never undone: replacing a descriptor cuts off a print that is still being written to it.
+    private func redirectOutput() {
+        guard pipe == nil else { return }
+        let original = dup(STDOUT_FILENO)
+        guard original != -1 else { return Snag.internalErrorLog("Snag: Could not copy stdout: \(errno)") }
 
-        // Save original stdout/stderr to restore/echo
-        let echo = Self.duplicate(STDOUT_FILENO)
-        originalStdout = echo
-        originalStderr = Self.duplicate(STDERR_FILENO)
-
-        // Starting and stopping interrupt a print that waits for room in a pipe, and the signal for that would end the app.
-        for descriptor in [pipeFileDescriptor, STDOUT_FILENO, STDERR_FILENO] {
-            _ = fcntl(descriptor, F_SETNOSIGPIPE, 1)
-        }
-
-        dup2(pipeFileDescriptor, STDOUT_FILENO)
-        dup2(pipeFileDescriptor, STDERR_FILENO)
-
-        // stdio fully buffers a pipe, which would hold printed lines back until the buffer fills.
-        fflush(stdout)
-        setvbuf(stdout, nil, _IOLBF, 0)
-
+        let console = FileHandle(fileDescriptor: original, closeOnDealloc: true)
+        let pipe = Pipe()
+        self.pipe = pipe
         let unread = OSAllocatedUnfairLock(initialState: Data())
-        pipeReadHandle.readabilityHandler = { [weak self] handle in
+        pipe.fileHandleForReading.readabilityHandler = { [weak self, isCapturing] handle in
             let data = handle.availableData
             if data.isEmpty { return }
 
             // Echo back to original stdout so it shows in Xcode console
-            if let echo {
-                withExtendedLifetime(echo) {
-                    data.withUnsafeBytes { ptr in
-                        _ = write(echo.fileDescriptor, ptr.baseAddress, data.count)
-                    }
-                }
-            }
+            data.withUnsafeBytes { _ = write(console.fileDescriptor, $0.baseAddress, $0.count) }
 
+            guard isCapturing.withLock({ $0 }) else { return unread.withLock { $0.removeAll() } }
             let chunk = unread.withLock { Self.text(adding: data, to: &$0) }
             Task { [weak self] in
                 await self?.appendStdoutChunk(chunk)
             }
+        }
+
+        // The signal for a print that is cut off here would end the app.
+        let input = pipe.fileHandleForWriting.fileDescriptor
+        for descriptor in [input, STDOUT_FILENO, STDERR_FILENO] { _ = fcntl(descriptor, F_SETNOSIGPIPE, 1) }
+        dup2(input, STDOUT_FILENO)
+        dup2(input, STDERR_FILENO)
+
+        // stdio fully buffers a pipe, which would hold printed lines back until the buffer fills.
+        // This waits for a print in progress, so it must not hold up the actor.
+        DispatchQueue.global(qos: .utility).async {
+            fflush(stdout)
+            setvbuf(stdout, nil, _IOLBF, 0)
         }
     }
 
@@ -105,13 +102,8 @@ actor SnagLogInterceptor {
         return text
     }
 
-    private static func duplicate(_ descriptor: Int32) -> FileHandle? {
-        let copy = dup(descriptor)
-        return copy == -1 ? nil : FileHandle(fileDescriptor: copy, closeOnDealloc: true)
-    }
-
     private func appendStdoutChunk(_ chunk: String) {
-        guard isCapturing else { return }
+        guard isCapturing.withLock({ $0 }) else { return }
         stdoutBuffer.append(chunk)
         if stdoutBuffer.count >= stdoutBatchMaxBytes {
             flushStdoutBuffer()
@@ -137,21 +129,15 @@ actor SnagLogInterceptor {
         Snag.log(trimmed, level: "info", tag: "stdout")
     }
     
+    /// The app's output keeps going to its console.
     func stopCapturing() {
-        guard isCapturing else { return }
-        isCapturing = false
-
-        // Restore stdout/stderr
-        if let originalStdout { dup2(originalStdout.fileDescriptor, STDOUT_FILENO) }
-        if let originalStderr { dup2(originalStderr.fileDescriptor, STDERR_FILENO) }
-        originalStdout = nil
-        originalStderr = nil
+        guard isCapturing.withLock({ $0 }) else { return }
+        isCapturing.withLock { $0 = false }
 
         osLogTask?.cancel()
         osLogTask = nil
         systemLogStart = nil
         flushStdoutBuffer()
-        // The pipe keeps its reader, so what the app printed last still reaches the console.
     }
 
     private func startOSLogStream(from start: Date) -> Task<Void, Never> {

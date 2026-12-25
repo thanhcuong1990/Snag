@@ -43,6 +43,7 @@ xcodebuild test -project mac/Snag.xcodeproj -scheme Snag -destination platform=m
 
 **iOS SDK**
 - Never read `currentRequest` or `originalRequest` of a task that may be running. Swift copies the request while CFNetwork changes it, and the app crashes. Use `SnagTaskRequest`.
+- Redirect stdout and stderr once and never back. Replacing a descriptor cuts off a print in progress, and waiting for the print's lock can take forever in an app that prints a lot.
 - Check on a real task which private class and method URLSession uses before hooking it, on macOS and on an iOS simulator. Background sessions use other classes.
 
 **Android SDK**
