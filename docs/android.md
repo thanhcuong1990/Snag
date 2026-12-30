@@ -41,7 +41,7 @@ val builder = OkHttpClient.Builder()
 Snag.addInterceptor(builder) // Safe to call multiple times
 ```
 
-Use this instead of `builder.addInterceptor(SnagInterceptor.getInstance())`, so Snag can also show which function of your app sent each request. If you set your own `eventListenerFactory`, set it before this call.
+Use this instead of `builder.addInterceptor(SnagInterceptor.getInstance())`, so Snag can also show which function of your app sent each request and [where its time went](features.md#request-timing). If you set your own `eventListener` or `eventListenerFactory`, set it before this call. With OkHttp 5.0 to 5.2 and a listener of your own there is no timing: use OkHttp 5.3 or later.
 
 ## Enable/Configure via Manifest (e.g. for Staging)
 

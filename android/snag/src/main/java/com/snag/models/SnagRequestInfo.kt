@@ -38,5 +38,8 @@ data class SnagRequestInfo(
     val simulated: String? = null,
     /** The app's functions that led to this request, innermost first, such as `com.shop.Cart.load(Cart.kt:12)`. */
     @SerialName("caller")
-    val caller: List<String>? = null
+    val caller: List<String>? = null,
+    /** Where the time went, one entry per request the call sent. Known once the request ended. */
+    @SerialName("timing")
+    val timing: List<SnagRequestTiming>? = null
 )

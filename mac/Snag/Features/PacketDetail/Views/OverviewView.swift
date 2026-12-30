@@ -30,6 +30,10 @@ struct OverviewView: View {
                         Color.separator.frame(height: 1)
                     }
                     OverviewDetails(packet: packet, info: info)
+                    if let timing = info.timing {
+                        Color.separator.frame(height: 1)
+                        RequestTimingView(timing: timing, start: packet.startedAt, end: info.endDate)
+                    }
                 }
             }
         }

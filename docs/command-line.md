@@ -15,7 +15,7 @@ scripts/snag-query status                                  # is Snag up, and how
 scripts/snag-query devices                                 # devices, and the apps on each
 scripts/snag-query requests --bundle com.example.app --status 4xx,5xx --since 10m
 scripts/snag-query requests --url /api/cart --method POST --search sku-123 --limit 20
-scripts/snag-query request <id> --max-body 4096            # headers, bodies and a cURL command
+scripts/snag-query request <id> --max-body 4096            # headers, bodies, timing and a cURL command
 scripts/snag-query request <id> --reveal                   # with tokens, passwords and cookies as captured
 scripts/snag-query compare <id> <other id>                 # what differs between two requests
 scripts/snag-query compare-runs --bundle-a com.example.old --bundle-b com.example.new --since-a 10m --since-b 5m

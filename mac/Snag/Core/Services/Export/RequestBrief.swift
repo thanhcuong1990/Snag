@@ -30,6 +30,9 @@ enum RequestBrief {
         if let start = info.startDate, let end = info.endDate {
             lines.append("- Duration: \(Int((end.timeIntervalSince(start) * 1_000).rounded())) ms")
         }
+        for timing in info.timing ?? [] {
+            lines.append("- Timing\(timing.url.map { " of \($0)" } ?? ""): \(timing.summary)")
+        }
         if let source = source(app: app, bundleId: bundleId, device: device) {
             lines.append("- From: \(source)")
         }

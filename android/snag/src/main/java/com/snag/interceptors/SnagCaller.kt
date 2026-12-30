@@ -33,7 +33,7 @@ internal object SnagCaller {
     private class Factory(private val next: EventListener.Factory) : EventListener.Factory {
         override fun create(call: Call): EventListener {
             stacks[call] = Stack()
-            return next.create(call)
+            return SnagCallTiming.listen(call, next.create(call))
         }
     }
 

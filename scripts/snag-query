@@ -277,6 +277,11 @@ def print_request(detail):
     callers = [f"{row['name']}{' (' + row['line'] + ')' if row.get('line') else ''}" for row in detail["callers"]]
     if callers:
         print("sent by " + "\n     <- ".join(callers))
+    for timing in detail.get("timing") or []:
+        parts = ["from the device's cache"] if timing.get("fromCache") else [
+            f"{phase['name']} {phase['durationMs']:g}ms" for phase in timing["phases"]]
+        reused = " (used an open connection)" if timing.get("reusedConnection") else ""
+        print(f"timing {timing['url'] + ' ' if timing.get('url') else ''}{', '.join(parts)}{reused}")
     print(f"link {summary['link']}")
     if summary.get("serverRequestId"):
         print(f"server request id {summary['serverRequestId']}")

@@ -270,6 +270,7 @@ extension SnagRequestInfo {
             resentFrom: resentFrom,
             error: error.map { SecretMasking.maskText($0, rules: rules) },
             caller: caller,
+            timing: timing?.map { $0.masked(rules) },
             requestBodyByteCount: requestBodyByteCount,
             responseDataByteCount: responseDataByteCount)
     }

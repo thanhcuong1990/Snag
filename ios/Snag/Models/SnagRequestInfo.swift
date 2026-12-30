@@ -28,6 +28,9 @@ public struct SnagRequestInfo: Sendable {
     /// The app's functions that led to this request, innermost first, as linker symbols.
     public var caller: [String]?
 
+    /// Where the time went, one entry per request the task sent. Known once the request ended.
+    public var timing: [SnagRequestTiming]?
+
     public init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -46,6 +49,7 @@ public struct SnagRequestInfo: Sendable {
         case simulated
         case error
         case caller
+        case timing
     }
 }
 
@@ -73,6 +77,7 @@ extension SnagRequestInfo: Codable {
         self.simulated = try container.decodeIfPresent(String.self, forKey: .simulated)
         self.error = try container.decodeIfPresent(String.self, forKey: .error)
         self.caller = try container.decodeIfPresent([String].self, forKey: .caller)
+        self.timing = try container.decodeIfPresent([SnagRequestTiming].self, forKey: .timing)
     }
 
     public nonisolated func encode(to encoder: Encoder) throws {
@@ -92,6 +97,7 @@ extension SnagRequestInfo: Codable {
         try container.encodeIfPresent(simulated, forKey: .simulated)
         try container.encodeIfPresent(error, forKey: .error)
         try container.encodeIfPresent(caller, forKey: .caller)
+        try container.encodeIfPresent(timing, forKey: .timing)
     }
 }
 

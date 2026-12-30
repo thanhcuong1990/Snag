@@ -42,6 +42,8 @@ final class SnagRequestInfo: Codable, Sendable {
     let error: String?
     /// The app's functions that led to this request, innermost first, as the device named them.
     let caller: [String]?
+    /// Where the time went, one entry per request sent. Nil while the request runs, or when the device did not measure it.
+    let timing: [RequestTiming]?
 
     let requestBodyByteCount: Int
     let responseDataByteCount: Int
@@ -114,6 +116,7 @@ final class SnagRequestInfo: Codable, Sendable {
         case resentFrom
         case error
         case caller
+        case timing
     }
 
     init(url: String? = nil,
@@ -131,6 +134,7 @@ final class SnagRequestInfo: Codable, Sendable {
          resentFrom: String? = nil,
          error: String? = nil,
          caller: [String]? = nil,
+         timing: [RequestTiming]? = nil,
          requestBodyByteCount: Int? = nil,
          responseDataByteCount: Int? = nil) {
         self.url = url
@@ -148,6 +152,7 @@ final class SnagRequestInfo: Codable, Sendable {
         self.resentFrom = resentFrom
         self.error = error
         self.caller = caller
+        self.timing = timing
         self.requestBodyByteCount = requestBodyByteCount ?? storedRequestBody?.byteCount ?? 0
         self.responseDataByteCount = responseDataByteCount ?? storedResponseBody?.byteCount ?? 0
         self.lowercasedRequestHeaders = Self.lowercasedHeaders(requestHeaders)
@@ -178,7 +183,8 @@ final class SnagRequestInfo: Codable, Sendable {
             simulated: try container.decodeIfPresent(String.self, forKey: .simulated),
             resentFrom: try container.decodeIfPresent(String.self, forKey: .resentFrom),
             error: try container.decodeIfPresent(String.self, forKey: .error),
-            caller: try container.decodeIfPresent([String].self, forKey: .caller)
+            caller: try container.decodeIfPresent([String].self, forKey: .caller),
+            timing: try Self.timing(in: container)
         )
     }
 
@@ -192,6 +198,18 @@ final class SnagRequestInfo: Codable, Sendable {
                 forKey: key, in: container, debugDescription: "The date \(date.timeIntervalSince1970) is out of range.")
         }
         return date
+    }
+
+    private static func timing(in container: KeyedDecodingContainer<CodingKeys>) throws -> [RequestTiming]? {
+        let timing = try container.decodeIfPresent([RequestTiming].self, forKey: .timing)
+        for phase in timing?.flatMap(\.phases) ?? [] {
+            guard phase.start <= phase.end, abs(phase.start.timeIntervalSinceReferenceDate) <= maxDateInterval,
+                  abs(phase.end.timeIntervalSinceReferenceDate) <= maxDateInterval else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .timing, in: container, debugDescription: "The phase \(phase.name) has an invalid time.")
+            }
+        }
+        return timing
     }
 
     func encode(to encoder: Encoder) throws {
@@ -211,5 +229,6 @@ final class SnagRequestInfo: Codable, Sendable {
         try container.encodeIfPresent(resentFrom, forKey: .resentFrom)
         try container.encodeIfPresent(error, forKey: .error)
         try container.encodeIfPresent(caller, forKey: .caller)
+        try container.encodeIfPresent(timing, forKey: .timing)
     }
 }

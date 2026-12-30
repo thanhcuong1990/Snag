@@ -39,6 +39,8 @@ class SnagInterceptor private constructor() : Interceptor {
         val packetId = UUID.randomUUID().toString()
         val startDateSeconds = System.currentTimeMillis() / 1000.0
         val caller = SnagCaller.of(chain)
+        val timing = SnagCallTiming.of(chain.call())
+        timing?.begin()
 
         browser.sendPacket(
             requestInfo = SnagRequestInfo(
@@ -68,7 +70,7 @@ class SnagInterceptor private constructor() : Interceptor {
             }
 
             val cap = maxBodyCaptureBytes
-            val capture = Capture(request, packetId, startDateSeconds, mockId = mock?.id, simulated = plan?.label, caller = caller)
+            val capture = Capture(request, packetId, startDateSeconds, mockId = mock?.id, simulated = plan?.label, caller = caller, timing = timing)
             val body = response.body
             if (body != null && response.isStreamed()) return stream(response, body, cap, capture)
 
@@ -100,7 +102,8 @@ class SnagInterceptor private constructor() : Interceptor {
                     mockId = mock?.id,
                     error = describe(e),
                     simulated = plan?.label,
-                    caller = caller
+                    caller = caller,
+                    timing = timing?.snapshot()
                 ),
                 packetId = packetId
             )
@@ -139,6 +142,7 @@ class SnagInterceptor private constructor() : Interceptor {
         responseTruncated: Boolean,
         error: String? = null
     ) {
+        val timing = capture.timing?.snapshot()
         captureScope.launch {
             browser.sendPacket(
                 requestInfo = capture.info(response).copy(
@@ -147,7 +151,8 @@ class SnagInterceptor private constructor() : Interceptor {
                     requestBody = requestBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
                     requestBodyTruncated = if (requestTruncated) true else null,
                     responseBodyTruncated = if (responseTruncated) true else null,
-                    error = error
+                    error = error,
+                    timing = timing
                 ),
                 packetId = capture.packetId
             )
@@ -161,7 +166,8 @@ class SnagInterceptor private constructor() : Interceptor {
         val startDate: Double,
         val mockId: String?,
         val simulated: String?,
-        val caller: List<String>?
+        val caller: List<String>?,
+        val timing: SnagCallTiming?
     ) {
         fun info(response: Response) = SnagRequestInfo(
             url = request.url.toString(),

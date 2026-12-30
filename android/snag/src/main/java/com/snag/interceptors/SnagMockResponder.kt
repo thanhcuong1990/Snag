@@ -27,6 +27,8 @@ internal object SnagMockResponder {
     fun follow(plan: SnagPlan, chain: Interceptor.Chain): Response = when (val outcome = plan.outcome) {
         SnagPlan.Outcome.Server -> {
             wait(plan.delayMs, chain)
+            // The delay is not time the request waited for a connection.
+            SnagCallTiming.of(chain.call())?.begin()
             chain.proceed(chain.request())
         }
         SnagPlan.Outcome.Lost -> {

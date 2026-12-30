@@ -4,7 +4,7 @@
 
 The app in the pictures is made up.
 
-- [Browse traffic](#browse-traffic): [Live capture](#live-capture), [Sidebar at a glance](#sidebar-at-a-glance), [Request list](#request-list), [Search & filter](#search--filter), [Packet detail](#packet-detail), [Request overview](#request-overview), [Failed requests](#failed-requests), [Timeouts](#timeouts), [Logs](#logs), [Request links](#request-links)
+- [Browse traffic](#browse-traffic): [Live capture](#live-capture), [Sidebar at a glance](#sidebar-at-a-glance), [Request list](#request-list), [Search & filter](#search--filter), [Packet detail](#packet-detail), [Request overview](#request-overview), [Request timing](#request-timing), [Failed requests](#failed-requests), [Timeouts](#timeouts), [Logs](#logs), [Request links](#request-links)
 - [Send and share requests](#send-and-share-requests): [Composer](#composer-snags-request-runner), [Saved Requests](#saved-requests), [Import](#import), [Export](#export), [Copy for AI](#copy-for-ai)
 - [Find problems](#find-problems): [Insights](#insights), [Flow baselines](#flow-baselines), [Compare two requests](#compare-two-requests), [Compare two runs](#compare-two-runs)
 - [Test difficult cases](#test-difficult-cases): [Mock responses](#mock-responses), [Test conditions](#test-conditions), [Break My App](#break-my-app), [Flow Story](#flow-story)
@@ -38,6 +38,10 @@ An overview, the request (body, headers, query, cURL) and the response (body, he
 <img src="../assets/overview.webp" width="760" alt="Request overview in Snag">
 
 Shows how long a request took and what it sent and received, next to the app's last 20 calls to the same endpoint. It says when a request was much slower than usual or when the endpoint last worked, and opens **Compare** with that call. Numeric and UUID path parts are ignored, so `/items/1` and `/items/2` count as one endpoint. GraphQL requests have no history, because every operation shares one URL. It also shows the ID the server logs the request under, from `X-Request-Id`, `X-Correlation-Id` or `traceparent`. Enter your log search as **Settings → Server log address**, such as `https://logs.example.com/search?q={id}`, and a button beside the ID opens it. **Sent By** names the functions in the app that sent the request, with file and line on Android. It needs Snag SDK 2.6.1 or later. Release builds that strip symbols or shorten names show less.
+
+### Request timing
+
+**Timing**, below the details in the overview, shows where the time of a request went: queued, DNS, connect, TLS, request, waiting for the server and download. The longest part stands out. A redirect shows each address it went through, and a note says when the response came from the device's cache or used a connection that was already open. **Copy for AI** and `snag-query request` include it. Requests sent from Snag itself have no timing. Needs Snag SDK 2.8.0 or later in the app; on Android, see [Custom OkHttp Client](android.md#custom-okhttp-client).
 
 ### Failed requests
 

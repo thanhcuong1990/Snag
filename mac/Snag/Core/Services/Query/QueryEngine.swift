@@ -369,10 +369,36 @@ private struct ComparisonResult: Encodable {
     let sections: [RequestComparison.Section]
 }
 
+private struct TimingRow: Encodable {
+    let url: String?
+    let reusedConnection: Bool?
+    let fromCache: Bool?
+    let phases: [Phase]
+
+    struct Phase: Encodable {
+        let name: String
+        /// Since the request started.
+        let startMs: Double
+        let durationMs: Double
+    }
+
+    init(_ timing: RequestTiming, start: Date) {
+        func rounded(_ milliseconds: Double) -> Double { (milliseconds * 10).rounded() / 10 }
+        url = timing.url
+        reusedConnection = timing.reusedConnection
+        fromCache = timing.fromCache
+        phases = timing.phases.map {
+            Phase(name: $0.name, startMs: rounded($0.start.timeIntervalSince(start) * 1_000), durationMs: rounded($0.milliseconds))
+        }
+    }
+}
+
 private struct RequestDetail: Encodable {
     let summary: RequestRow
     /// The app's functions that led to the request, innermost first.
     let callers: [CallSite]
+    /// Where the time went, one entry per request sent. Nil when the device did not measure it.
+    let timing: [TimingRow]?
     let requestHeaders: [String: String]
     let responseHeaders: [String: String]
     let requestBody: QueryBody?
@@ -384,6 +410,7 @@ private struct RequestDetail: Encodable {
         summary = RequestRow(packet: packet, device: device, now: now, secrets: secrets)
         callers = CallSite.all(packet.info.caller)
         let info = secrets.map(packet.info.masked) ?? packet.info
+        timing = info.timing?.map { TimingRow($0, start: packet.time) }
         requestHeaders = info.requestHeaders ?? [:]
         responseHeaders = info.responseHeaders ?? [:]
         requestBody = info.requestBody.map { QueryBody(base64: $0, limit: maxBodyBytes) }

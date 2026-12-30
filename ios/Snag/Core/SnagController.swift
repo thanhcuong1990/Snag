@@ -300,9 +300,11 @@ extension SnagController: SnagSessionInjectorDelegate {
 
     nonisolated func sessionInjector(_ injector: SnagSessionInjector, didFinish dataTask: URLSessionTask, error: String?) {
         let now = Date()
+        let timing = SnagTaskTiming.read(from: dataTask, until: now)
         enqueue { controller in
             let carrier = controller.carrier(with: dataTask)
             carrier.error = error
+            carrier.timing = timing
             carrier.complete(at: now)
             controller.send(carrier: carrier)
             controller.carriersByTask.removeValue(forKey: ObjectIdentifier(dataTask))
