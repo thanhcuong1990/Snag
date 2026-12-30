@@ -30,8 +30,13 @@ struct PacketsView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(viewModelWrapper.items, id: \.id) { item in
-                        row(item, columns: columns).id(item.id)
+                    ForEach(viewModelWrapper.rows) { row in
+                        switch row {
+                        case .request(let item, let isInStream):
+                            self.row(item, columns: columns, isInStream: isInStream).id(item.id)
+                        case .stream(let group, let isExpanded):
+                            streamRow(group, isExpanded: isExpanded, columns: columns)
+                        }
                     }
                 }
             }
@@ -55,12 +60,24 @@ struct PacketsView: View {
         }
     }
 
-    private func row(_ item: SnagPacket, columns: PacketColumns) -> some View {
+    private func streamRow(_ group: StreamGroup, isExpanded: Bool, columns: PacketColumns) -> some View {
+        StreamRowView(group: group, isExpanded: isExpanded, columns: columns)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                SidebarFocus.shared.isActive = false
+                isAddressFilterFocused = false
+                viewModelWrapper.toggle(group)
+            }
+            .accessibilityAction { viewModelWrapper.toggle(group) }
+    }
+
+    private func row(_ item: SnagPacket, columns: PacketColumns, isInStream: Bool) -> some View {
         PacketRowView(
             packet: item,
             isSelected: viewModelWrapper.selectedPacket === item,
             bar: viewModelWrapper.timeline.bars[item.id],
-            columns: columns
+            columns: columns,
+            isInStream: isInStream
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -89,9 +106,11 @@ struct PacketsView: View {
     }
 
     private func scrollToRevealedPacket(proxy: ScrollViewProxy) {
-        guard let id = rowToReveal else { return }
+        guard let id = rowToReveal, let packet = viewModelWrapper.items.first(where: { $0.id == id }) else { return }
         SnagController.shared.packetIdToReveal = nil
-        proxy.scrollTo(id, anchor: .center)
+        viewModelWrapper.uncover(packet)
+        // The list has the row only after its next update.
+        DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
     }
 
     private func navigate(offset: Int, proxy: ScrollViewProxy) {

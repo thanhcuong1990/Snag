@@ -50,6 +50,46 @@ final class SnagControllerRoutingTests: XCTestCase {
         XCTAssertEqual(firstApp.device.deviceId, secondApp.device.deviceId)
     }
 
+    private func finished(_ id: String, _ url: String, type: String? = nil) -> SnagPacket {
+        let project = SnagProjectModel(), device = SnagDeviceModel()
+        return SnagPacket(
+            id: id, requestInfo: SnagRequestInfo(url: url, responseHeaders: type.map { ["Content-Type": $0] }),
+            project: project, device: device, receivedAt: Date())
+    }
+
+    func testAVideoDoesNotPushOutOtherRequests() {
+        let device = SnagDeviceController()
+        device.addPacket(newPacket: finished("api", "https://a.com/v1/cart"))
+        for number in 0...RequestLimit.media {
+            device.addPacket(newPacket: finished("v\(number)", "https://a.com/video/\(number).m4s"))
+        }
+        XCTAssertEqual(device.packets.count, RequestLimit.media + 1)
+        XCTAssertEqual(device.packets.prefix(2).map(\.id), ["api", "v1"])
+    }
+
+    /// What a request is can become known only with its response.
+    func testARequestThatTurnsOutToBeMediaCountsAsMedia() {
+        let device = SnagDeviceController()
+        device.addPacket(newPacket: finished("first", "https://a.com/photo/1"))
+        for number in 1..<RequestLimit.media { device.addPacket(newPacket: finished("v\(number)", "https://a.com/\(number).png")) }
+        device.addPacket(newPacket: finished("late", "https://a.com/photo/2"))
+        XCTAssertFalse(device.addPacket(newPacket: finished("first", "https://a.com/photo/1", type: "image/png")))
+        XCTAssertEqual(device.packets.count, RequestLimit.media + 1)
+        device.addPacket(newPacket: finished("late", "https://a.com/photo/2", type: "image/png"))
+        XCTAssertEqual(device.packets.count, RequestLimit.media)
+        XCTAssertFalse(device.packets.contains { $0.id == "first" })
+    }
+
+    func testRestoringKeepsTheNewestOfEachKindInOrder() {
+        let device = SnagDeviceController()
+        device.addPacket(newPacket: finished("now", "https://a.com/now.png"))
+        device.restore([finished("api", "https://a.com/v1/cart")]
+            + (0..<RequestLimit.media).map { finished("v\($0)", "https://a.com/\($0).png") } + [finished("now", "https://a.com/now.png")])
+        XCTAssertEqual(device.packets.count, RequestLimit.media + 1)
+        XCTAssertEqual(device.packets.prefix(2).map(\.id), ["api", "v1"])
+        XCTAssertEqual(device.packets.last?.id, "now")
+    }
+
     /// Selecting it again would reload its details with every log or request of another app.
     func testOnlyTheFirstRequestOfTheOpenAppSelectsItself() throws {
         let simulator = UUID().uuidString

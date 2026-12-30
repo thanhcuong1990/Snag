@@ -9,6 +9,9 @@ enum SortOrder {
 @MainActor
 class PacketsViewModelWrapper: ObservableObject {
     @Published var items: [SnagPacket] = []
+    /// `items` as the list shows them, with the requests of one video in one row.
+    @Published private(set) var rows: [RequestListRow] = []
+    private var expandedStreams = Set<String>()
     @Published var selectedPacket: SnagPacket? = nil
     @Published var addressFilter: String = ""
     @Published var selectedCategory: PacketFilterCategory = .all
@@ -57,6 +60,25 @@ class PacketsViewModelWrapper: ObservableObject {
         self.timeline = RequestTimeline(items.map {
             .init(id: $0.id, start: $0.startedAt, end: $0.requestInfo?.endDate)
         })
+        updateRows()
+    }
+
+    private func updateRows() {
+        // Each failure counts by itself.
+        rows = selectedCategory == .errors ? items.map { .request($0, isInStream: false) }
+            : RequestListRow.rows(items, order: sortOrder, expanded: expandedStreams)
+    }
+
+    func toggle(_ stream: StreamGroup) {
+        expandedStreams.formSymmetricDifference([stream.id])
+        updateRows()
+    }
+
+    /// Opens the row of the video that hides `packet`.
+    func uncover(_ packet: SnagPacket) {
+        guard let stream = packet.stream, !rows.contains(where: { $0.id == packet.id }) else { return }
+        expandedStreams.insert(stream)
+        updateRows()
     }
 
     func update() {
@@ -91,13 +113,14 @@ class PacketsViewModelWrapper: ObservableObject {
     }
     
     func adjacentPacket(offset: Int) -> SnagPacket? {
-        guard !items.isEmpty else { return nil }
-        if let current = selectedPacket, let idx = items.firstIndex(where: { $0 === current }) {
-            let next = idx + offset
-            guard next >= 0 && next < items.count else { return nil }
-            return items[next]
+        let step = offset > 0 ? 1 : -1
+        let selected = selectedPacket.flatMap { packet in rows.firstIndex { $0.holds(packet) } }
+        var index = selected.map { $0 + step } ?? (offset > 0 ? 0 : rows.count - 1)
+        while rows.indices.contains(index) {
+            if case .request(let packet, _) = rows[index] { return packet }
+            index += step
         }
-        return offset > 0 ? items.first : items.last
+        return nil
     }
 
     private func sortItems(_ items: [SnagPacket]) -> [SnagPacket] {

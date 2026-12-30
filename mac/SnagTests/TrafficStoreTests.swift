@@ -19,14 +19,16 @@ final class TrafficStoreTests: XCTestCase {
     }
 
     private func record(
-        _ id: String, app: String = "com.a", at date: Date = Date(), status: String? = "200", body: String = "hello"
+        _ id: String, app: String = "com.a", at date: Date = Date(), status: String? = "200", body: String = "hello",
+        isVideo: Bool = false
     ) -> TrafficRecord {
         TrafficRecord(
             id: id, clientKey: "device|\(app)", receivedAt: date,
             source: .init(projectName: "App", bundleId: app, deviceId: "device", deviceName: "Phone"),
             appIcon: "icon-\(app)",
             info: SnagRequestInfo(
-                url: "https://api.test/\(id)", requestHeaders: ["Authorization": "Bearer marker-\(id)"], requestMethod: .get,
+                url: "https://api.test/\(id)" + (isVideo ? ".m4s" : ""),
+                requestHeaders: ["Authorization": "Bearer marker-\(id)"], requestMethod: .get,
                 responseData: Data(body.utf8).base64EncodedString(), statusCode: status, startDate: date, endDate: date))
     }
 
@@ -68,6 +70,44 @@ final class TrafficStoreTests: XCTestCase {
         for offset in 0..<5 { writer.record(record("\(offset)", at: now.addingTimeInterval(Double(offset - 10)), body: body)) }
         let kept = try await writer.load(now: now).map(\.id)
         XCTAssertEqual(kept, ["3", "4"])
+    }
+
+    func testMediaCannotPushOutOtherRequests() async throws {
+        let now = Date()
+        let body = String(repeating: "x", count: 10_000)
+        let byCount = store(.init(maxAge: 1_000, maxRequestsPerApp: 2, maxMediaPerApp: 2))
+        byCount.record(record("api", at: now.addingTimeInterval(-20)))
+        for offset in 0..<5 { byCount.record(record("v\(offset)", at: now.addingTimeInterval(Double(offset - 10)), isVideo: true)) }
+        let kept = try await byCount.load(now: now).map(\.id)
+        XCTAssertEqual(kept, ["api", "v3", "v4"])
+
+        try await byCount.erase(closing: true)
+        let bySize = store(.init(maxAge: 1_000, maxBytes: 45_000))
+        bySize.record(record("api", at: now.addingTimeInterval(-20), body: body))
+        for offset in 0..<5 {
+            bySize.record(record("v\(offset)", at: now.addingTimeInterval(Double(offset - 10)), body: body, isVideo: true))
+        }
+        let small = try await bySize.load(now: now).map(\.id)
+        XCTAssertEqual(small, ["api", "v3", "v4"])
+    }
+
+    func testAFileFromAnOlderSnagLearnsWhichRequestsAreMedia() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            let old = try SQLiteDatabase(url: file)
+            try old.execute("""
+                CREATE TABLE requests (id TEXT PRIMARY KEY, client_key TEXT NOT NULL, received REAL NOT NULL,
+                    source BLOB NOT NULL, info BLOB NOT NULL, bytes INTEGER NOT NULL);
+                """)
+            let encoder = JSONEncoder()
+            for item in [record("api"), record("video", isVideo: true)] {
+                try old.run("INSERT INTO requests VALUES (?, ?, ?, ?, ?, 10)", [
+                    .text(item.id), .text(item.clientKey), .number(item.receivedAt.timeIntervalSinceReferenceDate),
+                    .blob(try encoder.encode(item.source)), .blob(try encoder.encode(item.info))])
+            }
+        }
+        let kept = try await store(.init(maxAge: 1_000, maxMediaPerApp: 0)).load().map(\.id)
+        XCTAssertEqual(kept, ["api"])
     }
 
     func testDeletedRequestsLeaveNothingInTheFile() async throws {

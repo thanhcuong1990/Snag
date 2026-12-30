@@ -1,6 +1,6 @@
 import Foundation
 
-enum RequestKind: Equatable {
+enum RequestKind: String, Equatable, Sendable {
     case api
     /// Images, video and audio.
     case media
@@ -9,7 +9,7 @@ enum RequestKind: Equatable {
 
     private nonisolated static let mediaExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "bmp", "tiff", "tif", "svg", "ico",
-        "mp4", "m4v", "mov", "webm", "mkv", "avi", "mpeg", "mpg", "m3u8", "ts",
+        "mp4", "m4v", "mov", "webm", "mkv", "avi", "mpeg", "mpg", "m3u8", "mpd", "ts", "m4s", "cmfv", "cmfa", "vtt",
         "mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus"
     ]
 
@@ -21,10 +21,14 @@ enum RequestKind: Equatable {
         pathExtension(path).map(mediaExtensions.contains) ?? false
     }
 
-    /// The response's content type decides; the path's extension does when there is none.
+    /// Playlists and subtitles of a video have types of their own.
+    private nonisolated static let mediaTypes = ["image", "video", "audio", "mpegurl", "dash+xml", "text/vtt"]
+
+    /// The response's content type decides; the path's extension does when there is none,
+    /// or when the type only says that the body is binary.
     init(contentType: String?, url: String?) {
-        if let type = contentType?.lowercased() {
-            if ["image", "video", "audio"].contains(where: type.contains) {
+        if let type = contentType?.lowercased(), !type.contains("octet-stream") {
+            if Self.mediaTypes.contains(where: type.contains) {
                 self = .media
             } else if ["javascript", "css", "font"].contains(where: type.contains) {
                 self = .asset

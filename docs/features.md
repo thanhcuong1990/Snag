@@ -23,7 +23,7 @@ See which apps are connected, how many requests each device made, and how many f
 
 ### Request list
 
-Each row names the endpoint or file first, with its host and number of query parameters below. Failed requests are tinted, and a timing bar shows which requests ran at the same time.
+Each row names the endpoint or file first, with its host and number of query parameters below. Failed requests are tinted, and a timing bar shows which requests ran at the same time. The requests of one video or song, its playlists and pieces, share one row with their count and total size; click it to see them. Snag keeps the last 2,000 requests of an app and another 1,000 for images, video and audio, so a playing video does not push out API requests.
 
 ### Search & filter
 
@@ -205,7 +205,7 @@ Tokens, passwords, cookies, API keys, session IDs and device IDs show as `Bearer
 
 ### Keep traffic after quit
 
-Off by default. **Capture → Keep Traffic After Quit** stores captured requests on your Mac, so they and their `snag://` links are still there after a restart. They are stored as captured, tokens included, in `~/Library/Application Support/Snag/History`, which only your user account can read and backups skip. Snag deletes them after 1, 7 or 30 days, and keeps at most 2,000 requests per app and 200 MB. Clearing an app's requests also deletes its stored ones, **Capture → Clear All Traffic…** deletes everything, and turning the setting off deletes the file. Logs are not stored.
+Off by default. **Capture → Keep Traffic After Quit** stores captured requests on your Mac, so they and their `snag://` links are still there after a restart. They are stored as captured, tokens included, in `~/Library/Application Support/Snag/History`, which only your user account can read and backups skip. Snag deletes them after 1, 7 or 30 days, and keeps at most 2,000 requests per app, 1,000 more for images, video and audio, and 200 MB in all. Clearing an app's requests also deletes its stored ones, **Capture → Clear All Traffic…** deletes everything, and turning the setting off deletes the file. Logs are not stored.
 
 ## App
 

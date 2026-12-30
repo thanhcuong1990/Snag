@@ -6,11 +6,12 @@ struct PacketRowView: View {
     let isSelected: Bool
     let bar: RequestTimeline.Bar?
     let columns: PacketColumns
+    var isInStream = false
     @State private var isHovered = false
 
     static let height: CGFloat = 40
 
-    private static let timeFormatter: DateFormatter = {
+    static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
         return formatter
@@ -22,6 +23,7 @@ struct PacketRowView: View {
     var body: some View {
         HStack(spacing: PacketColumns.spacing) {
             RequestStatusText(packet: packet, color: isSelected ? .white : nil)
+                .padding(.leading, isInStream ? 14 : 0)
                 .frame(width: PacketColumns.status, alignment: .leading)
             Text(info?.requestMethod?.rawValue ?? "")
                 .font(.snag(.label))

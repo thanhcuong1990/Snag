@@ -21,14 +21,14 @@ final class QueryEngineTests: XCTestCase {
     private func packet(
         _ id: String, url: String, method: RequestMethod = .get, status: String?,
         ended: Bool = true, receivedSecondsAgo: Double = 0, response: Data? = nil,
-        bundleId: String = "com.example.shop"
+        bundleId: String = "com.example.shop", type: String = "application/json"
     ) -> QuerySnapshot.Packet {
         let start = now.addingTimeInterval(-receivedSecondsAgo)
         let info = SnagRequestInfo(
             url: url,
             requestHeaders: ["Authorization": "Bearer abc"],
             requestMethod: method,
-            responseHeaders: ["Content-Type": "application/json"],
+            responseHeaders: ["Content-Type": type],
             responseData: response?.base64EncodedString(),
             statusCode: status,
             startDate: start,
@@ -131,6 +131,18 @@ final class QueryEngineTests: XCTestCase {
         XCTAssertEqual(try ids(parse(#"{"command":"requests","status":"4xx,5xx"}"#), snapshot), ["missing", "posted"])
         XCTAssertEqual(try ids(parse(#"{"command":"requests","status":"pending"}"#), snapshot), ["waiting"])
         XCTAssertEqual(try ids(parse(#"{"command":"requests","method":"post"}"#), snapshot), ["posted"])
+    }
+
+    func testTypeLeavesOutMedia() throws {
+        let snapshot = QuerySnapshot(takenAt: now, appVersion: "2.0.0", devices: [
+            device("udid-1", name: "iPhone 18 Pro", packets: [
+                packet("call", url: "https://api.example.com/v1/cart", status: "200"),
+                packet("video", url: "https://cdn.example.com/0.m4s", status: "200", type: "video/mp4"),
+            ]),
+        ])
+        XCTAssertEqual(try ids(parse(#"{"command":"requests","type":"api"}"#), snapshot), ["call"])
+        XCTAssertEqual(try ids(parse(#"{"command":"requests","type":"media"}"#), snapshot), ["video"])
+        XCTAssertEqual(parseError(#"{"command":"requests","type":"video"}"#)?.code, "bad_request")
     }
 
     func testRequestWithoutResponseTimesOutAfterSixtySeconds() throws {

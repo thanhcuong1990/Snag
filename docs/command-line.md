@@ -45,8 +45,9 @@ scripts/snag-query story start --bundle com.example.app    # then use the app; a
 scripts/snag-query story save --output ./cart-story        # screens as JPEG, story.md and story.html
 ```
 
-- Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 2,000), oldest first, ordered by when the device started each request.
+- Lists return the last `--limit` matches (default 50 requests, 100 logs, at most 3,000), oldest first, ordered by when the device started each request.
 - `--status` takes codes (`404`), classes (`4xx`), `pending` and `timeout` (no response 60 seconds after the request started), comma-separated. `--since` takes an age (`90s`, `5m`, `2h`, `1d`) or an ISO 8601 time. `--url` and `--search` ignore case; `--search` also looks at the method, status, headers and text bodies up to 1 MB. Replies mask secrets as the window does, including your own secret names; `--reveal` returns them as captured.
+- `requests --type api|media|asset` leaves out the other kinds. While an app plays a video, `--type api` finds its API requests.
 - `--device` matches a device id, or a device name exactly. `--bundle` matches the app that sent each request, which stays correct when two apps share a simulator.
 - `request` prints a body as text when it is UTF-8 and as base64 otherwise, cut at `--max-body` bytes (default 64 KB), and a `snag://request/<id>` link that opens the request in Snag.
 - `wait` takes the filters of `requests` and returns the app's next match that has its response, in full. It gives up after `--timeout` seconds (default 30, at most 120) with exit code 1. Start it before the action in the app, or pass `--since 10s` to count requests that already arrived.

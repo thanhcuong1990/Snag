@@ -344,7 +344,7 @@ class SnagController: NSObject, SnagPublisherDelegate, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .notFound(let id):
-                "Snag has no captured request with id \(id). It keeps the last 2,000 requests per app. Turn on Capture › Keep Traffic After Quit to open links to requests from earlier runs."
+                "Snag has no captured request with id \(id). It keeps \(RequestLimit.summary). Turn on Capture › Keep Traffic After Quit to open links to requests from earlier runs."
             }
         }
     }

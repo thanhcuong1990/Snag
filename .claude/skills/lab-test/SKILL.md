@@ -56,7 +56,7 @@ Build the example app from the lab copy, or add a small screen there that sends 
 ## 5. What to check
 
 - The app got every response unchanged: compare sizes and status codes in the app itself.
-- Snag shows each request once, with the right status, a sensible duration, and none left waiting. It lists at most 2,000 (`--limit 2000`).
+- Snag shows each request once, with the right status, a sensible duration, and none left waiting. It lists at most 3,000 (`--limit 3000`): the last 2,000 requests of an app and 1,000 more for images, video and audio.
 - Same process id from start to end. No new report in `~/Library/Logs/DiagnosticReports`, and nothing about the app in `adb logcat -b crash` or `ANR in`. The emulator's own services crash by themselves; look at the process name.
 - CPU and memory of both sides, sampled every few seconds. `scripts/sdk-benchmark` compares the app with and without the SDK.
 - For a crash fix, run the version without the fix too and see it crash.

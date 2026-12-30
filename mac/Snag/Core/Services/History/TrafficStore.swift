@@ -6,7 +6,9 @@ actor TrafficStore {
 
     struct Limits: Equatable, Sendable {
         var maxAge: TimeInterval
-        var maxRequestsPerApp = 2_000
+        var maxRequestsPerApp = RequestLimit.requests
+        var maxMediaPerApp = RequestLimit.media
+        /// Media only gets what the other requests leave.
         var maxBytes = 200 * 1_048_576
     }
 
@@ -158,11 +160,13 @@ actor TrafficStore {
             for record in pending.values {
                 let info = try encoder.encode(record.info)
                 try database.run("""
-                    INSERT INTO requests (id, client_key, received, source, info, bytes) VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (id) DO UPDATE SET source = excluded.source, info = excluded.info, bytes = excluded.bytes
+                    INSERT INTO requests (id, client_key, received, source, info, bytes, media) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET source = excluded.source, info = excluded.info, bytes = excluded.bytes,
+                        media = excluded.media
                     """, [
                         .text(record.id), .text(record.clientKey), .number(record.receivedAt.timeIntervalSinceReferenceDate),
                         .blob(try encoder.encode(record.source)), .blob(info), .integer(info.count),
+                        .integer(Self.media(record.info)),
                     ])
                 if let bundle = record.source.bundleId, let icon = record.appIcon, savedIcons[bundle] != icon {
                     try database.run(
@@ -182,10 +186,10 @@ actor TrafficStore {
                              [.number(now.addingTimeInterval(-limits.maxAge).timeIntervalSinceReferenceDate)])
             try database.run("""
                 DELETE FROM requests WHERE id IN (SELECT id FROM (
-                    SELECT id, ROW_NUMBER() OVER (PARTITION BY client_key ORDER BY received DESC) AS place,
-                           SUM(bytes) OVER (ORDER BY received DESC, id) AS total FROM requests)
-                WHERE place > ? OR total > ?)
-                """, [.integer(limits.maxRequestsPerApp), .integer(limits.maxBytes)])
+                    SELECT id, media, ROW_NUMBER() OVER (PARTITION BY client_key, media ORDER BY received DESC) AS place,
+                           SUM(bytes) OVER (ORDER BY media, received DESC, id) AS total FROM requests)
+                WHERE place > CASE media WHEN 1 THEN ? ELSE ? END OR total > ?)
+                """, [.integer(limits.maxMediaPerApp), .integer(limits.maxRequestsPerApp), .integer(limits.maxBytes)])
         }
         try database.execute("PRAGMA incremental_vacuum")
     }
@@ -211,11 +215,34 @@ actor TrafficStore {
             PRAGMA journal_mode = DELETE;
             CREATE TABLE IF NOT EXISTS requests (
                 id TEXT PRIMARY KEY, client_key TEXT NOT NULL, received REAL NOT NULL,
-                source BLOB NOT NULL, info BLOB NOT NULL, bytes INTEGER NOT NULL);
+                source BLOB NOT NULL, info BLOB NOT NULL, bytes INTEGER NOT NULL, media INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS requests_by_client ON requests (client_key, received);
             CREATE TABLE IF NOT EXISTS apps (bundle_id TEXT PRIMARY KEY, icon TEXT NOT NULL);
             """)
+        try addMediaColumn(to: database)
         self.database = database
         return database
+    }
+
+    /// A file from an older Snag does not say which requests are media.
+    private func addMediaColumn(to database: SQLiteDatabase) throws {
+        var columns = Set<String>()
+        try database.query("PRAGMA table_info(requests)") { row in if let name = row.text(1) { columns.insert(name) } }
+        guard !columns.contains("media") else { return }
+        try database.transaction {
+            try database.execute("ALTER TABLE requests ADD COLUMN media INTEGER NOT NULL DEFAULT 0")
+            var media: [String] = []
+            let decoder = JSONDecoder()
+            try database.query("SELECT id, info FROM requests") { row in
+                // `load` reports a request it cannot read.
+                guard let id = row.text(0), let info = try? decoder.decode(SnagRequestInfo.self, from: row.data(1)) else { return }
+                if Self.media(info) == 1 { media.append(id) }
+            }
+            for id in media { try database.run("UPDATE requests SET media = 1 WHERE id = ?", [.text(id)]) }
+        }
+    }
+
+    private static func media(_ info: SnagRequestInfo) -> Int {
+        RequestKind(contentType: info.responseContentType, url: info.url) == .media ? 1 : 0
     }
 }

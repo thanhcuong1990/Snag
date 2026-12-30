@@ -5,8 +5,8 @@ Usage:
   snag-query status   [--json]
   snag-query devices  [--device NAME|ID] [--bundle ID] [--json]
   snag-query requests [--device NAME|ID] [--bundle ID] [--url TEXT] [--method M]
-                      [--status 4xx,503,pending,timeout] [--since 5m|ISO] [--search TEXT]
-                      [--limit N] [--reveal] [--json]
+                      [--status 4xx,503,pending,timeout] [--type api|media|asset]
+                      [--since 5m|ISO] [--search TEXT] [--limit N] [--reveal] [--json]
   snag-query request  ID [--max-body BYTES] [--reveal] [--json]
   snag-query compare  A B [--limit N] [--reveal] [--json]
   snag-query compare-runs (--bundle-a ID | --device-a NAME|ID)
@@ -64,7 +64,7 @@ Usage:
 
 Lists are the last N matches, oldest first, by the time the device started each
 request. --bundle matches the app that sent each request. --json prints the
-app's reply as is. A request with no response 60 seconds after it started
+app's reply as is. --type api leaves out images, video, scripts and fonts. A request with no response 60 seconds after it started
 has status timeout. Every request carries a snag://request/<id> link that
 opens it in Snag. Tokens, passwords and cookies are masked in URLs, headers,
 bodies, cURL commands and logs; --reveal returns them as captured.
@@ -733,6 +733,7 @@ def parser():
     scope(requests)
     for flag in ("--url", "--method", "--status", "--since", "--search"):
         requests.add_argument(flag)
+    requests.add_argument("--type", choices=("api", "media", "asset"))
     requests.add_argument("--limit", type=int)
     requests.add_argument("--reveal", action="store_true")
     request = command("request")
@@ -940,6 +941,8 @@ MCP_TOOLS = [
                     "Each row has an id for snag_request, a snag:// link that opens it in Snag, and "
                     "serverRequestId, the id to search the server's own logs for.",
      "properties": {**SCOPE, **WINDOW, **REVEAL, **FILTERS,
+                    "type": {"type": "string", "enum": ["api", "media", "asset"],
+                             "description": "api leaves out images, video, scripts and fonts, which can be most of the list."},
                     "status": {"type": "string",
                                "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
     {"name": "snag_request", "command": "request",

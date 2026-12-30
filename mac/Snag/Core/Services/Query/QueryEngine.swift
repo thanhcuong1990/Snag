@@ -153,6 +153,7 @@ struct QueryEngine: Sendable {
         if let since = request.since, packet.time < since { return false }
         if let bundle = request.bundle, packet.bundleId != bundle { return false }
         if let method = request.method, info.requestMethod?.rawValue != method { return false }
+        if let kind = request.kind, RequestKind(contentType: info.responseContentType, url: info.url) != kind { return false }
         if let url = request.url, !(info.url ?? "").localizedCaseInsensitiveContains(url) { return false }
         if !request.status.isEmpty,
            !request.status.contains(where: { Self.status(of: packet, at: snapshot.takenAt, matches: $0) }) {
@@ -196,7 +197,7 @@ struct QueryEngine: Sendable {
         for device in snapshot.devices {
             if let packet = device.packets.last(where: { $0.id == id }) { return (packet, device) }
         }
-        throw .notFound("No captured request has id “\(id)”. Snag keeps the last 2,000 requests per device.")
+        throw .notFound("No captured request has id “\(id)”. Snag keeps \(RequestLimit.summary).")
     }
 
     // MARK: - Two requests

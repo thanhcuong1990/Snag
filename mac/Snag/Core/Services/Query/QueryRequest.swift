@@ -13,6 +13,7 @@ struct QueryRequest: Equatable, Sendable {
     var url: String?
     var method: String?
     var status: [StatusFilter] = []
+    var kind: RequestKind?
     var since: Date?
     var search: String?
     var level: String?
@@ -30,7 +31,7 @@ struct QueryRequest: Equatable, Sendable {
     static let defaultLogLimit = 100
     /// Differences listed in each section of a comparison.
     static let defaultCompareLimit = 100
-    static let maxLimit = 2_000
+    static let maxLimit = RequestLimit.requests + RequestLimit.media
     static let defaultWaitSeconds = 30
     static let maxWaitSeconds = 120
     static let defaultMaxBodyBytes = 64 * 1024
@@ -60,7 +61,7 @@ struct QueryRequest: Equatable, Sendable {
         }
         let reader = FieldReader(fields: fields)
         try reader.allow([
-            "device", "bundle", "url", "method", "status", "since",
+            "device", "bundle", "url", "method", "status", "type", "since",
             "search", "level", "id", "other", "limit", "maxBodyBytes", "reveal", "timeoutSeconds",
         ])
 
@@ -89,6 +90,12 @@ struct QueryRequest: Equatable, Sendable {
         request.reveal = try reader.bool("reveal") ?? false
         if let status = try reader.string("status") {
             request.status = try parseStatus(status)
+        }
+        if let type = try reader.string("type") {
+            guard let kind = RequestKind(rawValue: type.lowercased()) else {
+                throw .badRequest("Unknown type “\(type)”. Use api, media (images, video and audio) or asset (scripts, styles and fonts).")
+            }
+            request.kind = kind
         }
         if let since = try reader.string("since") {
             request.since = try parseSince(since, now: now)

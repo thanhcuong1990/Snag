@@ -24,6 +24,9 @@ class SnagPacket: Codable, Identifiable, Equatable, ObservableObject {
     /// Transient flag to indicate if this packet came from an unauthenticated connection.
     var isUnauthenticated: Bool = false
 
+    /// The video or song this request loads a part of, set when a device receives it. See `MediaStreams`.
+    var stream: String?
+
     var kindCache: (source: SnagRequestInfo, kind: RequestKind)?
     var searchCache: (source: SnagRequestInfo, term: RequestSearchTerm, matches: Bool)?
     var maskedInfoCache: (source: SnagRequestInfo, rules: SecretRules, masked: SnagRequestInfo)?

@@ -45,6 +45,8 @@ class SnagDeviceController: NSObject, ObservableObject {
     
     // Optimization: O(1) Lookup
     private var packetIds = Set<String>()
+    private var mediaCount = 0
+    private var streams = MediaStreams()
     
     /// Set with the Pause button in the Logs tab.
     @Published var isLogsPaused = false
@@ -97,7 +99,6 @@ class SnagDeviceController: NSObject, ObservableObject {
     private let maxAppItems = 2_000
     private let maxSystemItems = 1_000
     private let maxOtherItems = 1_000
-    private let maxPackets = 2_000
     
     @discardableResult
     func addPacket(newPacket: SnagPacket) -> Bool {
@@ -174,7 +175,12 @@ class SnagDeviceController: NSObject, ObservableObject {
             if self.packetIds.contains(packetId) {
                 // Update existing
                 if let index = self.packets.firstIndex(where: { $0.packetId == packetId }) {
-                    self.packets[index].requestInfo = newPacket.requestInfo
+                    let packet = self.packets[index]
+                    if packet.kind == .media { mediaCount -= 1 }
+                    packet.requestInfo = newPacket.requestInfo
+                    if packet.kind == .media { mediaCount += 1 }
+                    findStream(of: packet)
+                    dropOldest()
                     return false
                 }
             }
@@ -185,12 +191,9 @@ class SnagDeviceController: NSObject, ObservableObject {
             self.packetIds.insert(packetId)
         }
         
-        if self.packets.count > maxPackets {
-            let removed = self.packets.removeFirst()
-            if let removedId = removed.packetId {
-                self.packetIds.remove(removedId)
-            }
-        }
+        if newPacket.kind == .media { mediaCount += 1 }
+        findStream(of: newPacket)
+        dropOldest()
         
         if self.packets.count == 1 {
             
@@ -200,13 +203,44 @@ class SnagDeviceController: NSObject, ObservableObject {
         return true
     }
     
+    private func findStream(of packet: SnagPacket) {
+        guard packet.kind == .media, let info = packet.requestInfo else { return }
+        packet.stream = streams.stream(of: info)
+    }
+
+    private func dropOldest() {
+        if mediaCount > RequestLimit.media { dropFirst { $0.kind == .media } }
+        if packets.count - mediaCount > RequestLimit.requests { dropFirst { $0.kind != .media } }
+    }
+
+    private func dropFirst(where isDropped: (SnagPacket) -> Bool) {
+        guard let index = packets.firstIndex(where: isDropped) else { return }
+        let removed = packets.remove(at: index)
+        if removed.kind == .media { mediaCount -= 1 }
+        if let id = removed.packetId { packetIds.remove(id) }
+    }
+
     /// Adds requests an earlier run captured, before the ones this run has.
     func restore(_ restored: [SnagPacket]) {
-        let missing = restored.filter { packet in packet.packetId.map { !packetIds.contains($0) } ?? false }
-        let room = max(0, maxPackets - packets.count)
-        let kept = missing.suffix(room)
+        var mediaRoom = max(0, RequestLimit.media - mediaCount)
+        var room = max(0, RequestLimit.requests - (packets.count - mediaCount))
+        var kept: [SnagPacket] = []
+        for packet in restored.reversed() {
+            guard let id = packet.packetId, !packetIds.contains(id) else { continue }
+            if packet.kind == .media {
+                guard mediaRoom > 0 else { continue }
+                mediaRoom -= 1
+                mediaCount += 1
+            } else {
+                guard room > 0 else { continue }
+                room -= 1
+            }
+            packetIds.insert(id)
+            kept.append(packet)
+        }
+        kept.reverse()
+        kept.forEach(findStream)
         packets.insert(contentsOf: kept, at: 0)
-        packetIds.formUnion(kept.compactMap(\.packetId))
     }
 
     /// Also deletes this app's requests from the history on disk.
@@ -214,6 +248,8 @@ class SnagDeviceController: NSObject, ObservableObject {
         if let clientKey { TrafficHistory.shared.forget(clientKey: clientKey) }
         self.packets.removeAll()
         self.packetIds.removeAll()
+        mediaCount = 0
+        streams = MediaStreams()
         markFailuresSeen()
         clearLogs()
         self.select(packet: nil)

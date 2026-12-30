@@ -31,6 +31,9 @@ final class RequestListTests: XCTestCase {
         XCTAssertEqual(RequestKind(contentType: nil, url: "https://a.com/photo.PNG?next=/v1"), .media)
         XCTAssertEqual(RequestKind(contentType: nil, url: "https://a.com/v1.2/orders?file=a.png"), .api)
         XCTAssertEqual(RequestKind(contentType: nil, url: "https://a.com/app.js"), .asset)
+        XCTAssertEqual(RequestKind(contentType: "application/vnd.apple.mpegurl", url: "https://a.com/play"), .media)
+        XCTAssertEqual(RequestKind(contentType: "binary/octet-stream", url: "https://a.com/photo.jpg"), .media)
+        XCTAssertEqual(RequestKind(contentType: "application/octet-stream", url: "https://a.com/v1/export"), .api)
     }
 
     func testKindFollowsTheResponseThatArrivesLater() {
@@ -55,6 +58,76 @@ final class RequestListTests: XCTestCase {
         XCTAssertTrue(isError(nil, age: SnagRequestInfo.responseTimeout + 1))
         XCTAssertFalse(isError(nil))
         XCTAssertFalse(isError("304"))
+    }
+
+    // MARK: - Videos
+
+    private func media(_ id: String, _ url: String, at second: Double, type: String = "video/mp4", body: String? = nil) -> SnagPacket {
+        let start = origin.addingTimeInterval(second)
+        return SnagPacket(
+            id: id, requestInfo: SnagRequestInfo(
+                url: url, responseHeaders: ["Content-Type": type], responseData: body.map { Data($0.utf8).base64EncodedString() },
+                statusCode: "200", startDate: start, endDate: start),
+            project: SnagProjectModel(), device: SnagDeviceModel(), receivedAt: start)
+    }
+
+    private func names(_ rows: [RequestListRow]) -> [String] {
+        rows.map { row in
+            switch row {
+            case .request(let packet, let isInStream): (isInStream ? "- " : "") + packet.id
+            case .stream(let group, _): "\(group.id) \(group.packets.map(\.id).joined(separator: ","))"
+            }
+        }
+    }
+
+    /// The versions, the sound and the pieces of this video are on other servers and in other folders.
+    private var video: [SnagPacket] {
+        let playlist = "application/vnd.apple.mpegurl"
+        return [
+            media("main", "https://stream.test/abc.m3u8?token=1", at: 0, type: playlist, body: """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,URI="https://cdn1.test/sound/list.m3u8?signature=1"
+                #EXT-X-STREAM-INF:BANDWIDTH=1
+                /abc/720.m3u8
+                """),
+            media("sound", "https://cdn1.test/sound/list.m3u8?signature=1", at: 1, type: playlist, body: "#EXTM3U\r\n#EXTINF:5,\r\n0.m4s?x=1\r\n"),
+            media("list", "https://stream.test/abc/720.m3u8", at: 2, type: playlist, body: "#EXTM3U\n#EXT-X-MAP:URI=\"https://cdn2.test/i/start.mp4\"\n#EXTINF:5,\nhttps://cdn2.test/k1/0.m4s"),
+            media("start", "https://cdn2.test/i/start.mp4", at: 3),
+            media("piece", "https://cdn2.test/k1/0.m4s?signature=9", at: 4),
+            media("sound0", "https://cdn1.test/sound/0.m4s?x=2", at: 5, type: "audio/mp4"),
+        ]
+    }
+
+    func testAllRequestsOfAVideoAreOneRowWhereItsFirstRequestIs() {
+        let device = SnagDeviceController()
+        let packets = [media("before", "https://a.test/a.png", at: -1, type: "image/png")] + video
+            + [media("after", "https://a.test/v1/cart", at: 6, type: "application/json")]
+        packets.forEach { device.addPacket(newPacket: $0) }
+        let stream = "https://stream.test/abc.m3u8"
+        let row = "\(stream) main,sound,list,start,piece,sound0"
+        XCTAssertEqual(names(RequestListRow.rows(device.packets, order: .ascending, expanded: [])), ["before", row, "after"])
+        XCTAssertEqual(names(RequestListRow.rows(device.packets.reversed(), order: .descending, expanded: [])), ["after", row, "before"])
+        XCTAssertEqual(names(RequestListRow.rows(Array(device.packets.suffix(3)), order: .ascending, expanded: [stream])),
+                       ["\(stream) piece,sound0", "- piece", "- sound0", "after"])
+    }
+
+    func testVideosWithoutAPlaylistGroupByFolderOrFile() {
+        var streams = MediaStreams()
+        func stream(_ url: String, type: String? = "video/mp4") -> String? {
+            streams.stream(of: SnagRequestInfo(url: url, responseHeaders: type.map { ["Content-Type": $0] }))
+        }
+        XCTAssertEqual(stream("https://a.test/v/7.ts?t=1", type: nil), "https://a.test/v/")
+        XCTAssertEqual(stream("https://a.test/clip.mp4?range=1"), "https://a.test/clip.mp4")
+        XCTAssertNil(stream("https://a.test/photo.png", type: "image/png"))
+    }
+
+    /// A playlist can be changed by a proxy or a test, so it may list itself.
+    func testPlaylistsThatListEachOtherEnd() {
+        var streams = MediaStreams()
+        for (url, other) in [("https://a.test/1.m3u8", "2.m3u8"), ("https://a.test/2.m3u8", "1.m3u8")] {
+            XCTAssertNotNil(streams.stream(of: SnagRequestInfo(
+                url: url, responseData: Data("#EXTM3U\n\(other)\n".utf8).base64EncodedString())))
+        }
     }
 
     // MARK: - Timeline
