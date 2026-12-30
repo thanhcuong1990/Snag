@@ -190,7 +190,14 @@ struct QueryEngine: Sendable {
         let (packet, device) = try captured(id: id)
         return RequestDetail(
             packet: packet, device: device, maxBodyBytes: request.maxBodyBytes ?? QueryRequest.defaultMaxBodyBytes,
-            now: snapshot.takenAt, secrets: secrets(for: request))
+            now: snapshot.takenAt, slowdown: slowdown(of: packet, on: device), secrets: secrets(for: request))
+    }
+
+    private func slowdown(of packet: QuerySnapshot.Packet, on device: QuerySnapshot.Device) -> Slowdown? {
+        let sameApp = device.packets.filter { $0.bundleId == packet.bundleId }
+        guard let index = sameApp.lastIndex(where: { $0.id == packet.id }),
+              let earlier = EndpointHistory.calls(like: packet.info, in: sameApp[..<index], info: \.info) else { return nil }
+        return Slowdown(of: packet.info, earlier: earlier.map(\.info))
     }
 
     private func captured(id: String) throws(QueryError) -> (QuerySnapshot.Packet, QuerySnapshot.Device) {
@@ -215,7 +222,8 @@ struct QueryEngine: Sendable {
             a: RequestRow(packet: a, device: deviceA, now: snapshot.takenAt, secrets: secrets),
             b: RequestRow(packet: b, device: deviceB, now: snapshot.takenAt, secrets: secrets),
             identical: comparison.isIdentical,
-            sections: comparison.sections)
+            sections: comparison.sections,
+            timing: TimingComparison(a: a.info, b: b.info))
     }
 
     // MARK: - Logs
@@ -368,6 +376,8 @@ private struct ComparisonResult: Encodable {
     let b: RequestRow
     let identical: Bool
     let sections: [RequestComparison.Section]
+    /// Where the time of each went. It does not count as a difference.
+    let timing: TimingComparison?
 }
 
 private struct TimingRow: Encodable {
@@ -394,12 +404,28 @@ private struct TimingRow: Encodable {
     }
 }
 
+private struct SlowdownRow: Encodable {
+    let times: Double
+    let usualMs: Double
+    let cause: TimeSpent.Part?
+    let text: String
+
+    init(_ slowdown: Slowdown) {
+        times = (slowdown.times * 10).rounded() / 10
+        usualMs = (slowdown.usualMs * 10).rounded() / 10
+        cause = slowdown.cause?.part
+        text = slowdown.text
+    }
+}
+
 private struct RequestDetail: Encodable {
     let summary: RequestRow
     /// The app's functions that led to the request, innermost first.
     let callers: [CallSite]
     /// Where the time went, one entry per request sent. Nil when the device did not measure it.
     let timing: [TimingRow]?
+    /// Set when the endpoint is usually at least twice as fast.
+    let slowdown: SlowdownRow?
     let requestHeaders: [String: String]
     let responseHeaders: [String: String]
     let requestBody: QueryBody?
@@ -407,7 +433,11 @@ private struct RequestDetail: Encodable {
     let curl: String?
 
     /// `secrets` nil shows the request as captured.
-    init(packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date, secrets: SecretRules?) {
+    init(
+        packet: QuerySnapshot.Packet, device: QuerySnapshot.Device, maxBodyBytes: Int, now: Date,
+        slowdown: Slowdown?, secrets: SecretRules?
+    ) {
+        self.slowdown = slowdown.map(SlowdownRow.init)
         summary = RequestRow(packet: packet, device: device, now: now, secrets: secrets)
         callers = CallSite.all(packet.info.caller)
         let info = secrets.map(packet.info.masked) ?? packet.info

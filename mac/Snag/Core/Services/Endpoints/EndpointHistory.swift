@@ -5,9 +5,7 @@ import Foundation
 struct EndpointHistory {
 
     /// How many calls are kept, the current one included.
-    static let limit = 20
-    /// Fewer earlier successes than this say nothing about what is usual.
-    static let minimumForUsual = 3
+    nonisolated static let limit = 20
 
     /// Oldest first. The last one is the current call.
     let calls: [SnagPacket]
@@ -15,16 +13,24 @@ struct EndpointHistory {
     /// `packets` holds the app's requests, oldest first. Nil when `packet` is not one of them
     /// or its URL does not tell which operation it calls.
     init?(of packet: SnagPacket, in packets: [SnagPacket]) {
-        guard let index = packets.lastIndex(where: { $0.id == packet.id }),
-              let endpoint = Self.endpoint(of: packet) else { return nil }
-        var earlier: [SnagPacket] = []
-        for candidate in packets[..<index].reversed() where earlier.count < Self.limit - 1 {
+        guard let index = packets.lastIndex(where: { $0.id == packet.id }), let info = packet.requestInfo,
+              let earlier = Self.calls(like: info, in: packets[..<index], info: \.requestInfo) else { return nil }
+        calls = earlier + [packet]
+    }
+
+    /// The newest calls in `earlier` to the endpoint of `info`, oldest first. Nil when its URL does not tell which one it calls.
+    nonisolated static func calls<Call>(
+        like info: SnagRequestInfo, in earlier: ArraySlice<Call>, info read: (Call) -> SnagRequestInfo?
+    ) -> [Call]? {
+        guard let endpoint = endpoint(of: info) else { return nil }
+        var found: [Call] = []
+        for candidate in earlier.reversed() where found.count < limit - 1 {
             // Neither an answer from Snag nor a call from the Mac says how the server treats the app.
-            guard candidate.requestInfo?.isSimulated != true, candidate.requestInfo?.resentFrom == nil,
-                  Self.endpoint(of: candidate) == endpoint else { continue }
-            earlier.append(candidate)
+            guard let other = read(candidate), !other.isSimulated, other.resentFrom == nil,
+                  Self.endpoint(of: other) == endpoint else { continue }
+            found.append(candidate)
         }
-        calls = earlier.reversed() + [packet]
+        return found.reversed()
     }
 
     var current: SnagPacket { calls[calls.count - 1] }
@@ -36,25 +42,17 @@ struct EndpointHistory {
         calls.count { $0.hasFailed(now: now) }
     }
 
-    /// The median duration of the earlier calls that succeeded.
-    var usualDuration: TimeInterval? {
-        let durations = earlier.compactMap { $0.requestInfo }.filter(\.succeeded).compactMap(\.duration).sorted()
-        guard durations.count >= Self.minimumForUsual else { return nil }
-        let middle = durations.count / 2
-        return durations.count.isMultiple(of: 2) ? (durations[middle - 1] + durations[middle]) / 2 : durations[middle]
-    }
+    /// The median duration of the earlier calls that succeeded, in milliseconds.
+    var usualMs: Double? { Slowdown.usual(earlier.compactMap(\.requestInfo))?.total }
 
-    /// How many times slower than usual the current call was, when the difference is worth noticing.
-    var slowdown: Double? {
-        guard let info = current.requestInfo, !info.isSimulated, info.succeeded,
-              let duration = info.duration, let usual = usualDuration, usual > 0,
-              duration >= usual * 2, duration - usual >= 0.1 else { return nil }
-        return duration / usual
+    /// Set when the current call was clearly slower than usual.
+    var slowdown: Slowdown? {
+        current.requestInfo.flatMap { Slowdown(of: $0, earlier: earlier.compactMap(\.requestInfo)) }
     }
 
     /// Method, server and path, with numeric and UUID path parts replaced so `/items/1` and `/items/2` match.
-    private static func endpoint(of packet: SnagPacket) -> String? {
-        guard let info = packet.requestInfo, let url = info.url else { return nil }
+    private nonisolated static func endpoint(of info: SnagRequestInfo) -> String? {
+        guard let url = info.url else { return nil }
         let address = url.prefix { $0 != "?" && $0 != "#" }
         let parts = address.split(separator: "/", omittingEmptySubsequences: true)
         // Every GraphQL operation shares one URL.

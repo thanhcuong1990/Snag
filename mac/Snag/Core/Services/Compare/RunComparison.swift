@@ -61,6 +61,8 @@ struct RunComparison: Encodable, Equatable, Sendable {
     let matching: Int
     /// Differences left out because the values change on every run.
     let ignored: Int
+    /// Endpoints that took clearly longer in one run, the largest difference first. They do not count as differences.
+    let timing: [EndpointTiming]
 
     var isIdentical: Bool {
         onlyInA.isEmpty && onlyInB.isEmpty && differentCounts.isEmpty && repeated.isEmpty && changed.isEmpty
@@ -125,6 +127,10 @@ struct RunComparison: Encodable, Equatable, Sendable {
         self.changed = changed
         matching = pairs.count - changed.count
         self.ignored = ignored
+        timing = groups.compactMap { group in
+            guard let a = group.a, let b = group.b else { return nil }
+            return EndpointTiming(a.endpoint, a: a.calls, b: b.calls)
+        }.sorted { $0.difference > $1.difference }
     }
 
     private static func namingOtherVersions(_ rows: [Tally], among others: [Tally]) -> [Tally] {

@@ -53,8 +53,8 @@ final class EndpointHistoryTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(EndpointHistory(of: slow, in: fast + failures + [slow])).slowdown)
 
         let history = try XCTUnwrap(EndpointHistory(of: slow, in: fast + [packet("c", ms: 400)] + failures + [slow]))
-        XCTAssertEqual(try XCTUnwrap(history.usualDuration), 0.4, accuracy: 0.001)
-        XCTAssertEqual(try XCTUnwrap(history.slowdown), 3, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(history.usualMs), 400, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(history.slowdown).times, 3, accuracy: 0.001)
         XCTAssertEqual(history.failureCount(now: Date()), 3)
         XCTAssertEqual(history.lastSuccess?.id, "c")
     }

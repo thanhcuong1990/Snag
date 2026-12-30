@@ -15,6 +15,7 @@ private struct ComparisonView: View {
     @ObservedObject var b: SnagPacket
     @ObservedObject private var secrets = SecretVisibility.shared
     @State private var result: RequestComparison?
+    @State private var timing: TimingComparison?
 
     /// What the shown result depends on; a new value recomputes it.
     private struct Input: Equatable {
@@ -49,7 +50,10 @@ private struct ComparisonView: View {
             let computed = await Task.detached(priority: .userInitiated) {
                 RequestComparison(a: left, b: right, rules: rules)
             }.value
-            if !Task.isCancelled { result = computed }
+            if !Task.isCancelled {
+                result = computed
+                timing = TimingComparison(a: left, b: right)
+            }
         }
     }
 
@@ -123,6 +127,7 @@ private struct ComparisonView: View {
                                 .padding(12)
                         }
                     }
+                    if let timing { TimingComparisonView(timing: timing) }
                 }
             }
         } else {
@@ -141,16 +146,9 @@ private struct ComparisonView: View {
     }
 
     private func sectionHeader(_ section: RequestComparison.Section) -> some View {
-        HStack {
-            Text(section.part.title.localized).font(.snag(.label, .semibold))
-            Spacer()
-            Text(section.state == .same ? "Same".localized : "\(section.differences.count + section.omitted)")
-                .font(.snag(.label))
-                .foregroundStyle(Color.secondaryLabelColor)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.controlBackgroundColor)
+        ComparisonSectionHeader(
+            title: section.part.title.localized,
+            note: section.state == .same ? "Same".localized : "\(section.differences.count + section.omitted)")
     }
 
     private func copyReport() {
@@ -158,7 +156,26 @@ private struct ComparisonView: View {
         let rules = secrets.rules
         let now = Date()
         Pasteboard.copy(RequestComparison(a: left, b: right, rules: rules).markdown(
-            a: a.comparisonSide(rules: rules, now: now), b: b.comparisonSide(rules: rules, now: now)))
+            a: a.comparisonSide(rules: rules, now: now), b: b.comparisonSide(rules: rules, now: now),
+            timing: TimingComparison(a: left, b: right)))
+    }
+}
+
+struct ComparisonSectionHeader: View {
+    let title: String
+    let note: String
+
+    var body: some View {
+        HStack {
+            Text(title).font(.snag(.label, .semibold))
+            Spacer()
+            Text(note)
+                .font(.snag(.label))
+                .foregroundStyle(Color.secondaryLabelColor)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.controlBackgroundColor)
     }
 }
 

@@ -120,8 +120,8 @@ struct EndpointHistoryView: View {
             } else {
                 parts.append("No earlier call worked".localized)
             }
-        } else if let usual = history.usualDuration {
-            parts.append(String(format: "Usually %@".localized, OverviewRepresentation.formatDuration(usual * 1_000)))
+        } else if let usual = history.usualMs {
+            parts.append(String(format: "Usually %@".localized, OverviewRepresentation.formatDuration(usual)))
         }
         parts.append(String(
             format: "%d of %d failed".localized, history.failureCount(now: Date()), history.calls.count))

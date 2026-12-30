@@ -13,7 +13,7 @@ extension RequestComparison {
     }
 
     /// The comparison as Markdown to paste into a chat or a ticket.
-    nonisolated func markdown(a: Side, b: Side) -> String {
+    nonisolated func markdown(a: Side, b: Side, timing: TimingComparison?) -> String {
         var lines = ["## Request comparison", ""]
         for (name, side) in [("A", a), ("B", b)] {
             var facts = ["status \(side.status)"]
@@ -23,7 +23,7 @@ extension RequestComparison {
             lines.append("  \(RequestLink.url(for: side.id).absoluteString)")
         }
         guard !isIdentical else {
-            return (lines + ["", "The two requests are identical."]).joined(separator: "\n") + "\n"
+            return (lines + ["", "The two requests are identical."] + (timing?.markdown ?? [])).joined(separator: "\n") + "\n"
         }
         for section in sections where section.state == .different {
             lines += ["", "### \(section.part.title)", ""]
@@ -32,6 +32,7 @@ extension RequestComparison {
         }
         let same = sections.filter { $0.state == .same }.map { $0.part.title.lowercased() }
         if !same.isEmpty { lines += ["", "Same: \(same.joined(separator: ", "))."] }
+        lines += timing?.markdown ?? []
         return lines.joined(separator: "\n") + "\n"
     }
 

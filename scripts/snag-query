@@ -70,7 +70,8 @@ opens it in Snag. Tokens, passwords and cookies are masked in URLs, headers,
 bodies, cURL commands and logs; --reveal returns them as captured.
 
 compare takes two request ids and lists what differs in the URL, headers and
-bodies, with a JSON path for each JSON value. --limit caps each section.
+bodies, with a JSON path for each JSON value. --limit caps each section. It also
+compares where the time went, which does not count as a difference.
 
 wait returns the next request from an app that matches and has its response, in
 full, or fails after --timeout seconds (default 30, at most 120). Start it before the
@@ -91,6 +92,7 @@ sent differently: endpoints, query, headers and bodies. Without --bundle-b and
 from when Snag received a request. Values that change on every run (times, tokens,
 random ids) and media are left out; --show-ignored and --all-types include them.
 Response bodies are not compared: use compare with the two ids of a pair.
+Endpoints that took clearly longer in one run are listed too, not as a difference.
 
 compare-events does the same for analytics events: the ones only one run sent, and
 properties that are missing, have another value, or are text in one run and a number
@@ -282,6 +284,8 @@ def print_request(detail):
             f"{phase['name']} {phase['durationMs']:g}ms" for phase in timing["phases"]]
         reused = " (used an open connection)" if timing.get("reusedConnection") else ""
         print(f"timing {timing['url'] + ' ' if timing.get('url') else ''}{', '.join(parts)}{reused}")
+    if detail.get("slowdown"):
+        print(f"slow {detail['slowdown']['text']}")
     print(f"link {summary['link']}")
     if summary.get("serverRequestId"):
         print(f"server request id {summary['serverRequestId']}")
@@ -315,6 +319,7 @@ def print_compare(result):
         print(f"    id {row['id']}  {row.get('bundleId') or '(no app id)'} on {row['device']}")
     if result["identical"]:
         print("\nidentical")
+        print_timing_comparison(result.get("timing"))
         return
     for section in result["sections"]:
         title = SECTION_TITLES[section["part"]]
@@ -333,6 +338,28 @@ def print_compare(result):
                 print(f"  {item['path']}\n    only in {side.upper()}: {item[side]}")
         if section["omitted"]:
             print(f"  {section['omitted']} more not listed")
+    print_timing_comparison(result.get("timing"))
+
+
+CAUSES = {
+    "queued": "waiting on the device before it was sent", "connection": "connecting", "request": "sending it",
+    "server": "waiting for the server", "download": "downloading the response",
+}
+
+
+def milliseconds(value):
+    return "not measured" if value is None else f"{value:.0f}ms"
+
+
+def print_timing_comparison(timing):
+    if not timing:
+        return
+    print("\nTiming (not counted as a difference)")
+    for row in timing["rows"]:
+        print(f"  {row['phase']:<9} A {milliseconds(row.get('aMs'))}, B {milliseconds(row.get('bMs'))}")
+    if timing.get("cause"):
+        cause = timing["cause"]
+        print(f"  {timing['slower'].upper()} spent {cause['extraMs']:.0f}ms more {CAUSES[cause['part']]}")
 
 
 def print_item(item, indent):
@@ -601,6 +628,14 @@ def print_runs(result):
             print_item(item, "    ")
         if row["omitted"]:
             print(f"    {row['omitted']} more not listed")
+    if found.get("timing"):
+        print("\nSlower in one run (median, not counted as a difference)")
+    for row in found.get("timing", []):
+        print(f"  {name(row)}  A {milliseconds(row['aMs'])} ({row['callsA']}x), B {milliseconds(row['bMs'])} ({row['callsB']}x)")
+        if row.get("cause"):
+            slower = "B" if row["bMs"] > row["aMs"] else "A"
+            print(f"    {slower} spent {row['cause']['extraMs']:.0f}ms more {CAUSES[row['cause']['part']]}")
+        print(f"    A {row['a']}  B {row['b']}")
     print("\nboth runs sent the same requests" if result["identical"] else f"\n{found['matching']} request(s) match")
     if found["ignored"]:
         print(f"{found['ignored']} difference(s) in values that change on every run left out (--show-ignored lists them)")
@@ -946,7 +981,8 @@ MCP_TOOLS = [
                     "status": {"type": "string",
                                "description": "Comma-separated codes (404), classes (4xx), pending or timeout."}}},
     {"name": "snag_request", "command": "request",
-     "description": "One request in full: headers, bodies (text, or base64 for binary) and a cURL command. "
+     "description": "One request in full: headers, bodies (text, or base64 for binary), timing, how much slower than "
+                    "usual it was and why, and a cURL command. "
                     "Tokens, passwords and cookies are masked unless reveal is true.",
      "properties": {**REVEAL, **MAX_BODY,
                     "id": {"type": "string", "description": "The request id from snag_requests."}},
@@ -954,7 +990,7 @@ MCP_TOOLS = [
     {"name": "snag_compare", "command": "compare",
      "description": "What differs between two captured requests, such as a working and a failing call: method, URL, "
                     "query, headers and bodies. JSON bodies report each differing value with its JSON path. "
-                    "Masked values that differ are still listed.",
+                    "Masked values that differ are still listed. timing says where the time of each went.",
      "properties": {**REVEAL,
                     "id": {"type": "string", "description": "Request A, an id from snag_requests."},
                     "other": {"type": "string", "description": "Request B, an id from snag_requests."},
@@ -965,7 +1001,8 @@ MCP_TOOLS = [
                     "app, or one app before and after a change: endpoints only one of them called, call counts, and "
                     "differences in query, headers and request bodies. Do the same steps in both apps first. Run B is "
                     "from the same app when bundleB and deviceB are missing; then give each run its times. Values that "
-                    "change on every run and media are left out. Each pair has the ids of its two requests: pass them "
+                    "change on every run and media are left out. timing lists endpoints that took clearly longer in one "
+                    "run. Each pair has the ids of its two requests: pass them "
                     "to snag_compare to see the responses too.",
      "properties": {**REVEAL,
                     **{field + side: {"type": "string", "description": text.format(side)}

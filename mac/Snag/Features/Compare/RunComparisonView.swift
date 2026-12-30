@@ -73,6 +73,7 @@ struct RunComparisonView: View {
                     tallies("Called a Different Number of Times".localized, result.differentCounts)
                     repeated(result.repeated)
                     changed(result.changed)
+                    timing(result.timing)
                 }
             }
         } else {
@@ -167,7 +168,7 @@ struct RunComparisonView: View {
                 let count = pair.differences.count + pair.omitted
                 EndpointRow(endpoint: pair.endpoint, isExpanded: isExpanded) {
                     Text(count == 1 ? "1 difference".localized : "%d differences".localized(with: count))
-                    Button("Compare".localized) { compare(pair) }
+                    Button("Compare".localized) { compare(pair.a, pair.b) }
                         .controlSize(.small)
                         .help("Compare the two requests in full, responses included".localized)
                 } action: {
@@ -191,11 +192,33 @@ struct RunComparisonView: View {
         }
     }
 
+    @ViewBuilder
+    private func timing(_ rows: [RunComparison.EndpointTiming]) -> some View {
+        if !rows.isEmpty {
+            SectionHeader(title: "Slower in One Run".localized, count: rows.count)
+            ForEach(rows, id: \.endpoint) { row in
+                EndpointRow(endpoint: row.endpoint) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("A \(time(row.aMs, row.callsA)), B \(time(row.bMs, row.callsB))").foregroundStyle(Color.labelColor)
+                        if let cause = row.cause { Text((row.isSlowerInB ? "B" : "A") + ": " + cause.text { $0.localized }) }
+                    }
+                } action: {
+                    compare(row.a, row.b)
+                }
+                .help("Compare a request of each run. The times are the median of the requests that worked.".localized)
+            }
+        }
+    }
+
+    private func time(_ milliseconds: Double, _ calls: Int) -> String {
+        RequestTiming.format(milliseconds) + (calls > 1 ? " (\(calls)×)" : "")
+    }
+
     // MARK: - Actions
 
-    private func compare(_ pair: RunComparison.Pair) {
-        guard let a = SnagController.shared.packet(id: pair.a), let b = SnagController.shared.packet(id: pair.b) else {
-            NSAlert(error: SnagController.RevealError.notFound(pair.a)).runModal()
+    private func compare(_ idA: String, _ idB: String) {
+        guard let a = SnagController.shared.packet(id: idA), let b = SnagController.shared.packet(id: idB) else {
+            NSAlert(error: SnagController.RevealError.notFound(idA)).runModal()
             return
         }
         ComparisonController.shared.compare(a, b)

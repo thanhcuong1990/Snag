@@ -14,6 +14,7 @@ enum RequestBrief {
         app: String?,
         bundleId: String?,
         device: String?,
+        slowdown: Slowdown? = nil,
         rules: SecretRules
     ) -> String {
         let info = info.masked(rules)
@@ -30,6 +31,7 @@ enum RequestBrief {
         if let start = info.startDate, let end = info.endDate {
             lines.append("- Duration: \(Int((end.timeIntervalSince(start) * 1_000).rounded())) ms")
         }
+        if let slowdown { lines.append("- Slow: \(slowdown.text)") }
         for timing in info.timing ?? [] {
             lines.append("- Timing\(timing.url.map { " of \($0)" } ?? ""): \(timing.summary)")
         }
@@ -136,9 +138,11 @@ extension SnagPacket {
 
     @MainActor func brief(now: Date) -> String? {
         guard let info = requestInfo else { return nil }
+        let device = clientKey.flatMap { SnagController.shared.knownDevice(clientKey: $0)?.device }
         return RequestBrief.markdown(
             info: info, id: id, startedAt: startedAt, now: now,
-            app: project?.projectName, bundleId: project?.bundleId, device: device?.deviceName,
+            app: project?.projectName, bundleId: project?.bundleId, device: self.device?.deviceName,
+            slowdown: EndpointHistory(of: self, in: device?.packets ?? [])?.slowdown,
             rules: SecretVisibility.shared.rules)
     }
 }

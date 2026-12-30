@@ -67,7 +67,7 @@ struct RequestTimingView: View {
         return request.reusedConnection == true ? "Used a connection that was already open".localized : nil
     }
 
-    private static func title(_ name: String) -> String {
+    static func title(_ name: String) -> String {
         switch name {
         case "queued": "Queued".localized
         case "dns": "DNS".localized

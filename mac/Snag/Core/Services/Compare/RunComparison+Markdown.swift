@@ -15,7 +15,7 @@ extension RunComparison {
             lines.append("- \(name): \(side.source), \(side.requests) \(side.requests == 1 ? "request" : "requests")")
         }
         guard !isIdentical else {
-            return (lines + ["", "Both runs sent the same requests."] + footnote).joined(separator: "\n") + "\n"
+            return (lines + ["", "Both runs sent the same requests."] + footnote + timingLines).joined(separator: "\n") + "\n"
         }
         func section(_ title: String, _ rows: [String]) {
             if !rows.isEmpty { lines += ["", "### \(title)", ""] + rows }
@@ -31,7 +31,16 @@ extension RunComparison {
                 + (pair.omitted > 0 ? ["  - \(pair.omitted) more not listed"] : [])
                 + ["  - A \(RequestLink.url(for: pair.a).absoluteString), B \(RequestLink.url(for: pair.b).absoluteString)"]
         })
-        return (lines + footnote).joined(separator: "\n") + "\n"
+        return (lines + footnote + timingLines).joined(separator: "\n") + "\n"
+    }
+
+    private var timingLines: [String] {
+        guard !timing.isEmpty else { return [] }
+        return ["", "### Slower in one run", ""] + timing.map { row in
+            let side = { (ms: Double, calls: Int) in RequestTiming.format(ms) + (calls > 1 ? " (median of \(calls))" : "") }
+            return "- \(Self.name(row.endpoint)): A \(side(row.aMs, row.callsA)), B \(side(row.bMs, row.callsB))"
+                + (row.cause.map { "; in \(row.isSlowerInB ? "B" : "A") \($0.text())" } ?? "")
+        }
     }
 
     private var footnote: [String] {
