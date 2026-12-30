@@ -34,6 +34,7 @@ struct RequestActions: View {
             if let brief = packet.brief(now: Date()) { Pasteboard.copy(brief) }
         }
         Button("Copy Link".localized) { Pasteboard.copy(RequestLink.url(for: packet.id).absoluteString) }
+        Button("Export as HAR…".localized) { HARExport.save([packet], name: packet.project?.projectName) }
         Divider()
         if let base = comparison.base, base !== packet {
             Button("Compare with “%@”".localized(with: base.shortTitle)) { comparison.compare(base, packet) }

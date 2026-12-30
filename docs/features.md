@@ -81,6 +81,8 @@ Paste or open a file containing **cURL** (single or batch), **HAR 1.2**, **Postm
 
 Bulk-export selected drafts as **HAR** or **Postman Collection**, or copy a single draft as a code snippet in **cURL**, **HTTPie**, **raw HTTP**, **Python requests**, **JS fetch**, **JS axios**, **Node http**, or **PowerShell**.
 
+To save captured traffic with its responses and [timing](#request-timing), use the export button above the request list, which writes the requests the list shows, or right-click one request and choose **Export as HAR…**. Browser developer tools and HAR viewers open the file. Secrets are masked unless they are shown, and video and audio are left out. When the device did not measure the phases, the whole time is in `wait` and a comment says so.
+
 ### Copy for AI
 
 Copy a request as Markdown (status, timing, headers, pretty-printed body) ready to paste into a chat, with secrets masked.

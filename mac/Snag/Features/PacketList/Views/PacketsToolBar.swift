@@ -28,6 +28,10 @@ struct PacketsToolBar: View {
                 SimulationButton()
                 MocksButton()
                 SecretsButton()
+                ToolbarIconButton(title: "Export the Listed Requests as HAR…".localized, icon: "square.and.arrow.up") {
+                    HARExport.save(viewModelWrapper.items, name: viewModelWrapper.items.first?.project?.projectName)
+                }
+                .disabled(viewModelWrapper.items.isEmpty)
                 ToolbarIconButton(
                     title: viewModelWrapper.isSavedMode ? "Delete All Saved Requests".localized : "Clear Requests (⌘K)".localized,
                     icon: "trash", action: viewModelWrapper.clearPackets)

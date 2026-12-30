@@ -151,6 +151,10 @@ enum HARImporter: BatchImporter {
                     .text, "application/x-www-form-urlencoded", [])
         }
 
+        if post["encoding"] as? String == "base64", let text = post["text"] as? String {
+            return (text, .text, mime.isEmpty ? nil : mime, [])
+        }
+
         if let text = post["text"] as? String, !text.isEmpty {
             let enc: BodyEncoding = mime.lowercased().contains("json") ? .json : .text
             return (Data(text.utf8).base64EncodedString(), enc, mime.isEmpty ? nil : mime, [])
