@@ -3,6 +3,7 @@
 # Command line and AI agents
 
 - [Query captured traffic](#query-captured-traffic)
+- [Check a flow while a test runs](#check-a-flow-while-a-test-runs)
 - [Use it from an AI agent (MCP)](#use-it-from-an-ai-agent-mcp)
 - [Record responses to files](#record-responses-to-files)
 
@@ -59,6 +60,35 @@ scripts/snag-query story save --output ./cart-story        # screens as JPEG, st
 - `resend` sends a captured request from your Mac with its captured tokens, prints the result, and lists it in Snag marked **RESENT**. `--method`, `--url`, `--header` and `--body` replace parts of it; an empty header value or body removes it. It is a real request that can change data, so it is off until you turn on **Settings → Let AI tools and scripts resend requests**. It goes only to the server the request was captured from, and does not follow redirects.
 - `logs` works with the Logs tab closed: each query makes connected apps send their logs for the next 30 minutes. Logs from before the first query are missing, and the reply says so in a `note`. **Settings → Collect logs while the Logs tab is closed** keeps them coming all the time.
 - Every command takes `--json` and prints the app's reply as is: `{"ok": true, "result": …}`, with an optional `note`, or `{"ok": false, "error": {"code", "message"}}`. Exit codes: `0` ok, `1` the app refused the query, `2` usage error, `3` Snag is not reachable, `4` the flow check failed.
+
+## Check a flow while a test runs
+
+`run` starts your command, such as a UI test, and then does a `flow-check` of what the app sent while it ran:
+
+```bash
+scripts/snag-query run --bundle com.example.app --baseline flows/add-to-cart.json \
+  --expect-event "Add to Cart" --report flow.md -- \
+  xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:AppUITests/CartTests
+```
+
+Everything after `--` is your command. The app needs the Snag SDK, and Snag must be open on this Mac.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | The command and the check passed |
+| `1` | Nothing could be checked, for example because the app sent no requests |
+| `2` | A flag is wrong, or the command could not be started |
+| `3` | Snag is not reachable |
+| `4` | The command passed, but the check failed |
+| any other | The command failed with this code. Its traffic is still checked |
+
+A command that fails keeps its own code, which can also be one of these. `--json` has it as `run.exitCode`.
+
+- Before it starts the command, `run` stops when Snag is closed, the baseline or spec is missing, or the app is on several devices and `--device` does not name one.
+- Some requests and events come late. `run` waits up to 10 seconds for them, and ends sooner once the check passes and nothing new arrives. If your analytics sends events in batches, pass a longer time, such as `--settle 40`.
+- `--report` writes the result as Markdown for a pull request or a ticket. It names your command without its arguments, because they can hold a password.
+- With `--json`, standard output holds only the result, and the output of your command goes to standard error.
+- Snag keeps the last 2,000 requests of an app. Check a long test suite in parts.
 
 ## Use it from an AI agent (MCP)
 

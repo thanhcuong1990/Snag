@@ -30,6 +30,9 @@ jobs:
       - name: Test the iOS SDK
         run: swift test
 
+      - name: Test the command line tool
+        run: python3 -m unittest discover -s scripts/tests
+
       - name: Test the Mac app
         run: |
           xcodebuild test \

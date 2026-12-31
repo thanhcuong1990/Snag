@@ -97,7 +97,7 @@ The stethoscope in the toolbar opens a window with five tabs for one app. **Copy
 
 <img src="../assets/flow-check.webp" width="760" alt="Flow Check in Snag">
 
-**Flow Check** says whether one run went well. Press **New Run**, use a feature, and see whether requests failed, responses broke the API spec or changed, and analytics events were delivered once. What Snag could not check is marked, not passed.
+**Flow Check** says whether one run went well. Press **New Run**, use a feature, and see whether requests failed, responses broke the API spec or changed, and analytics events were delivered once. What Snag could not check is marked, not passed. [`snag-query run`](command-line.md#check-a-flow-while-a-test-runs) does the same around a test you start from a script.
 
 **Save as Test** writes the run as a Swift (`URLProtocol`, XCTest) or Kotlin (OkHttp interceptor, JUnit) test that answers the app's client from the recorded responses, with secrets hidden. It takes the first 200 calls.
 

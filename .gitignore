@@ -90,3 +90,6 @@ android/.gemini_security/SECURITY_ANALYSIS_TODO.md
 .claude/settings.local.json
 # Written by test runs
 *.profraw
+
+# Python
+__pycache__/

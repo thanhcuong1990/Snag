@@ -21,6 +21,9 @@ Usage:
   snag-query flow-check [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
                       [--url TEXT] [--spec FILE] [--expect-event NAME]... [--expect-url TEXT]...
                       [--baseline FILE] [--limit N] [--json]
+  snag-query run      --bundle ID [--device NAME|ID] [--url TEXT] [--spec FILE]
+                      [--expect-event NAME]... [--expect-url TEXT]... [--baseline FILE]
+                      [--settle SECONDS] [--report FILE] [--limit N] [--json] -- COMMAND [ARGS]
   snag-query flow-baseline --output FILE [--name NAME] [--replace] [--bundle ID]
                       [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO] [--url TEXT] [--json]
   snag-query check    [--bundle ID] [--device NAME|ID] [--since 5m|ISO] [--until 1m|ISO]
@@ -104,6 +107,12 @@ that fit the API spec and what they were before, and analytics events delivered 
 sent. --baseline compares the run with a good one saved by flow-baseline. Pass --since with
 the time the flow began. It exits with 4 when a check fails.
 
+run starts your command, such as a UI test, and then does a flow-check of what the app sent
+while it ran. After the command it waits up to --settle seconds (default 10) for late requests
+and events, and ends sooner once the check passes and nothing new arrives. --report writes the
+result as Markdown. A command that fails keeps its exit code. When the app sent nothing, there
+was nothing to check, and run exits with 1.
+
 flow-baseline saves one good run of a flow as a file to commit and check later runs against.
 It holds endpoints, header and field names, and types, no values. A check fails when a request,
 an event, or something the app sent is gone, or a field has another type. New calls, other counts,
@@ -161,21 +170,29 @@ Environment:
                      (default ~/Library/Application Support/Snag/query.sock)
 
 Exit codes: 0 ok, 1 the app refused the query or a wait ran out, 2 usage error, 3 Snag is not reachable,
-4 the flow check failed.
+4 the flow check failed. run exits with the code of your command when that is not 0.
 """
 
 import argparse
 import base64
 import json
 import os
+import signal
 import socket
+import subprocess
 import sys
 import threading
+import time
+from datetime import datetime, timezone
 
 DEFAULT_SOCKET = os.path.expanduser("~/Library/Application Support/Snag/query.sock")
 TIMEOUT_SECONDS = 15
 WAIT_SECONDS = 30
 RESEND_SECONDS = 61
+SETTLE_SECONDS = 10
+QUIET_SECONDS = 2
+# Snag drops an app's oldest requests beyond this many.
+KEPT_REQUESTS = 2000
 
 
 class Unreachable(Exception):
@@ -430,6 +447,144 @@ def print_flow(result):
         if step["omitted"]:
             print(f"            {step['omitted']} more not listed (--limit)")
     print("passed" if result["passed"] else "FAILED")
+
+
+def seconds(text):
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"write it as a whole number of seconds, not {text!r}")
+    return int(text)
+
+
+def run_problem(query, report):
+    """Why the run could not be checked afterwards, or None. A test can take long, so this comes before it."""
+    for path in (query.get("baseline"), query.get("spec")):
+        if path and not os.path.isfile(path):
+            return f"{path} is not a file"
+        if path and report and os.path.realpath(path) == os.path.realpath(report):
+            return f"the report would replace {path}"
+    if report and os.path.isdir(report):
+        return f"{report} is a folder; name a file"
+    if report and not os.path.isdir(os.path.dirname(report)):
+        return f"the folder of {report} does not exist"
+    _, reply = ask({"command": "devices", "bundle": query["bundle"], **({"device": query["device"]} if "device" in query else {})})
+    if not reply.get("ok"):
+        return reply["error"]["message"]
+    devices = [f"{row['name']} [{row['id']}]" for row in reply["result"]
+               if any(app["bundleId"] == query["bundle"] and app["requests"] for app in row["apps"])]
+    if len(devices) > 1:
+        return f"{query['bundle']} is on several devices. Pass --device with one of: {'; '.join(sorted(devices))}"
+    return None
+
+
+def run_command(command, output):
+    """Runs the command to its end and returns its exit code, as a shell reports it."""
+    child = subprocess.Popen(command, stdout=output)
+    # Ctrl-C reaches the command too. It may need time to clean up, so wait for it.
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        code = child.wait()
+    finally:
+        signal.signal(signal.SIGINT, before)
+    return code if code >= 0 else 128 - code
+
+
+def settled_check(query, settle):
+    """The flow check once it passes and nothing new arrives, or as it is after `settle` seconds."""
+    deadline = time.monotonic() + settle
+    last, since = None, 0
+    while True:
+        _, reply = ask(query)
+        now = time.monotonic()
+        if reply != last:
+            last, since = reply, now
+        if now >= deadline:
+            return reply
+        if reply.get("ok"):
+            waiting = any(row["step"]["kind"] == "requests" and row["step"]["status"] == "note" for row in reply["result"]["steps"])
+            if reply["result"]["passed"] and not waiting and now - since >= QUIET_SECONDS:
+                return reply
+        elif reply["error"]["code"] != "not_found":
+            return reply
+        time.sleep(min(1, max(0, deadline - now)))
+
+
+def kept_note(result):
+    if result["source"]["requests"] < KEPT_REQUESTS:
+        return None
+    return f"Snag keeps the last {KEPT_REQUESTS} requests of an app, so the first ones of this run may be missing"
+
+
+def run_report(program, run, reply):
+    """The result as Markdown. It names only the program, because its arguments can hold a password."""
+    checked = reply.get("ok")
+    verdict = "not checked" if not checked else "passed" if reply["result"]["passed"] else "failed"
+    lines = [f"## Flow check: {verdict}", "",
+             f"- `{program}` {'passed' if run['exitCode'] == 0 else 'failed with exit code ' + str(run['exitCode'])} in {run['seconds']:.0f} s"]
+    if not checked:
+        return "\n".join(lines + [f"- {reply['error']['message']}"]) + "\n"
+    result = reply["result"]
+    source = result["source"]
+    lines += [f"- {source.get('app') or source.get('bundleId') or '(no app id)'} on {source['device']}, {source['requests']} request(s)"]
+    if kept_note(result):
+        lines += [f"- {kept_note(result)}"]
+    lines += [""]
+    for row in result["steps"]:
+        step = row["step"]
+        lines.append(f"- **{row['title']}** ({step['status']}): {step['message']}")
+        for line in step["lines"]:
+            link = f" (snag://request/{line['requestId']})" if line.get("requestId") else ""
+            lines.append(f"  - {'Note: ' if line.get('isNote') else ''}{line['message']}{link}")
+        if step["omitted"]:
+            lines.append(f"  - {step['omitted']} more not listed")
+    return "\n".join(lines) + "\n"
+
+
+def run_flow(query, command, settle, report, as_json):
+    report = report and os.path.abspath(report)
+    try:
+        problem = run_problem(query, report)
+    except Unreachable as error:
+        print(f"snag-query: {error} The command was not started.", file=sys.stderr)
+        return 3
+    if problem:
+        print(f"snag-query: {problem}. The command was not started.", file=sys.stderr)
+        return 1
+    query["since"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    began = time.monotonic()
+    sys.stdout.flush()
+    try:
+        # With --json, standard output holds only the result.
+        code = run_command(command, sys.stderr if as_json else None)
+    except OSError as error:
+        print(f"snag-query: cannot start {command[0]}: {error.strerror}", file=sys.stderr)
+        return 2
+    run = {"exitCode": code, "seconds": round(time.monotonic() - began, 1)}
+    if code == 128 + signal.SIGINT:
+        return code
+    try:
+        reply = settled_check(query, settle)
+    except KeyboardInterrupt:
+        return 128 + signal.SIGINT
+    except Unreachable as error:
+        reply = {"ok": False, "error": {"code": "unreachable", "message": str(error)}}
+    if report:
+        with open(report, "w", encoding="utf-8") as file:
+            file.write(run_report(os.path.basename(command[0]), run, reply))
+    if as_json:
+        print(json.dumps({**reply, "run": run}, ensure_ascii=False))
+    elif reply.get("ok"):
+        print()
+        print_flow(reply["result"])
+        if kept_note(reply["result"]):
+            print(f"note: {kept_note(reply['result'])}", file=sys.stderr)
+    else:
+        print(f"snag-query: not checked: {reply['error']['message']}", file=sys.stderr)
+    if code:
+        print(f"snag-query: {command[0]} failed with exit code {code}", file=sys.stderr)
+        return code
+    if not reply.get("ok"):
+        return 3 if reply["error"]["code"] == "unreachable" else 1
+    return 0 if reply["result"]["passed"] else 4
 
 
 def print_event_runs(result):
@@ -791,19 +946,24 @@ def parser():
         if name == "compare-runs":
             runs.add_argument("--all-types", action="store_true", dest="allTypes")
             runs.add_argument("--limit", type=int)
-    for name in ("flow-check", "check", "events", "api-changes", "spec-check", "spec-draft", "flow-test", "flow-baseline"):
+    for name in ("flow-check", "run", "check", "events", "api-changes", "spec-check", "spec-draft", "flow-test", "flow-baseline"):
         sub = command(name)
-        sub.add_argument("--bundle")
-        for flag in ("--since", "--url") + (() if name == "api-changes" else ("--device", "--until")):
+        sub.add_argument("--bundle", required=name == "run")
+        sub.add_argument("--url")
+        for flag in {"run": ("--device",), "api-changes": ("--since",)}.get(name, ("--since", "--device", "--until")):
             sub.add_argument(flag)
         if name not in ("spec-draft", "flow-test", "flow-baseline"):
             sub.add_argument("--limit", type=int)
         if name == "events":
             sub.add_argument("--search")
             sub.add_argument("--reveal", action="store_true")
-        if name in ("flow-check", "spec-check", "spec-draft"):
+        if name in ("flow-check", "run", "spec-check", "spec-draft"):
             sub.add_argument("--spec", type=os.path.abspath)
-        if name == "flow-check":
+        if name == "run":
+            sub.usage = "snag-query run --bundle ID [options] -- COMMAND [ARGS]"
+            sub.add_argument("--settle", type=seconds, default=SETTLE_SECONDS, metavar="SECONDS")
+            sub.add_argument("--report", metavar="FILE")
+        if name in ("flow-check", "run"):
             sub.add_argument("--expect-event", action="append", dest="expectEvents", metavar="NAME")
             sub.add_argument("--expect-url", action="append", dest="expectUrls", metavar="TEXT")
             sub.add_argument("--baseline", type=os.path.abspath, metavar="FILE")
@@ -1029,7 +1189,8 @@ MCP_TOOLS = [
                     "and what they were before, and analytics events delivered once. Note the time, do the steps in the "
                     "app, then call this with since. Pass expectEvents and expectUrls for what the flow must send, "
                     "because without them a flow that sent nothing useful can pass. A step with status skipped was not "
-                    "checked, so do not report it as passed.",
+                    "checked, so do not report it as passed. When a command drives the app, such as a UI test, run "
+                    "`snag-query run --bundle ID -- COMMAND` in a shell instead: it takes the times itself.",
      "properties": {**RUN,
                     "spec": {"type": "string", "description": "Absolute path of an OpenAPI file. Default: the one chosen in Snag."},
                     "expectEvents": {"type": "array", "items": {"type": "string"},
@@ -1344,12 +1505,21 @@ def serve_mcp():
 
 
 def main():
-    args = vars(parser().parse_args())
+    arguments, started = sys.argv[1:], []
+    if arguments[:1] == ["run"] and "--" in arguments:
+        end = arguments.index("--")
+        arguments, started = arguments[:end], arguments[end + 1:]
+    args = vars(parser().parse_args(arguments))
+    if args["command"] == "run" and not started:
+        parser().error("run needs a command after --, such as: run --bundle com.example.app -- swift test")
     if args["command"] == "mcp":
         return serve_mcp()
     as_json = args.pop("json")
     output = args.pop("output", None)
     query = {key: value for key, value in args.items() if value is not None}
+    if args["command"] == "run":
+        query["command"] = "flow_check"
+        return run_flow(query, started, query.pop("settle"), query.pop("report", None), as_json)
     if args["command"] == "mock":
         query = mock_query(query)
     elif args["command"] == "break":

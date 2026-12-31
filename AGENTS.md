@@ -21,6 +21,7 @@ The Mac app and both SDKs share one message format. A change to it needs all thr
 ```bash
 scripts/verify_build.sh mac|ios|android        # fails on any warning
 swift test                                     # iOS SDK
+python3 -m unittest discover -s scripts/tests  # snag-query run
 cd android && ./gradlew :snag:testDebugUnitTest
 xcodebuild test -project mac/Snag.xcodeproj -scheme Snag -destination platform=macOS \
   -only-testing:SnagTests CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
