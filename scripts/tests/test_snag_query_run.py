@@ -92,9 +92,11 @@ class RunTests(unittest.TestCase):
 
     def test_a_failed_command_keeps_its_exit_code_and_is_still_checked(self):
         self.snag(checked(True))
-        done = self.run_script("raise SystemExit(7)")
+        done = self.run_script("raise SystemExit(7)", "--report", self.report)
         self.assertEqual(done.returncode, 7)
         self.assertIn("passed", done.stdout)
+        with open(self.report, encoding="utf-8") as file:
+            self.assertRegex(file.readline(), "^## Flow check: passed, but `.+` failed$")
 
     def test_an_event_sent_after_the_command_still_counts(self):
         snag = self.snag(NO_REQUESTS, checked(False), checked(True))

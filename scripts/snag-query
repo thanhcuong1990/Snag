@@ -518,6 +518,8 @@ def run_report(program, run, reply):
     """The result as Markdown. It names only the program, because its arguments can hold a password."""
     checked = reply.get("ok")
     verdict = "not checked" if not checked else "passed" if reply["result"]["passed"] else "failed"
+    if verdict == "passed" and run["exitCode"]:
+        verdict = f"passed, but `{program}` failed"
     lines = [f"## Flow check: {verdict}", "",
              f"- `{program}` {'passed' if run['exitCode'] == 0 else 'failed with exit code ' + str(run['exitCode'])} in {run['seconds']:.0f} s"]
     if not checked:

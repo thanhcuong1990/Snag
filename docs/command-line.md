@@ -85,6 +85,8 @@ Everything after `--` is your command. The app needs the Snag SDK, and Snag must
 A command that fails keeps its own code, which can also be one of these. `--json` has it as `run.exitCode`.
 
 - Before it starts the command, `run` stops when Snag is closed, the baseline or spec is missing, or the app is on several devices and `--device` does not name one.
+- Everything the app sends while your command runs counts, also before your test opens the app. Close the app first, or use `--url` to check only your own API.
+- Analytics events are missing when your test starts the app with analytics turned off. Leave out `--expect-event` there.
 - Some requests and events come late. `run` waits up to 10 seconds for them, and ends sooner once the check passes and nothing new arrives. If your analytics sends events in batches, pass a longer time, such as `--settle 40`.
 - `--report` writes the result as Markdown for a pull request or a ticket. It names your command without its arguments, because they can hold a password.
 - With `--json`, standard output holds only the result, and the output of your command goes to standard error.
