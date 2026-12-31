@@ -115,6 +115,8 @@ final class BulkExportTests: XCTestCase {
         XCTAssertEqual(contents[1]["encoding"] as? String, "base64")
         XCTAssertNil(contents[2]["text"])
         XCTAssertEqual(contents[2]["size"] as? Int, 4)
+        // The SDK does not capture the server's reason, so the file must not make one up.
+        XCTAssertEqual(responses[0]["statusText"] as? String, "")
         XCTAssertEqual(responses[3]["status"] as? Int, 0)
         XCTAssertEqual(responses[3]["_error"] as? String, "Host not found")
     }

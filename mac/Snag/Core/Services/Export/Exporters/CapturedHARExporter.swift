@@ -91,7 +91,7 @@ enum CapturedHARExporter {
         let status = info.statusCode.flatMap { Int($0) } ?? 0
         var response: [String: Any] = [
             "status": status,
-            "statusText": status == 0 ? "" : HTTPURLResponse.localizedString(forStatusCode: status),
+            "statusText": "",
             "httpVersion": "unknown",
             "cookies": [[String: Any]](),
             "headers": headers(info.responseHeaders),
